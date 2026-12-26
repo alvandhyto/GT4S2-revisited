@@ -400,6 +400,7 @@ RaceWorld::RaceWorld(App& app, const WorldSetup& setup) : app_(app), setup_(setu
     // The open bodies (car/open/<model>): by the race's cars, its course's surface and the split screen (race::open_body).
     const bool dirt_course = !app.db()->prologue() && race::course_start(*app.db(), setup.course).kind == 2;
     const bool showroom_wheels = app.video().showroom_wheels; // ([video] showroom_wheels)
+    const bool spec_ii = app.disc() && app.disc()->info().specii;
     // The cars whose showroom wheels keep their own texture (Developer tools' Car wheel texture choice, in the save folder).
     const std::vector<std::string> own_rims = showroom_wheels ? settings::load_wheel_choice(app.save_dir()) : std::vector<std::string>{};
     for (const WorldEntry& e : setup.entries) {
@@ -454,7 +455,7 @@ RaceWorld::RaceWorld(App& app, const WorldSetup& setup) : app_(app), setup_(setu
         if (const auto [at, fresh] = job_of.try_emplace(key, jobs.size()); fresh) {
             CarJob& job = jobs.add();
             job.key = key, job.label = entry->label, job.spec = spec;
-            job.file = app.vfs()->read(folder + entry->model);
+            job.file = race::read_race_body(*app.vfs(), folder + entry->model, spec_ii);
             job.pat = app.vfs()->read(folder + entry->model + ".pat");
             const std::optional<Bytes>& file = job.file;
             if (!file || (!car::CarFile::is_car(*file) && !race::CarVisual::is_gt3_car(*file))) throw FormatError("This car has no race model on the disc (" + entry->model + ").");
