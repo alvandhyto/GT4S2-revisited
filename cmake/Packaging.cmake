@@ -46,7 +46,7 @@ if(IOS)
     # An asset catalog with the single 1024 px icon, packaging/icon.png (Xcode makes every size from it). It is a directory
     # source, so it is written at configure time; Xcode's actool compiles it.
     set(_xcassets ${CMAKE_BINARY_DIR}/gt4r-ios.xcassets)
-    configure_file(${GT4R_PACKAGING_DIR}/icon.png ${_xcassets}/AppIcon.appiconset/icon.png COPYONLY)
+    configure_file(${GT4R_ICON} ${_xcassets}/AppIcon.appiconset/icon.png COPYONLY)
     file(WRITE ${_xcassets}/Contents.json "{\"info\": {\"author\": \"xcode\", \"version\": 1}}\n")
     file(WRITE ${_xcassets}/AppIcon.appiconset/Contents.json
       "{\"images\": [{\"filename\": \"icon.png\", \"idiom\": \"universal\", \"platform\": \"ios\",\n"
@@ -59,7 +59,7 @@ if(IOS)
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_INFO_PLIST ${GT4R_PACKAGING_DIR}/Info-iOS.plist.in
     MACOSX_BUNDLE_GUI_IDENTIFIER ${_ios_bundle_id}
-    MACOSX_BUNDLE_BUNDLE_NAME "GT4 R-Spec"
+    MACOSX_BUNDLE_BUNDLE_NAME "${GT4R_APP_NAME}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER ${_ios_bundle_id}
@@ -78,14 +78,14 @@ elseif(APPLE AND GT4R_MAC_BUNDLE)
   foreach(sz 16 32 128 256 512)
     math(EXPR sz2 "${sz} * 2")
     list(APPEND _icon_cmds
-      COMMAND sips -z ${sz} ${sz} ${GT4R_PACKAGING_DIR}/icon.png --out ${_iconset}/icon_${sz}x${sz}.png > /dev/null
-      COMMAND sips -z ${sz2} ${sz2} ${GT4R_PACKAGING_DIR}/icon.png --out ${_iconset}/icon_${sz}x${sz}@2x.png > /dev/null)
+      COMMAND sips -z ${sz} ${sz} ${GT4R_ICON} --out ${_iconset}/icon_${sz}x${sz}.png > /dev/null
+      COMMAND sips -z ${sz2} ${sz2} ${GT4R_ICON} --out ${_iconset}/icon_${sz}x${sz}@2x.png > /dev/null)
   endforeach()
   add_custom_command(OUTPUT ${_icns}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_iconset}
     ${_icon_cmds}
     COMMAND iconutil -c icns ${_iconset} -o ${_icns}
-    DEPENDS ${GT4R_PACKAGING_DIR}/icon.png
+    DEPENDS ${GT4R_ICON}
     COMMENT "Building gt4r.icns")
   target_sources(gt4r PRIVATE ${_icns})
   set_source_files_properties(${_icns} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
@@ -94,7 +94,7 @@ elseif(APPLE AND GT4R_MAC_BUNDLE)
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_INFO_PLIST ${GT4R_PACKAGING_DIR}/Info.plist.in
     MACOSX_BUNDLE_GUI_IDENTIFIER org.gt4revisited.gt4r
-    MACOSX_BUNDLE_BUNDLE_NAME "GT4 R-Spec"
+    MACOSX_BUNDLE_BUNDLE_NAME "${GT4R_APP_NAME}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_ICON_FILE gt4r.icns)

@@ -141,7 +141,10 @@ add_custom_command(OUTPUT ${GT3R_UI_FONT_SRC}
 add_library(gt3r_ui_fonts STATIC ${GT3R_UI_FONT_SRC})
 # The application icon (packaging/icon.png itself, so the window's icon and the packages' can never differ), embedded for
 # SDL_SetWindowIcon: a development build's bare binary has no bundle to take one from.
-set(GT4R_APP_ICON_PNG ${CMAKE_SOURCE_DIR}/packaging/icon.png)
+# GT4R_ICON: another picture, of the builder's own (docs/BUILDING.md); only read into the build folder.
+set(GT4R_ICON "${CMAKE_SOURCE_DIR}/packaging/icon.png" CACHE FILEPATH "The app's icon: a 1024x1024 PNG (iOS: without transparency)")
+set(GT4R_APP_NAME "GT4 R-Spec" CACHE STRING "The app's name under its icon (macOS, iOS)")
+set(GT4R_APP_ICON_PNG ${GT4R_ICON})
 set(GT4R_APP_ICON_SRC ${CMAKE_BINARY_DIR}/generated/app_icon_data.cpp)
 add_custom_command(OUTPUT ${GT4R_APP_ICON_SRC}
   COMMAND ${CMAKE_COMMAND} -DOUT=${GT4R_APP_ICON_SRC} -DNAMESPACE=gt4r::icon_data -DNAMES=kAppIconPng

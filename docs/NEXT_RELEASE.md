@@ -13,6 +13,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 ### Menus
 - **The settings are in the game's own Options**: Graphics, Audio, Views, Saves & Disc, Player 1, Player 2 and Devices are tiles there
 - **The R-Spec Menu opens with a button code** on the title and Gran Turismo mode's map (Up, Up, Down, Down, Left, Right, Left, Right, Start). Options, Graphics, This app, *R-Spec Menu* brings its button, Select and its row on the title back
+- **The title shows the disc's own name** under the logo (Spec II's), where it said R-Spec
 
 ### Quick race
 - **Time of day**: race at dawn, morning, midday, evening, sunset, dusk, twilight or night, and let the clock run while you race with *Time speed*. Lamps and headlight beams come on after sunset. Courses made for evening or night keep their own light

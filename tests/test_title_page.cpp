@@ -74,7 +74,7 @@ TEST(title_page_has_the_leaderboards) {
     rt.settle();
     CHECK(rows(page) == "Arcade GTmode Leaderboards Option " && box_of(page)->index() == 0);
     CHECK(page->child("StartScroll")->data.rect("geometry")->h == 94 && box_of(page)->data.rect("geometry")->h == 36);
-    CHECK(page->child("SpecII")->child("bg")->data.text("text") == "R-Spec");
+    CHECK(page->child("SpecII")->child("bg")->data.text("text") != "R-Spec"); // (the disc's own name stays)
     rt.key(menu::Key::Down), rt.settle();
     rt.key(menu::Key::Down), rt.settle();
     CHECK(!rt.take_leaderboard_asked());

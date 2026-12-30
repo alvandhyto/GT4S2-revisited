@@ -287,6 +287,11 @@ names the functions.
   race steps with goes through the engine's EE float arithmetic, which is the same on every host
   (`gt4tool state-hash` compares a race between two builds).
 
+### An icon and a name of your own (macOS, iOS)
+`-DGT4R_ICON=/path/to/icon.png` (1024x1024; iOS wants no transparency, macOS rounded corners and a margin in the picture) and
+`-DGT4R_APP_NAME="..."`. The picture is only read into the build folder; pictures of the original game do not belong in the
+repository.
+
 ## iOS
 
 ### What runs where

@@ -3,8 +3,8 @@
 //   - Leaderboards under Gran Turismo Mode, which asks the app for the online leaderboard as the place on Gran Turismo mode's map
 //     does (map_leaderboard.h), and Resume race over Arcade Mode while a suspended race is kept (Runtime::title_resume). Both are
 //     rows of the page's own list: copies of its Arcade Mode row put into the script's `button_list`, which its onInitialize
-//     builds the list from, so they look, fade and are found again as the disc's rows are. The list shows one row more;
-//   - the subtitle "R-Spec" in the menus' own title font, in place of the disc's picture of Spec II's name.
+//     builds the list from, so they look, fade and are found again as the disc's rows are. The list shows one row more.
+// The logo and the disc's own name under it stay the disc's.
 // Nothing changes where the page is not as expected.
 
 #include <memory>

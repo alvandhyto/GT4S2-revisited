@@ -6,7 +6,6 @@
 #include "gt4r/menu/runtime.h"
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 
 namespace gt4r::menu {
@@ -69,32 +68,11 @@ void list_row(LiveWidget& page, const char* name, const char* beside, bool after
     if (auto to = at(beside); to != list->items.end()) list->items.insert(after ? to + 1 : to, widget_value(row));
 }
 
-void write_subtitle(LiveWidget& page, Runtime& rt) {
-    const std::shared_ptr<LiveWidget> place = page.child("SpecII");
-    if (!place || !place->child("bg")) return;
-    // Its letters dark as the logo's, over a soft light made of the same letters around them.
-    const auto letters = [&](const std::string& name, float dx, float dy, const char* color, const char* opacity) {
-        const std::string text = "TextFace { name string {\"" + name + "\"} geometry rectangle {" + std::to_string(-60 + dx) + " " + std::to_string(dy) +
-                                 " 324 31} skew vector {-16 0} font string {\"hb_24\"} scale_x digit {1.6} scale_y digit {1.3} align digit {1} text_color RGBA {" +
-                                 color + " 255} opacity digit {" + opacity + "} text string {\"R-Spec\"} }";
-        place->append(LiveWidget::build(parse_layout(std::string_view(text)), nullptr, &rt));
-    };
-    place->remove(place->child("bg"));
-    int n = 0;
-    for (const auto& [radius, count] : {std::pair{4.5f, 12}, std::pair{3.0f, 12}, std::pair{1.5f, 8}})
-        for (int i = 0; i < count; ++i) {
-            const float a = 6.2831853f * float(i) / float(count);
-            letters("glow" + std::to_string(n++) + "_", radius * std::cos(a), radius * std::sin(a), "235 235 240", "0.05");
-        }
-    letters("bg", 0, 0, "30 30 34", "1");
-}
-
 } // namespace
 
 void dress_title(Runtime& rt, LiveWidget& project, bool leaderboard, bool rspec) {
     const std::shared_ptr<LiveWidget> page = project.child("TopRoot");
     if (!page || page->path() != kTitle) return;
-    write_subtitle(*page, rt);
     if (!button_list(*page) || !list_box(*page)) return;
     add_row(rt, page, kResume, app_words(rt.language()).resume_race, &Runtime::ask_resume);
     if (rspec) {
