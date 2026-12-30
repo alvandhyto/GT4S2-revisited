@@ -735,7 +735,8 @@ bool Runtime::advance() {
     if (next.empty() && sequence_ == "menu" && (game_->next_sequence.empty() || game_->next_sequence == "menu")) next = project_name_;
     if (next.empty()) return false;
     // What the scripts read of where they came from.
-    game_->last_menu_project = project_name_;
+    // (the Options opened at once, ask_for_place: they go back to where they were opened from before)
+    game_->last_menu_project = project_name_ == "boot" && next == "option" && !game_->major_menu_project.empty() ? game_->major_menu_project : project_name_;
     game_->last_menu_arg = game_->next_menu_arg;
     if (!game_->next_sequence.empty()) game_->last_sequence = sequence_, sequence_ = game_->next_sequence;
     else if (sequence_ == "boot" && next != "boot") game_->last_sequence = sequence_, sequence_ = "menu";

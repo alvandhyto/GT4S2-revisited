@@ -177,12 +177,24 @@ void RspecFace::picture(const menu::LiveWidget& face, const SDL_FRect& at) {
     }
 }
 
+// How far the page may reach past its 640 on each side: clear of the on-screen controls low on the screen (the ones in the top
+// corners are over nothing). The window is 596 wide and takes 0.6 of the reach on each side (tools/rspec-layout.py).
+static float page_reach(const App& app, float width) {
+    float taken = 0;
+    for (const SDL_FRect& c : app.touch_control_bounds())
+        if (c.y + c.h > Ui::kHeight * 0.4f) taken = std::max(taken, c.x + c.w / 2 < width / 2 ? c.x + c.w : width - c.x);
+    return taken <= 0 ? 1e6f : std::max(((width / 2 - taken - 4) / kPage - 298) / 0.6f, 1.0f);
+}
+
 void RspecFace::render(App& app, Ui& ui) {
     ui.fill(0, 0, ui.width(), Ui::kHeight, {0, 0, 0});
     if (!menus_ || !painter_) return;
     if (menu::Project* project = menus_->project(); project && !project->has_own_image(rspec::kExitPicture) && menus_->current_page())
         if (const gt3r::Tex1::Image* sign = project->image(menus_->current_page()->name, rspec::kSignPicture)) project->add_image(rspec::kExitPicture, rspec::exit_picture(*sign));
     tracks_.clear(), hints_.clear(), ui_ = &ui, app_ = &app;
+    painter_->reach = page_reach(app, ui.width());
+    const auto kind = page_.view().text.find("page"); // (the menu's two signs, right of its tiles, a quarter as far out: clear of the buttons and of its title)
+    if (painter_->reach < 1e6f && kind != page_.view().text.end() && kind->second == "menu") painter_->reach = game_area::menu_side() / 4;
     painter_->draw(*menus_, (ui.width() - 640 * kPage) / 2, kPage);
     ui_ = nullptr;
     if (const float cover = menus_->fade_cover(); cover > 0) ui.fill(0, 0, ui.width(), float(Ui::kHeight), Color{0, 0, 0, u8(std::clamp(cover, 0.0f, 1.0f) * 255.0f)});
@@ -203,6 +215,7 @@ void RspecFace::check(App& app) {
 // ---- a screen's page ----
 
 bool NativePage::on() { return pages_on; }
+gt3r::TouchLayout NativePage::touch_layout() { return pages_on && game_area::menu_side() >= 150 ? gt3r::TouchLayout::Menu : gt3r::TouchLayout::None; }
 bool NativePage::take_blank() { return std::exchange(blank_frame, false); }
 bool NativePage::ready(App& app) { return pages_on = RspecFace::wanted(app); }
 

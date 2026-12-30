@@ -48,6 +48,7 @@ public:
 
     bool follows_aspect() const override { return NativePage::on(); }
     bool holds_dynamic_resolution() const override { return NativePage::on(); }
+    gt3r::TouchLayout touch_layout() const override { return NativePage::touch_layout(); }
 
     void update(App& app, double dt) override {
         if (std::exchange(stale_, false)) list(app); // (back from the editor)

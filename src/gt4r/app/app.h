@@ -602,19 +602,20 @@ std::unique_ptr<Screen> make_event_creator_screen(App& app);
 std::unique_ptr<Screen> make_sweep_screen(const std::string& list, const std::string& out);
 // The player's controls: the device, the race's layout, rumble and force feedback, the game's steering and vibration options, the
 // bindings. `to_game`: opened from the game's pages, which it goes back to; `section`: the part selected (a wheel's settings, the
-// rumble, the steering); `options`: the game's own options shown (app/game_options.h; null: the saved game's).
+// rumble, the steering) or the page (Pad, Keyboard, Touch, Wheel; Top: the one of the device in use); `alone`: only that page, a tile
+// of the game's Options; `options`: the game's own options shown (app/game_options.h; null: the saved game's).
 class GameOptions;
-enum class ControlsSection { Top, Wheel, Rumble, Steering };
+enum class ControlsSection { Top, Wheel, Rumble, Steering, Pad, Keyboard, Touch };
 std::unique_ptr<Screen> make_controls_screen(App& app, int player = 0, bool to_game = false, ControlsSection section = ControlsSection::Top,
-                                             std::shared_ptr<GameOptions> options = nullptr);
+                                             std::shared_ptr<GameOptions> options = nullptr, bool alone = false);
 // The app's settings (screen_settings.cpp), from a page on (0 Display: kDisplayPage, 1 Audio, 2 Controls, 3 Views & replays,
 // 4 Disc & saves, 5 Mods: kModsPage, 6 Leaderboard: kBoardPage).
-constexpr int kDisplayPage = 0, kAudioPage = 1, kDevicesPage = 2, kViewsPage = 3, kDiscPage = 4, kModsPage = 5, kBoardPage = 6;
+constexpr int kDisplayPage = 0, kAudioPage = 1, kViewsPage = 3, kDiscPage = 4, kModsPage = 5, kBoardPage = 6;
 std::unique_ptr<Screen> make_settings_screen(App& app, int page = 0, const std::string& install = {});
 // One of its pages as a page of the game's Options (app/options_tiles.h): no tabs, back to the Options.
 std::unique_ptr<Screen> make_options_page(App& app, int page);
-// Whether the R-Spec Menu's ways in are shown on the title and Gran Turismo mode's map ([game] rspec_menu = shown); else only the
-// button code opens it (menu/secret_code.h).
+// Whether the R-Spec Menu's ways in are shown on the title and Gran Turismo mode's map ([game] rspec_menu = shown); else only its
+// tile in the Options opens it (app/options_tiles.h).
 bool rspec_menu_shown(App& app);
 // The online leaderboard on the game's own menus (screen_leaderboard.cpp); whether it can be shown: a Spec II disc is open and the
 // page did not fail on it. The settings' Leaderboard page always lists the times too.

@@ -47,7 +47,6 @@
 #include "gt4r/menu/game_settings.h"
 #include "gt4r/menu/project.h"
 #include "gt4r/menu/race_natives.h"
-#include "gt4r/menu/secret_code.h"
 #include "gt4r/menu/title_page.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/photo/photo_camera.h"
@@ -654,10 +653,8 @@ private:
             const bool keys_on = !loading_ || !loading_->active();
             // Select does the same as the button (where the page's scripts do nothing with it).
             if (player_ && keys_on && m.pressed(PadButton::Select) && select_is_ours()) return use_button(app);
-            // The button code on the title and the map: the R-Spec Menu.
-            if (player_ && keys_on && code_entered(m)) return use_button(app);
             // The Options' tiles as ours (app/options_tiles.h), before the keys reach the page.
-            if (player_) options_tiles_.tidy(*runtime_);
+            if (player_) options_tiles_.tidy(*runtime_, app.touch_ui(), true);
             // A button configuration or the Screen page: its table is hidden (hide_key_table); Cross is the button in its place,
             // Triangle (and Square) the page's Cancel, back to the Options; nothing else reaches the page.
             const bool key_page = player_ && table_hidden();
@@ -687,8 +684,14 @@ private:
             else if (car_zoom_) *car_zoom_ = {};
             // The Options' tiles of ours: their pages over the Options.
             if (player_ && keys_on)
-                if (const OptionsTiles::Tile tile = options_tiles_.take_accept(*runtime_); tile != OptionsTiles::Tile::None)
+                if (const OptionsTiles::Tile tile = options_tiles_.take_accept(*runtime_); tile != OptionsTiles::Tile::None) {
+                    if (tile == OptionsTiles::Tile::Rspec) {
+                        leave_for_menu(app);
+                        if (audio::AppSound* sound = app.sound()) sound->menu().play("ok");
+                        return;
+                    }
                     return cover(app, open_options_tile(app, tile, runtime_->game()));
+                }
             // The menus run at the program's 60 pictures a second, whatever the display's rate.
             const int steps = take_sixtieths(step_time_);
             const Uint64 u0 = SDL_GetTicksNS();
@@ -881,7 +884,7 @@ private:
         const float side = game_area::g_wide_menus ? std::max(x / scale, 0.0f) : 0.0f, across = 640 + 2 * side;
         ui.fill(0, 0, ui.width(), Ui::kHeight, {0, 0, 0});
         if (player_ && table_hidden()) hide_key_table(); // (from the page's first picture)
-        if (player_) options_tiles_.tidy(*runtime_);
+        if (player_) options_tiles_.tidy(*runtime_, app_->touch_ui(), true);
         const Uint64 t0 = SDL_GetTicksNS();
         if (advertise_ && advertise_->active()) return advertise_->draw(x, scale);
         if (live_drawer_) {
@@ -1065,21 +1068,11 @@ private:
         const auto [project, page] = page_id();
         return menu::select_is_app_button(project, page, in_ring()) && (way() != Way::Menu || rspec_menu_shown(*app_));
     }
-    // The R-Spec Menu's button code (menu/secret_code.h), on the pages it is opened from.
-    bool code_entered(const MenuInput& m) {
-        if (way() != Way::Menu) return code_.reset(), false;
-        static constexpr std::pair<PadButton, menu::Key> kKeys[] = {
-            {PadButton::Up, menu::Key::Up},       {PadButton::Down, menu::Key::Down},     {PadButton::Left, menu::Key::Left},
-            {PadButton::Right, menu::Key::Right}, {PadButton::Cross, menu::Key::Accept},  {PadButton::Triangle, menu::Key::Cancel},
-            {PadButton::Square, menu::Key::Square}, {PadButton::Circle, menu::Key::Cancel}, {PadButton::Start, menu::Key::Start},
-        };
-        for (const auto& [button, key] : kKeys)
-            if (m.pressed(button) && code_.press(key)) return true;
-        return false;
-    }
     // Out to the app's own menu, which comes back to this page (menu::ask_for_place; Prologue has none).
     void leave_for_menu(App& app) {
-        app.set_left_game_at(runtime_->is_prologue() ? std::string() : page_id().first);
+        std::string place = runtime_->is_prologue() ? std::string() : page_id().first;
+        if (place == "option") place += runtime_->game().last_menu_project == "gtmode" ? "/gtmode" : "/arcade";
+        app.set_left_game_at(std::move(place));
         menu::autosave(*runtime_), stop();
     }
     void use_button(App& app) {
@@ -1517,7 +1510,6 @@ private:
     int project_sel_ = 0, page_sel_ = 0, state_ = 0;
     bool player_ = false; // the game itself
     OptionsTiles options_tiles_; // our tiles in the Options
-    menu::SecretCode code_;
     bool full_ = false, start_run_ = false, start_boot_ = false;
     std::string start_photo_, start_car_;
     std::unique_ptr<PhotoFaces> photos_; // a photo's preview (Photo Lab)
@@ -1591,7 +1583,7 @@ public:
         drawer_.tip_hold = (rt.pad().buttons & menu::Runtime::Pad::kL3) != 0;
         // Over a picture as wide as the screen; the pages reach its edges with [video] wide_menus.
         drawer_.beside = scale > 0 ? std::max(x / scale, 0.0f) : 0;
-        const float side = game_area::g_wide_menus ? drawer_.beside : 0.0f;
+        const float side = game_area::g_wide_menus ? std::min(drawer_.beside, reach) : 0.0f;
         drawer_.wide = side > 0;
         cars_.set_beside(side), models_.set_beside(side);
         rt.beside = side;

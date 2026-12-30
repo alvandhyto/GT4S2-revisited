@@ -116,6 +116,8 @@ public:
     static bool ready(App& app);
     // Whether this frame has no page to show yet (it loads in the screen's first update): the picture before it stays. Taken once.
     static bool take_blank();
+    // Phones: the menus' on-screen buttons beside the page, where the screen is wide enough for both (else none: it is tapped).
+    static gt3r::TouchLayout touch_layout();
 
     // The rows drawn and used; `keys` as RspecFace's. Only while ready().
     Did update(App& app, double dt, const Look& look, PageRows& rows, bool keys = true);

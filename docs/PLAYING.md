@@ -32,15 +32,15 @@ language, and the options' Language changes it.
    new one beside the others, delete one, *Export to PS2* (a memory card image the original loads) and *Import from a PS2
    memory card image*.
 4. The settings are in the game's own **Options** (below). GT4 Revisited's own menu, the home screen, is underneath the game and
-   opens with a button code on the title or on Gran Turismo mode's map: **Up, Up, Down, Down, Left, Right, Left, Right, Start**.
-   Options, *Graphics*, This app, **R-Spec Menu** set to *Shown on the title and the map* (`[game] rspec_menu = shown`) brings back
-   its visible ways in: **Select** (on a keyboard Tab), a small **R-Spec** button in the screen's top left corner, and
+   opens with a tile of the Options, **R-Spec Menu**.
+   Options, *Graphics*, This app, **R-Spec Menu** set to *In the Options, on the title and the map* (`[game] rspec_menu = shown`) adds
+   more ways in: **Select** (on a keyboard Tab), a small **R-Spec** button in the screen's top left corner, and
    **R-Spec Settings** in the title's list. Leaving
    saves the game first, as it saves itself (Options, Miscellaneous, Autosave). (On Prologue's board, while a sign has the
    focus Select is the board's and the button is hidden: Triangle first goes back to its menu.) The button is drawn as the
    game's own (Gran Turismo 4's dialog button, Prologue's option button), with a PlayStation controller's Select on it, or an
    Xbox controller's button in the same place when yours is one (or Controls' button icons are set to Xbox). The title's own list also has **Leaderboards** (the online leaderboard, as on Gran Turismo
-   mode's map), **R-Spec Settings** right above Options (while the R-Spec Menu is shown) and, while a race is suspended, **Resume Race** above Arcade Mode (**Suspend & Exit** in a race's pause menu suspends it). With the R-Spec Menu shown, Select on the map means the map's own button code can't be entered; the one on the Driving
+   mode's map), **R-Spec Settings** right above Options (while the R-Spec Menu is shown there) and, while a race is suspended, **Resume Race** above Arcade Mode (**Suspend & Exit** in a race's pause menu suspends it). With the R-Spec Menu shown, Select on the map means the map's own button code can't be entered; the one on the Driving
    Missions page does the same (10,000,000 credits once more than 365 days have passed): Select, R2, Select, R2, L1, L2, L2,
    Select, L1, R1, Select, R1, Select. The home screen: *Play* (the game from the start: the opening movie, then
    the title), *Quick race*, *Saved games*, *Settings*, *Controls*, *Mods*, the *Car database*, the *Save editor*, *Discs...* (the disc library: switch to
@@ -133,16 +133,21 @@ title, a race's or a camera's name, a lobby's code or chat) open a keyboard in t
 mouse's arrow goes after two seconds without it.
 
 **The game's own Options** hold this app's settings too, as tiles among the game's own:
-- *Graphics* (in place of *Screen*), *Audio*, *Views* and *Saves & Disc* open the pages of Settings;
-- *Player 1* and *Player 2* open each player's controls, *Devices* the controllers and wheels (in place of the console's
-  button configurations, which are for the console's own pads and wheels).
+- *Graphics* (in place of *Screen*), *Audio*, *Views* and *Saves & Disc* open the pages of Settings; *R-Spec Menu* opens the home screen;
+- player 1's controls have a tile for each kind of device: *Touch* (phones and tablets), *Controller*, *Keyboard* (and the
+  mouse) and *Wheel*; *Player 2* opens the second player's, with the kinds as tabs. They are in place of the console's button
+  configurations, which are for the console's own pads and wheels. *Race buttons* and *Menu buttons* (*Race keys* and *Menu
+  keys* on Keyboard) show and change what that kind of device's buttons do; the clutch and the gears are under *Wheel*.
+
+On a phone the menus' on-screen buttons stay beside these pages, which make room for them (a screen narrower than about 17:9
+has none there: the pages are tapped).
 
 Triangle goes back to the Options. The game's other tiles are its own pages. Settings > Display's **Aspect ratio** decides the
 shape of everything the game draws, the races' 3D view as much as its pages. The pages fill a wide screen by themselves
 (Settings > Display's **Game menus**), so the game's own 16:9 option, which squeezes them, stays at 4:3. The race's options: the
 gearbox for Gran Turismo mode's races, license tests and missions; Arcade asks on its own pages.
 
-**Controls** (Options, *Player 1* and *Player 2*; also the R-Spec Menu's Controls) has
+**Controls** (the Options' tiles; the R-Spec Menu's Controls has them as tabs) has
 what a computer's devices need: which device drives; the race controls, Modern (the table above), Gran Turismo 4
 original (the race reads the menu buttons, each doing what it does on the console's pad in a new game; the race controls
 show which inputs drive what, and changing one makes Custom from it plus the change, asking first when that replaces a kept
@@ -300,7 +305,7 @@ list_position = 0        ; the place the game's music list has come to (written 
 folder =                 ; empty: the data folder (Android: a picked folder's content:// tree URI)
 [game]
 start = game             ; game | hub
-rspec_menu = hidden      ; hidden | shown (hidden: the R-Spec Menu opens with its button code only)
+rspec_menu = hidden      ; hidden | shown (hidden: the R-Spec Menu opens from the Options only)
 ```
 
 **Mods** are folders in `mods/` in the data folder: `mods/<name>/mod.ini` (`[mod]` with `name`, `version`, `author`, `description`,
@@ -1018,8 +1023,8 @@ GT4R_DATA_DIR=<a scratch folder> GT4R_RACE="course=nurburgring,car=ford_gt_05,ca
 - The window, the frame loop, the screens, the scripted keys, the pictures, the sweeps and the recordings are the
   app's own (`src/gt4r/app/app.*`, `screen_sweep.cpp`, `src/gt4r/video/video_recorder.*`; which runs are scripted and what they do not read:
   `src/gt4r/settings/run_mode.h`); the home screen (its Developer tools too), the setup screen, the asset browser and the
-  R-Spec button on the title and Gran Turismo mode's map, its button code (`menu/secret_code.h`) and this app's tiles
-  in the Options (`app/options_tiles.h`; `screen_menu_viewer.cpp` `draw_menu_button`, `code_entered`, `sync_wide_mode`; what they set: `app/game_options.*` into the game's own options)
+  R-Spec button on the title and Gran Turismo mode's map and this app's tiles
+  in the Options (`app/options_tiles.h`; `screen_menu_viewer.cpp` `draw_menu_button`, `sync_wide_mode`; what they set: `app/game_options.*` into the game's own options)
   are this app's, not pages of the game. The
   messages for a file that cannot be played are ours (`src/gt4r/disc/disc.cpp`).
 - Quick race (`screen_quick_race.cpp`) and the car picker (`car_picker.*`) are the app's pages. What they list is the

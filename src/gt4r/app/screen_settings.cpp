@@ -3,6 +3,7 @@
 // applied at once, except where a row says when.
 
 #include "gt4r/app/app.h"
+#include "gt4r/app/controls_rows.h"
 #include "gt4r/app/car_picker.h"
 #include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/mod_events.h"
@@ -112,6 +113,8 @@ public:
     bool menu_input_any_device() const override { return true; }
     bool follows_aspect() const override { return native(); }
     bool holds_dynamic_resolution() const override { return native(); }
+    // (not while something is typed: the keyboard is tapped)
+    gt3r::TouchLayout touch_layout() const override { return name_field_.active() ? gt3r::TouchLayout::None : NativePage::touch_layout(); }
     // (nothing is taken in while a job reads the disc or the mods)
     bool takes_dropped_file(const std::string& path) const override { return dump_.running() || job_ || is_zip(path); }
     static bool is_zip(const std::string& path) { return path.size() > 4 && gt3r::to_lower(path.substr(path.size() - 4)) == ".zip"; }
@@ -781,58 +784,12 @@ private:
         const std::string first = in.device_name(0);
         rows_.action("Player 1's controls", app.touch_ui() && first == "Keyboard" ? std::string("Touch screen") : first, "open", [a] { a->push(make_controls_screen(*a, 0)); });
         rows_.action("Player 2's controls", in.device_name(1), "open", [a] { a->push(make_controls_screen(*a, 1)); });
-        const auto keep = [a] {
-            input::save_config(a->input(), a->config());
-            a->save_config();
-        };
-        if (!gt3r::platform::is_mobile()) // (a phone's app in the background stops)
-            rows_.choice("Another window in front", {"The race pauses", "Controllers keep driving"}, in.background(), [&in, keep](size_t i) { in.set_background(i == 1), keep(); });
-#ifdef SDL_PLATFORM_WINDOWS
-        PageRow& xbox = rows_.choice("Xbox controllers", {"XInput", "Raw Input, with the triggers' motors"}, in.xbox_rawinput(), [&in, keep](size_t i) { in.set_xbox_rawinput(i == 1), keep(); });
-        if (const char* started = SDL_GetHint(SDL_HINT_JOYSTICK_RAWINPUT); started && in.xbox_rawinput() != (*started == '1')) xbox.tag = "after a restart";
-#endif
-        if (app.touch_ui()) touch(app);
+        if (app.touch_ui()) rows_.action("Touch screen", "", "open", [a] { a->push(make_controls_screen(*a, 0, false, ControlsSection::Touch)); });
+        reading_rows(app, rows_);
         rows_.heading("Connected");
         const std::vector<std::string> names = in.device_names();
         for (const std::string& n : names) rows_.info(n, "");
         if (names.empty()) rows_.info(app.touch_ui() ? "Only the touch screen" : "Only the keyboard", "");
-    }
-
-    // Phones and tablets: the on-screen controls (the shared engine's, input/touch_controls.h) and the phone's own vibration.
-    void touch(App& app) {
-        App* a = &app;
-        const gt3r::TouchConfig c = app.touch_config();
-        using TC = gt3r::TouchConfig;
-        const auto set = [a, c](const std::function<void(TC&)>& change) {
-            TC n = c;
-            change(n);
-            a->set_touch_config(n);
-        };
-        const auto percent = [](float v) { return std::to_string(int(std::lround(v * 100))) + " %"; };
-        rows_.heading("Touch screen");
-        rows_.action("Layout", "", "place, size and hide the controls", [a] { a->push(make_touch_editor_screen()); });
-        rows_.choice("On-screen controls", {"Shown after a touch", "Always shown", "Never shown"}, size_t(c.mode), [set](size_t i) { set([&](TC& n) { n.mode = TC::Mode(i); }); });
-        rows_.choice("Steering", {"Drag on the left half", "Tilt the device", "Left and right buttons"}, size_t(c.steering),
-                     [set](size_t i) { set([&](TC& n) { n.steering = TC::Steering(i); }); });
-        rows_.choice("Pedals", {"Higher on the pedal, harder", "As hard as the screen is pressed", "Always all the way"}, size_t(c.pedals),
-                     [set](size_t i) { set([&](TC& n) { n.pedals = TC::Pedals(i); }); });
-        rows_.slider("Steering drag for full lock", c.steer_range, 0.03f, 0.5f, 0.01f, [percent](float v) { return percent(v) + " of the screen"; },
-                     [set](float v) { set([&](TC& n) { n.steer_range = v; }); });
-        rows_.slider("Tilt for full lock", c.tilt_range, 10, 90, 1, [](float v) { return std::to_string(int(std::lround(v))) + " degrees"; },
-                     [set](float v) { set([&](TC& n) { n.tilt_range = v; }); });
-        rows_.choice("Look around", {"Off", "Drag sideways on the open screen"}, c.look, [set](size_t i) { set([&](TC& n) { n.look = i == 1; }); });
-        rows_.slider("Controls' opacity", c.opacity, 0.05f, 1, 0.05f, percent, [set](float v) { set([&](TC& n) { n.opacity = v; }); });
-        rows_.slider("Controls' size", c.size, 0.6f, 1.6f, 0.05f, percent, [set](float v) { set([&](TC& n) { n.size = v; }); });
-        rows_.choice("Pedals on the", {"Right, steering on the left", "Left, steering on the right"}, c.left_handed,
-                     [set](size_t i) { set([&](TC& n) { n.left_handed = i == 1; }); });
-        if (gt3r::InputManager::phone_vibration_available()) {
-            gt3r::InputManager& in = app.input();
-            rows_.choice("Phone vibration", {"Off", "When the controls have no motor"}, in.phone_vibration(), [a, &in](size_t i) {
-                in.set_phone_vibration(i == 1);
-                input::save_config(a->input(), a->config());
-                a->save_config();
-            });
-        }
     }
 
     // --- Views & replays ---
@@ -1155,7 +1112,7 @@ private:
             a->config().set("game", "start", i ? "hub" : "game");
             a->save_config();
         });
-        rows_.choice("R-Spec Menu", {"Opens with its button code", "Shown on the title and the map"}, rspec_menu_shown(app), [a](size_t i) {
+        rows_.choice("R-Spec Menu", {"In the Options", "In the Options, on the title and the map"}, rspec_menu_shown(app), [a](size_t i) {
             a->config().set("game", "rspec_menu", i ? "shown" : "hidden");
             a->save_config();
         });
@@ -1688,6 +1645,7 @@ private:
 
 std::unique_ptr<Screen> make_settings_screen(App& app, int page, const std::string& install) { return std::make_unique<SettingsScreen>(app, page, install); }
 std::unique_ptr<Screen> make_options_page(App& app, int page) { return std::make_unique<SettingsScreen>(app, page, std::string(), true); }
-bool rspec_menu_shown(App& app) { return app.config().get("game", "rspec_menu").value_or("hidden") == "shown"; }
+// (Prologue's Options have no tile for it)
+bool rspec_menu_shown(App& app) { return (app.disc() && app.disc()->info().game == Game::Prologue) || app.config().get("game", "rspec_menu").value_or("hidden") == "shown"; }
 
 } // namespace gt4r

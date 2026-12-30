@@ -8617,7 +8617,7 @@ private:
         if (upload_question_.open()) return upload_question_.update(app, dt); // (the menus wait; its button is not theirs)
         try {
             // The Options (app/options_tiles.h): our tiles open their pages over the race.
-            options_tiles_.tidy(*menus_);
+            options_tiles_.tidy(*menus_, app.touch_ui());
             send_menu_keys(*menus_, m);
             if (painter_) painter_->pointer(app, *menus_); // (taps and drags on the pages, as on the menus' own screen)
             if (const OptionsTiles::Tile tile = options_tiles_.take_accept(*menus_); tile != OptionsTiles::Tile::None)
@@ -8625,7 +8625,7 @@ private:
             grid_rows_.take_keys(app, *menus_);
             step_menus(app, dt);
             grid_rows_.tidy(*menus_);
-            options_tiles_.tidy(*menus_); // (drawn as ours after the page's own changes this picture)
+            options_tiles_.tidy(*menus_, app.touch_ui()); // (drawn as ours after the page's own changes this picture)
         } catch (const std::exception& e) {
             menus_->note(std::string("stopped: ") + e.what());
             return leave_to_menus(app);

@@ -76,7 +76,9 @@ void ask_for_lan_battle(Runtime& rt) {
     rt.finish();
 }
 
-void ask_for_place(Runtime& rt, const std::string& project) {
+void ask_for_place(Runtime& rt, const std::string& place) {
+    const bool options = place.rfind("option/", 0) == 0;
+    const std::string project = options ? place.substr(7) : place;
     rt.start_project(rt.first_project()); // (as ask_for_lan_battle)
     if (!rt.config().console_card) load_saved_game(rt);
     GameState& g = rt.game();
@@ -86,6 +88,7 @@ void ask_for_place(Runtime& rt, const std::string& project) {
         g.major_menu_project = "gtmode", g.major_menu_page = "TopRoot", g.major_menu_widget.clear();
         g.next_menu_project = "gtmode";
     } else g.next_menu_project = "arcade"; // (as the boot project ends)
+    if (options) g.major_menu_project = g.next_menu_project, g.next_menu_project = "option";
     rt.finish();
 }
 

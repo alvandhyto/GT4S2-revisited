@@ -16,6 +16,9 @@ public:
     virtual ~MenuPainter() = default;
     // The pages' 640 x 480 at (x, 0), `scale` screen units a page unit. Nothing behind them is cleared.
     virtual void draw(menu::Runtime& menus, float x, float scale) = 0;
+    // How far a wide page reaches past its 640 on each side at most (page units): less than the screen to leave the on-screen
+    // controls room beside it. What lies behind the page still fills the screen.
+    float reach = 1e6f;
     // The mouse and fingers this frame on the pages where they were last drawn (app/menu_pointer.h): a tap focuses or chooses,
     // a drag scrolls, as on the menus' own screen.
     virtual void pointer(App& app, menu::Runtime& menus) = 0;

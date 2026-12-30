@@ -42,6 +42,7 @@ void ask_for_lan_battle(Runtime& rt);
 
 // The game opened where it was left for the app's own menu (App::left_game_at): Gran Turismo mode's map ("gtmode") or the title
 // ("arcade"), the saved game loaded, without the opening movie. The title too when no game is there for the map.
-void ask_for_place(Runtime& rt, const std::string& project);
+// "option/" before either: the Options, which go back there.
+void ask_for_place(Runtime& rt, const std::string& place);
 
 } // namespace gt4r::menu

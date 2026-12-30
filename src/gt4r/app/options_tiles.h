@@ -3,14 +3,16 @@
 // (app/screen_menu_viewer.cpp) and a race's own menus before and after it (app/screen_race.cpp).
 // The app's settings are part of it, each a tile that opens its page at once, as the game's own tiles do:
 //   - Screen is Graphics (Settings > Display's rows);
-//   - General has a second row: Audio, Views and Saves & Disc;
-//   - Controllers has Player 1, Player 2 and Devices in place of the page's ten tiles.
+//   - General has a second row: Audio, Views, Saves & Disc and the R-Spec Menu (not in a race, which it would leave);
+//   - Controllers has a tile for each kind of device (Touch on phones and tablets, Controller, Keyboard, Wheel: player 1's) and
+//     Player 2, in place of the page's ten tiles.
 // The added ones are the page's own controller tiles (each port's DUALSHOCK 2 and wheels) in new places, with other pictures of
 // the disc; the ones left over are hidden and the tiles under them move up. All have help lines of their own under the page.
 // The tiles (Item, Item0, ...) are told apart by their pictures, the same on every disc's language, before they are changed.
 
 #include "gt4r/app/app.h"
 #include "gt4r/app/game_options.h"
+#include "gt4r/app/tile_pictures.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/menu/project.h"
 #include "gt4r/menu/runtime.h"
@@ -29,10 +31,11 @@ namespace gt4r {
 class OptionsTiles {
 public:
     // (in the order they are placed in their section)
-    enum class Tile { None, Graphics, Audio, Views, Saves, Player1, Player2, Devices };
+    enum class Tile { None, Graphics, Audio, Views, Saves, Rspec, Touch, Controller, Keyboard, Wheel, Player2 };
 
     // Each picture, before the keys reach the page and before it is drawn: the tiles as ours.
-    void tidy(menu::Runtime& rt) {
+    // (`touch`: a touch screen, which has a tile; `rspec`: the R-Spec Menu has one)
+    void tidy(menu::Runtime& rt, bool touch, bool rspec = false) {
         menu::LiveWidget* page = options_page(rt);
         const std::shared_ptr<menu::LiveWidget> scroll = page ? page->child("ScrollWindow") : nullptr;
         const std::shared_ptr<menu::LiveWidget> clip = scroll ? scroll->child("clip") : nullptr;
@@ -62,12 +65,12 @@ public:
                 continue;
             }
             if (sections.empty()) sections.emplace_back();
-            if (const Tile first = tile_of(picture); first != Tile::None && !ours_.count(w->name)) dress(rt, *w, first);
+            if (const Tile first = tile_of(picture); first != Tile::None && !ours_.count(w->name) && (first != Tile::Touch || touch) && (first != Tile::Rspec || rspec)) dress(rt, *w, first);
             const Tile tile = ours(*w);
             if (tile == Tile::None && folded(picture) && w->visible()) w->set_property("visible", script::Value::integer(0));
             if (!w->visible()) continue;
-            if (tile == Tile::Audio || tile == Tile::Views || tile == Tile::Saves) general.emplace_back(tile, w.get());
-            else if (tile == Tile::Player1 || tile == Tile::Player2 || tile == Tile::Devices) controllers.emplace_back(tile, w.get()), controllers_at = sections.size() - 1;
+            if (tile == Tile::Audio || tile == Tile::Views || tile == Tile::Saves || tile == Tile::Rspec) general.emplace_back(tile, w.get());
+            else if (tile >= Tile::Touch) controllers.emplace_back(tile, w.get()), controllers_at = sections.size() - 1;
             else sections.back().tiles.push_back(w.get());
         }
         if (sections.empty()) return;
@@ -126,9 +129,12 @@ private:
         case Tile::Audio: return {"Audio", "Audio Settings: Choose the output device, the volumes and your own music.", "image/option/Sound.png"};
         case Tile::Views: return {"Views", "View Settings: Choose the race's views, your own cameras and the replays' effects.", "image/option/Camera.png"};
         case Tile::Saves: return {"Saves & Disc", "Saves & Disc: Manage saved games, folders, the disc image and updates.", kSavePicture, 49.0f / 99.0f};
-        case Tile::Player1: return {"Player 1", "Player 1's Controls: Set up the controller or wheel, the buttons and the vibration."};
-        case Tile::Player2: return {"Player 2", "Player 2's Controls: Set up the controller or wheel, the buttons and the vibration."};
-        case Tile::Devices: return {"Devices", "Device Settings: Set up the touch screen and see what is connected."};
+        case Tile::Rspec: return {"R-Spec Menu", "R-Spec Menu: Quick race, event creator, car database, save editor, mods and more.", tile_pictures::kMenu};
+        case Tile::Touch: return {"Touch", "Touch Settings: Choose how the touch screen steers, and place and size its buttons.", tile_pictures::kTouch};
+        case Tile::Controller: return {"Controller", "Controller Settings: Set up player 1's controller, its buttons, steering and vibration."};
+        case Tile::Keyboard: return {"Keyboard", "Keyboard Settings: Choose the keys for racing and for the menus.", tile_pictures::kKeyboard};
+        case Tile::Wheel: return {"Wheel", "Wheel Settings: Set up a steering wheel, its force feedback, clutch and shifter."};
+        case Tile::Player2: return {"Player 2", "Player 2's Controls: Set up the second player's controller, keyboard or wheel."};
         case Tile::None: break;
         }
         return {"", ""};
@@ -141,6 +147,8 @@ private:
         TileLook look = look_of(tile);
         if (look.picture == std::string_view(kSavePicture) && !(rt.project() && rt.project()->load_pack("/projects/gtmode", "HomeRoot")))
             look.picture = "image/option/Misc.png", look.width = 1;
+        for (const char* own : {tile_pictures::kTouch, tile_pictures::kKeyboard, tile_pictures::kMenu})
+            if (look.picture == std::string_view(own) && rt.project() && !rt.project()->has_own_image(own)) rt.project()->add_image(own, tile_pictures::picture(own));
         if (const std::shared_ptr<menu::LiveWidget> label = w.child("label")) label->set_property("text", script::Value::string(look.label));
         const std::shared_ptr<menu::LiveWidget> picture = w.child("bg");
         if (!picture || !*look.picture) return;
@@ -206,8 +214,9 @@ private:
     static Tile tile_of(std::string_view picture) {
         const std::string_view name = picture.substr(picture.rfind('/') + 1); // (image/option/JP/Controller.png)
         constexpr std::pair<std::string_view, Tile> kTiles[] = {
-            {"Screen.png", Tile::Graphics},   {"Controller.png", Tile::Devices}, {"DS2_port0.png", Tile::Player1}, {"DS2_port1.png", Tile::Player2},
+            {"Screen.png", Tile::Graphics},   {"Controller.png", Tile::Controller}, {"DS2_port0.png", Tile::Keyboard}, {"DS2_port1.png", Tile::Player2},
             {"CTR_port0.png", Tile::Audio},   {"CTR_port1.png", Tile::Views},    {"CGR_port0.png", Tile::Saves},
+            {"CGR_port1.png", Tile::Touch},   {"Steering.png", Tile::Wheel},    {"JGR_port0.png", Tile::Rspec},
         };
         for (const auto& [start, tile] : kTiles)
             if (name == start) return tile;
@@ -237,12 +246,14 @@ inline std::unique_ptr<Screen> open_options_tile(App& app, OptionsTiles::Tile ti
     using Tile = OptionsTiles::Tile;
     if (audio::AppSound* sound = app.sound()) sound->menu().play("ok");
     switch (tile) {
-    case Tile::Player1:
-    case Tile::Player2: return make_controls_screen(app, tile == Tile::Player2 ? 1 : 0, true, ControlsSection::Top, running_game_options(game));
+    case Tile::Touch: return make_controls_screen(app, 0, true, ControlsSection::Touch, running_game_options(game), true);
+    case Tile::Controller: return make_controls_screen(app, 0, true, ControlsSection::Pad, running_game_options(game), true);
+    case Tile::Keyboard: return make_controls_screen(app, 0, true, ControlsSection::Keyboard, running_game_options(game), true);
+    case Tile::Wheel: return make_controls_screen(app, 0, true, ControlsSection::Wheel, running_game_options(game), true);
+    case Tile::Player2: return make_controls_screen(app, 1, true, ControlsSection::Pad, running_game_options(game));
     case Tile::Audio: return make_options_page(app, kAudioPage);
     case Tile::Views: return make_options_page(app, kViewsPage);
     case Tile::Saves: return make_options_page(app, kDiscPage);
-    case Tile::Devices: return make_options_page(app, kDevicesPage);
     default: return make_options_page(app, kDisplayPage);
     }
 }

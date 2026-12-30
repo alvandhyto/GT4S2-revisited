@@ -75,6 +75,7 @@ public:
     bool menu_input_any_device() const override { return true; } // (a way to Settings whatever the controllers are set to)
     bool update_prompts() const override { return true; }      // (the update dialog at startup: app/updates.h)
     bool follows_aspect() const override { return NativePage::on(); }
+    gt3r::TouchLayout touch_layout() const override { return NativePage::touch_layout(); }
     bool holds_dynamic_resolution() const override { return NativePage::on(); }
 
     void update(App& app, double dt) override {
@@ -209,6 +210,7 @@ private:
                 continue;
             }
             if (item.action == 33) {
+                if (app.menu().pressed(PadButton::Triangle)) return 33;
                 v.number["back"] = 1, v.text["back_tip"] = "Go Back";
                 continue;
             }
@@ -259,7 +261,7 @@ private:
     // How to come back here from the game.
     static std::string way_back(App& app) {
         if (!rspec_menu_shown(app))
-            return "In the game, press Up, Up, Down, Down, Left, Right, Left, Right, Start on the title or Gran Turismo mode's map to come back here.";
+            return "In the game, choose Options, then R-Spec Menu to come back here.";
         if (app.disc()->info().game == Game::Prologue)
             return app.touch_ui() ? "In the game, tap R-Spec on the title to come back here."
                                   : "In the game, press {Select} on the title, or click R-Spec at its top left, to come back here.";
@@ -299,7 +301,7 @@ private:
             items_.push_back({"Discs...", "", "Your disc library: switch to another disc, or add one.", 25});
             items_.push_back({"Developer tools", "", "Viewers for the disc's cars, courses, menu pages and files, and a race set up by hand.", 23});
             if (!app.left_game_at().empty())
-                items_.push_back({"Go back", "", app.left_game_at() == "gtmode" ? "Back to Gran Turismo mode's map." : "Back to the game's title.", 33});
+                items_.push_back({"Go back", "", app.left_game_at().rfind("option", 0) == 0 ? "Back to the Options." : app.left_game_at() == "gtmode" ? "Back to Gran Turismo mode's map." : "Back to the game's title.", 33});
 #if !defined(SDL_PLATFORM_IOS) // (iOS apps do not quit themselves: the app switcher closes them)
             items_.push_back({"Quit", "", "Leave GT4 R-Spec.", 4});
 #endif
