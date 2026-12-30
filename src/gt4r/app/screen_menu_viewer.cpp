@@ -47,6 +47,7 @@
 #include "gt4r/menu/game_settings.h"
 #include "gt4r/menu/project.h"
 #include "gt4r/menu/race_natives.h"
+#include "gt4r/menu/secret_code.h"
 #include "gt4r/menu/title_page.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/photo/photo_camera.h"
@@ -331,7 +332,7 @@ private:
             config.data_dir = app.save_dir();
             config.console_card = !card_.empty(); // (GT4R_MENU card=: the original's card pages)
             config.new_card = new_card_;
-            config.gt3r_dir = gt3r_data_dir(), config.choose_earlier_save = true, config.map_leaderboard = leaderboard_page_shown(app), config.title_rspec = config.specii; // (the Status page's transfer: screen_earlier_saves.cpp)
+            config.gt3r_dir = gt3r_data_dir(), config.choose_earlier_save = true, config.map_leaderboard = leaderboard_page_shown(app), config.title_rspec = config.specii && rspec_menu_shown(app); // (the Status page's transfer: screen_earlier_saves.cpp)
             while (!config.data_dir.empty() && (config.data_dir.back() == '/' || config.data_dir.back() == '\\')) config.data_dir.pop_back();
             if (!projects_.empty()) config.language = projects_[size_t(std::clamp(project_sel_, 0, int(projects_.size()) - 1))].language;
             runtime_ = std::make_unique<menu::Runtime>([vfs](const std::string& path) { return vfs->read(path); }, config);
@@ -653,6 +654,8 @@ private:
             const bool keys_on = !loading_ || !loading_->active();
             // Select does the same as the button (where the page's scripts do nothing with it).
             if (player_ && keys_on && m.pressed(PadButton::Select) && select_is_ours()) return use_button(app);
+            // The button code on the title and the map: the R-Spec Menu.
+            if (player_ && keys_on && code_entered(m)) return use_button(app);
             // The Options' tiles as ours (app/options_tiles.h), before the keys reach the page.
             if (player_) options_tiles_.tidy(*runtime_);
             // A button configuration or the Screen page: its table is hidden (hide_key_table); Cross is the button in its place,
@@ -682,10 +685,10 @@ private:
             // The mouse and fingers on the shown page (app/menu_pointer.h), where it was drawn last.
             if (keys_on && !key_page && live_drawer_) menu_pointer_actions(app.pointer(), *runtime_, boxes_, drag_, page_x_, page_scale_, car_zoom_.get());
             else if (car_zoom_) *car_zoom_ = {};
-            // The Options' Screen and Settings: the game's own question over the Options in place of their pages, OK ours.
-            if (player_ && keys_on) options_tiles_.take_accept(*runtime_);
-            if (const OptionsTiles::Tile tile = options_tiles_.take_wanted(); tile == OptionsTiles::Tile::Screen) return app.push(make_settings_screen(app, kDisplayPage));
-            else if (tile == OptionsTiles::Tile::Controller) return cover(app, make_controls_screen(app, 0, true, ControlsSection::Top, running_game_options(runtime_->game())));
+            // The Options' tiles of ours: their pages over the Options.
+            if (player_ && keys_on)
+                if (const OptionsTiles::Tile tile = options_tiles_.take_accept(*runtime_); tile != OptionsTiles::Tile::None)
+                    return cover(app, open_options_tile(app, tile, runtime_->game()));
             // The menus run at the program's 60 pictures a second, whatever the display's rate.
             const int steps = take_sixtieths(step_time_);
             const Uint64 u0 = SDL_GetTicksNS();
@@ -1060,7 +1063,19 @@ private:
     }
     bool select_is_ours() const {
         const auto [project, page] = page_id();
-        return menu::select_is_app_button(project, page, in_ring());
+        return menu::select_is_app_button(project, page, in_ring()) && (way() != Way::Menu || rspec_menu_shown(*app_));
+    }
+    // The R-Spec Menu's button code (menu/secret_code.h), on the pages it is opened from.
+    bool code_entered(const MenuInput& m) {
+        if (way() != Way::Menu) return code_.reset(), false;
+        static constexpr std::pair<PadButton, menu::Key> kKeys[] = {
+            {PadButton::Up, menu::Key::Up},       {PadButton::Down, menu::Key::Down},     {PadButton::Left, menu::Key::Left},
+            {PadButton::Right, menu::Key::Right}, {PadButton::Cross, menu::Key::Accept},  {PadButton::Triangle, menu::Key::Cancel},
+            {PadButton::Square, menu::Key::Square}, {PadButton::Circle, menu::Key::Cancel}, {PadButton::Start, menu::Key::Start},
+        };
+        for (const auto& [button, key] : kKeys)
+            if (m.pressed(button) && code_.press(key)) return true;
+        return false;
     }
     // Out to the app's own menu, which comes back to this page (menu::ask_for_place; Prologue has none).
     void leave_for_menu(App& app) {
@@ -1076,7 +1091,7 @@ private:
             if (audio::AppSound* sound = app.sound()) sound->menu().play("cancel");
             return;
         }
-        if (way() == Way::Display) return app.push(make_settings_screen(app, kDisplayPage));
+        if (way() == Way::Display) return app.push(make_options_page(app, kDisplayPage));
         // A button configuration's port (0 the first player's, 1 the second's) and device ("DUALSHOCK 2", or a wheel's: "CHEETAH"
         // the Driving Force Pro, "JAGUAR" the Driving Force, "COUGAR" the GT FORCE): that player's controls, at the wheel's settings
         // for a wheel. Vibration and Steering (both players' on one page): the first player's, at the rumble or the steering.
@@ -1165,7 +1180,7 @@ private:
     void draw_menu_button(Ui& ui, float x, float scale) {
         menu_button_ = {};
         const Way w = way();
-        if (w == Way::None || (loading_ && loading_->active())) return;
+        if (w == Way::None || (loading_ && loading_->active()) || (w == Way::Menu && !rspec_menu_shown(*app_))) return;
         if (w == Way::Keys || w == Way::Display) return draw_key_button(ui, x, scale);
         // Prologue's board while the focus is in its ring of signs: Select is the board's (to the status), and the button is
         // not shown; it is back with the focus out of the ring.
@@ -1501,7 +1516,8 @@ private:
     u64 gate_start_ = 0, drawn_frame_ = 0, darkened_frame_ = 0;
     int project_sel_ = 0, page_sel_ = 0, state_ = 0;
     bool player_ = false; // the game itself
-    OptionsTiles options_tiles_; // the Options' Screen and Settings tiles
+    OptionsTiles options_tiles_; // our tiles in the Options
+    menu::SecretCode code_;
     bool full_ = false, start_run_ = false, start_boot_ = false;
     std::string start_photo_, start_car_;
     std::unique_ptr<PhotoFaces> photos_; // a photo's preview (Photo Lab)

@@ -258,6 +258,8 @@ private:
     }
     // How to come back here from the game.
     static std::string way_back(App& app) {
+        if (!rspec_menu_shown(app))
+            return "In the game, press Up, Up, Down, Down, Left, Right, Left, Right, Start on the title or Gran Turismo mode's map to come back here.";
         if (app.disc()->info().game == Game::Prologue)
             return app.touch_ui() ? "In the game, tap R-Spec on the title to come back here."
                                   : "In the game, press {Select} on the title, or click R-Spec at its top left, to come back here.";

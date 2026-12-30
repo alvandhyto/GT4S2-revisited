@@ -73,7 +73,9 @@ on a Spec II v1.10 disc (Linux): `[x]` seen on both, `[ ]` not seen here, with t
 - [x] The old pages with `GT4R_RSPEC_PAGES=0`; 4:3, 16:9 and 21:9 pictures
 
 ### R-Spec Menu
-Opened from the title's R-Spec Settings (right above Options), the R-Spec button or Select.
+Opened with its button code on the title and Gran Turismo mode's map (Up, Up, Down, Down, Left, Right, Left, Right, Start) or, with
+Settings > Display > This app > R-Spec Menu shown, from the title's R-Spec Settings (right above Options), the R-Spec button or Select.
+The settings pages also open one by one, without tabs, from the game's own Options (`app/options_tiles.h`).
 Play; Resume race (with a suspended race); Quick race; Event creator; Online battle (a disc that has it); Saved games; Save
 editor; Car database; Discs; Settings; Controls (the device in use); Mods (how many); Developer tools; Exit Game, the red sign (not on iOS); Go Back, the green sign, to the title or the map the menu was opened from; the
 version; the disc's name; how to come back here from the game; the disc's problem; the last error.

@@ -1,16 +1,22 @@
 #pragma once
 // The Options' top page (the project option's OptionRoot) as GT4 R-Spec has it, wherever it runs: the menus
 // (app/screen_menu_viewer.cpp) and a race's own menus before and after it (app/screen_race.cpp).
-//   - Screen asks with the game's own question (Cancel and OK) over the page in place of opening the Screen page: OK opens
-//     Settings > Display, which decides the picture's shape and size.
-//   - The ten controller tiles are one, Settings (the Vibration tile), which asks the same way: OK opens Controller Settings.
-//     The other nine (each port's DUALSHOCK 2 and wheels, Steering) are hidden, and the tiles under them move up.
-//   - Both have help lines of their own under the page.
-// The tiles (Item, Item0, ...) are told apart by their pictures, the same on every disc's language.
+// The app's settings are part of it, each a tile that opens its page at once, as the game's own tiles do:
+//   - Screen is Graphics (Settings > Display's rows);
+//   - General has a second row: Audio, Views and Saves & Disc;
+//   - Controllers has Player 1, Player 2 and Devices in place of the page's ten tiles.
+// The added ones are the page's own controller tiles (each port's DUALSHOCK 2 and wheels) in new places, with other pictures of
+// the disc; the ones left over are hidden and the tiles under them move up. All have help lines of their own under the page.
+// The tiles (Item, Item0, ...) are told apart by their pictures, the same on every disc's language, before they are changed.
 
+#include "gt4r/app/app.h"
+#include "gt4r/app/game_options.h"
+#include "gt4r/audio/app_sound.h"
+#include "gt4r/menu/project.h"
 #include "gt4r/menu/runtime.h"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,7 +28,8 @@ namespace gt4r {
 
 class OptionsTiles {
 public:
-    enum class Tile { None, Screen, Controller };
+    // (in the order they are placed in their section)
+    enum class Tile { None, Graphics, Audio, Views, Saves, Player1, Player2, Devices };
 
     // Each picture, before the keys reach the page and before it is drawn: the tiles as ours.
     void tidy(menu::Runtime& rt) {
@@ -37,71 +44,117 @@ public:
             if (now != v) w.set_property(what, script::Value::number(v));
         };
         // (the page as it laid itself out: its grid, and how far the space reaches past its last tile)
-        if (tidied_page_ != page) tidied_page_ = page, grid_ = grid_of(*space);
+        if (tidied_page_.lock().get() != page) tidied_page_ = page->self(), grid_ = grid_of(*space), ours_.clear(), last_ = Tile::None;
         if (!grid_) return;
         const Grid& g = *grid_;
-        // The page lays its sections out once (a header, then rows of tiles under it), each widget in its own place: they are
-        // placed again the same way, the hidden ones left out.
-        float y = g.top, row = -1; // the next header's place; the row being filled (-1: none yet in this section)
-        int column = 0;
+        // The sections as they are shown: a header and its tiles, the hidden ones left out, ours in their sections.
+        struct Section {
+            menu::LiveWidget* header = nullptr;
+            std::vector<menu::LiveWidget*> tiles;
+        };
+        std::vector<Section> sections;
+        std::vector<std::pair<Tile, menu::LiveWidget*>> general, controllers;
+        size_t controllers_at = 0;
         for (const std::shared_ptr<menu::LiveWidget>& w : space->children) {
             const std::string picture = picture_of(*w);
-            if (folded(picture) && w->visible()) w->set_property("visible", script::Value::integer(0));
-            if (tile_of(picture) == Tile::Controller)
-                if (const std::shared_ptr<menu::LiveWidget> label = w->child("label"); label && label->data.text("text") != "Settings")
-                    label->set_property("text", script::Value::string("Settings"));
-            if (!w->visible()) continue;
-            const std::optional<menu::Rect> r = w->data.rect("geometry");
-            if (!r) continue;
             if (picture.empty()) { // a section's header (Group, Group0, ...)
-                set(*w, "y", y);
-                y += r->h, row = -1;
-            } else {
-                if (row < 0) row = y, column = 0;
-                else if (column == g.columns) row += g.row_step, column = 0;
-                set(*w, "x", g.left + float(column++) * g.column_step), set(*w, "y", row);
-                y = row + g.row_step;
+                if (w->visible()) sections.push_back({w.get(), {}});
+                continue;
             }
+            if (sections.empty()) sections.emplace_back();
+            if (const Tile first = tile_of(picture); first != Tile::None && !ours_.count(w->name)) dress(rt, *w, first);
+            const Tile tile = ours(*w);
+            if (tile == Tile::None && folded(picture) && w->visible()) w->set_property("visible", script::Value::integer(0));
+            if (!w->visible()) continue;
+            if (tile == Tile::Audio || tile == Tile::Views || tile == Tile::Saves) general.emplace_back(tile, w.get());
+            else if (tile == Tile::Player1 || tile == Tile::Player2 || tile == Tile::Devices) controllers.emplace_back(tile, w.get()), controllers_at = sections.size() - 1;
+            else sections.back().tiles.push_back(w.get());
+        }
+        if (sections.empty()) return;
+        std::sort(general.begin(), general.end()), std::sort(controllers.begin(), controllers.end());
+        for (const auto& [tile, w] : controllers) sections[controllers_at].tiles.push_back(w);
+        // Placed as the page places them: each section's header, then rows of tiles under it.
+        float y = g.top;
+        const auto row_of = [&](size_t column, menu::LiveWidget& w) { set(w, "x", g.left + float(column) * g.column_step), set(w, "y", y); };
+        for (size_t s = 0; s < sections.size(); ++s) {
+            if (menu::LiveWidget* header = sections[s].header) {
+                set(*header, "y", y);
+                if (const std::optional<menu::Rect> r = header->data.rect("geometry")) y += r->h;
+            }
+            size_t column = 0;
+            const auto place = [&](menu::LiveWidget& w) {
+                if (column == size_t(g.columns)) y += g.row_step, column = 0;
+                row_of(column++, w);
+            };
+            for (menu::LiveWidget* w : sections[s].tiles) place(*w);
+            if (s == 0 && !general.empty()) { // (a row of their own)
+                if (column) y += g.row_step, column = 0;
+                for (const auto& [tile, w] : general) place(*w);
+            }
+            if (column) y += g.row_step;
         }
         // The space as far past its last tile as before.
         if (g.space_h > 0) set(*space, "h", g.space_h - (g.end - y));
         // Our tiles' help lines under the page (the page's script puts the game's there as a tile takes the focus).
-        const Tile focused = focused_tile(rt);
+        // (The exit sign and the question it asks keep the last tile's line, as the page's script does.)
+        const std::shared_ptr<menu::LiveWidget> on = page->focus.lock();
+        if (on && on->parent_widget() == space.get()) last_ = ours(*on);
+        const Tile focused = last_;
         const std::shared_ptr<menu::LiveWidget> tips = focused != Tile::None ? page->child("ToolTip") : nullptr;
         if (const std::shared_ptr<menu::LiveWidget> tip = tips ? tips->child("tip") : nullptr) {
-            const std::string help = focused == Tile::Screen ? "Screen Settings: Configure the display's aspect ratio and various options"
-                                                             : "Controller Settings: Set up controllers, wheels and vibration";
+            const std::string help = look_of(focused).help;
             if (tip->data.text("value") != help) tip->set_property("value", script::Value::string(help));
         }
     }
 
     // After the keys and the pointer reach the page, before its update: Accept (a press, a click or a tap) on one of ours is
-    // taken back and the question asked (the project's openConfirmDialog, type 1: Cancel and OK, OK's answer 1).
-    void take_accept(menu::Runtime& rt) {
+    // taken back: what to open, None when nothing.
+    Tile take_accept(menu::Runtime& rt) {
         const Tile tile = focused_tile(rt);
-        if (tile == Tile::None || !rt.take_key(menu::Key::Accept)) return;
-        script::Vm& vm = rt.vm();
-        const script::Value open = vm.attribute(rt.project_value(), "openConfirmDialog");
-        if (open.kind != script::Kind::Function) return;
-        const std::string text = tile == Tile::Screen ? "The picture's shape and size are set in Display Settings.\nOpen Display Settings?"
-                                                      : "Controllers, wheels and vibration are set in Controller Settings.\nOpen Controller Settings?";
-        const std::weak_ptr<Tile> answer = wanted_;
-        menu::Runtime* runtime = &rt;
-        const script::Value ask = script::Vm::native("OptionsTiles.ask", [runtime, open, answer, tile, text](script::Vm& vm, const script::Value&, script::Args) {
-            const std::vector<script::Value> args{runtime->context(), script::Value::integer(1), script::Value::string(text)};
-            vm.then_call(open, args, [answer, tile](script::Vm&, const script::Value& ok) {
-                if (const std::shared_ptr<Tile> wanted = answer.lock(); wanted && ok.truthy()) *wanted = tile;
-                return script::Value{};
-            });
-            return script::Value{};
-        });
-        rt.queue_function(ask, {}, "the question over the Options");
+        return tile != Tile::None && rt.take_key(menu::Key::Accept) ? tile : Tile::None;
     }
 
-    // The question answered OK: what to open (once).
-    Tile take_wanted() { return std::exchange(*wanted_, Tile::None); }
-
 private:
+    // What a tile of ours says: its label, its line of help, its picture ("" its own) and how wide that is drawn, of the tile's own.
+    struct TileLook {
+        const char *label, *help, *picture = "";
+        float width = 1;
+    };
+    static TileLook look_of(Tile tile) {
+        switch (tile) {
+        case Tile::Graphics: return {"Graphics", "Graphics Settings: Configure the picture's shape, resolution, frame rate and detail."};
+        case Tile::Audio: return {"Audio", "Audio Settings: Choose the output device, the volumes and your own music.", "image/option/Sound.png"};
+        case Tile::Views: return {"Views", "View Settings: Choose the race's views, your own cameras and the replays' effects.", "image/option/Camera.png"};
+        case Tile::Saves: return {"Saves & Disc", "Saves & Disc: Manage saved games, folders, the disc image and updates.", kSavePicture, 49.0f / 99.0f};
+        case Tile::Player1: return {"Player 1", "Player 1's Controls: Set up the controller or wheel, the buttons and the vibration."};
+        case Tile::Player2: return {"Player 2", "Player 2's Controls: Set up the controller or wheel, the buttons and the vibration."};
+        case Tile::Devices: return {"Devices", "Device Settings: Set up the touch screen and see what is connected."};
+        case Tile::None: break;
+        }
+        return {"", ""};
+    }
+    static constexpr const char* kSavePicture = "image/gtmode/home/save.png"; // (the map's home page's)
+
+    // A tile of the page's made ours.
+    void dress(menu::Runtime& rt, menu::LiveWidget& w, Tile tile) {
+        ours_[w.name] = tile;
+        TileLook look = look_of(tile);
+        if (look.picture == std::string_view(kSavePicture) && !(rt.project() && rt.project()->load_pack("/projects/gtmode", "HomeRoot")))
+            look.picture = "image/option/Misc.png", look.width = 1;
+        if (const std::shared_ptr<menu::LiveWidget> label = w.child("label")) label->set_property("text", script::Value::string(look.label));
+        const std::shared_ptr<menu::LiveWidget> picture = w.child("bg");
+        if (!picture || !*look.picture) return;
+        picture->set_property("image_path", script::Value::string(look.picture));
+        if (const std::optional<menu::Rect> r = picture->data.rect("geometry"); r && look.width < 1) {
+            picture->set_property("w", script::Value::number(r->w * look.width));
+            picture->set_property("x", script::Value::number(r->x + r->w * (1 - look.width) / 2));
+        }
+    }
+    Tile ours(const menu::LiveWidget& w) const {
+        const auto it = ours_.find(w.name);
+        return it == ours_.end() ? Tile::None : it->second;
+    }
+
     // The tiles' grid as the page laid it out: the first header's place, the first tile's left, the tiles across a row and
     // their steps across and down (a section's next header a row's step under its last row), the space's height and where
     // its last row ends.
@@ -149,27 +202,49 @@ private:
         const std::shared_ptr<menu::LiveWidget> picture = tile.child("bg");
         return picture ? picture->data.text("image_path") : std::string();
     }
+    // Which of ours a tile of the page becomes, by the picture it comes with.
     static Tile tile_of(std::string_view picture) {
-        if (picture == "image/option/Screen.png") return Tile::Screen;
-        constexpr std::string_view kController = "/Controller.png"; // (image/option/JP/Controller.png)
-        if (picture.size() >= kController.size() && picture.substr(picture.size() - kController.size()) == kController) return Tile::Controller;
+        const std::string_view name = picture.substr(picture.rfind('/') + 1); // (image/option/JP/Controller.png)
+        constexpr std::pair<std::string_view, Tile> kTiles[] = {
+            {"Screen.png", Tile::Graphics},   {"Controller.png", Tile::Devices}, {"DS2_port0.png", Tile::Player1}, {"DS2_port1.png", Tile::Player2},
+            {"CTR_port0.png", Tile::Audio},   {"CTR_port1.png", Tile::Views},    {"CGR_port0.png", Tile::Saves},
+        };
+        for (const auto& [start, tile] : kTiles)
+            if (name == start) return tile;
         return Tile::None;
     }
-    // The tiles Settings stands for: each port's DUALSHOCK 2 and wheels (Driving Force Pro, GT FORCE, Driving Force), Steering.
+    // The controller tiles: each port's DUALSHOCK 2 and wheels (Driving Force Pro, GT FORCE, Driving Force), Steering.
     static bool folded(std::string_view picture) {
         const std::string_view name = picture.substr(picture.rfind('/') + 1);
         for (const std::string_view start : {"DS2_port", "CTR_port", "CGR_port", "JGR_port"})
             if (name.substr(0, start.size()) == start) return true;
         return name == "Steering.png";
     }
-    static Tile focused_tile(menu::Runtime& rt) {
-        const menu::LiveWidget* f = options_page(rt) ? rt.focused() : nullptr;
-        return f ? tile_of(picture_of(*f)) : Tile::None;
+    Tile focused_tile(menu::Runtime& rt) const {
+        const menu::LiveWidget* page = options_page(rt);
+        const menu::LiveWidget* f = page && page == tidied_page_.lock().get() ? rt.focused() : nullptr;
+        return f ? ours(*f) : Tile::None;
     }
 
-    std::shared_ptr<Tile> wanted_ = std::make_shared<Tile>(Tile::None); // (shared with the question's answer, which may outlive this)
-    const menu::LiveWidget* tidied_page_ = nullptr;
+    std::weak_ptr<menu::LiveWidget> tidied_page_;
+    std::map<std::string, Tile> ours_; // (tidied_page_'s, by the widgets' names)
+    Tile last_ = Tile::None;           // the tile the line of help is about
     std::optional<Grid> grid_; // (tidied_page_'s)
 };
+
+// The page a tile opens, with the menus' sound of it.
+inline std::unique_ptr<Screen> open_options_tile(App& app, OptionsTiles::Tile tile, menu::GameState& game) {
+    using Tile = OptionsTiles::Tile;
+    if (audio::AppSound* sound = app.sound()) sound->menu().play("ok");
+    switch (tile) {
+    case Tile::Player1:
+    case Tile::Player2: return make_controls_screen(app, tile == Tile::Player2 ? 1 : 0, true, ControlsSection::Top, running_game_options(game));
+    case Tile::Audio: return make_options_page(app, kAudioPage);
+    case Tile::Views: return make_options_page(app, kViewsPage);
+    case Tile::Saves: return make_options_page(app, kDiscPage);
+    case Tile::Devices: return make_options_page(app, kDevicesPage);
+    default: return make_options_page(app, kDisplayPage);
+    }
+}
 
 } // namespace gt4r

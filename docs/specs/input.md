@@ -124,7 +124,7 @@ the stop first (0x43D680): so a paused race, a menu and a replay send it.
 | Part | Runs |
 |---|---|
 | The settings, their pages' calls, their saved block | Gran Turismo 4 (`input/key_config.*`, `menu/game_controllers.cpp`, `save/game_data.cpp`) |
-| Their pages (Options' button configurations, Vibration, Steering) | ours: each shows only a Controller Settings button into our Controls (`app/screen_menu_viewer.cpp`), which reads and writes the same option fields (`app/game_options.*`: the running game's, or the saved game's from the home screen) |
+| Their pages (Options' button configurations, Vibration, Steering) | ours: the Options' Player 1, Player 2 and Devices tiles open our Controls in their place (`app/options_tiles.h`), which read and write the same option fields (`app/game_options.*`: the running game's, or the saved game's from the home screen) |
 | A port's report into the frame and words (0x43CF90 with 0x43BBC0, 0x43C260, 0x438870, 0x4386F0) | Gran Turismo 4 (`input/race_input.*`): equal to the program's |
 | The frame's use | Gran Turismo 4 (`sim/rules_input.*`, physics.md §3.6) |
 | The second port | the two-player battle's (`app/screen_split.cpp`): its own device, settings (`*_2p`), frame, vibration and force; without a device the keyboard's second set of keys, for the battle's time |

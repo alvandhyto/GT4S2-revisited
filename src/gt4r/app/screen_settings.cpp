@@ -105,7 +105,9 @@ public:
     enum Page { kDisplay, kAudio, kControls, kViews, kDisc, kMods, kBoard, kPages };
     static_assert(int(kDisplay) == kDisplayPage && int(kMods) == kModsPage && int(kDisc) == kDiscPage && int(kBoard) == kBoardPage);
 
-    SettingsScreen(App& app, int page, std::string install) : scripted_(app.scripted()), page_(std::clamp(page, 0, int(kPages) - 1)), install_(std::move(install)) {}
+    // `options`: the one page, opened from the game's Options (make_options_page).
+    SettingsScreen(App& app, int page, std::string install, bool options = false)
+        : scripted_(app.scripted()), options_(options), page_(std::clamp(page, 0, int(kPages) - 1)), install_(std::move(install)) {}
 
     bool menu_input_any_device() const override { return true; }
     bool follows_aspect() const override { return native(); }
@@ -162,12 +164,12 @@ public:
             const NativePage::Did did = native_.update(app, dt, look(app), rows_);
             if (native()) {
                 on_tabs_ = false;
-                if (did.tab >= 0 && did.tab < tab_count_ && !sub_page()) turn_to(app, did.tab);
+                if (did.tab >= 0 && did.tab < tab_count_ && !lone_page()) turn_to(app, did.tab);
                 if (did.back) back(app);
                 return build(app);
             }
         }
-        if (!sub_page()) // (a sub-page: its own page, no tabs)
+        if (!lone_page()) // (a sub-page: its own page, no tabs)
             for (const Pointer& a : app.pointer()) {
                 if (a.kind != Pointer::Kind::Click) continue;
                 for (int i = 0; i < tab_count_; ++i)
@@ -177,7 +179,7 @@ public:
             back(app);
             return build(app); // (the page it came back to, drawn this frame)
         }
-        if (!sub_page() && (m.pressed(PadButton::L1) || m.pressed(PadButton::R1)))
+        if (!lone_page() && (m.pressed(PadButton::L1) || m.pressed(PadButton::R1)))
             return turn_to(app, (page_ + (m.pressed(PadButton::R1) ? 1 : tab_count_ - 1)) % tab_count_);
         if (on_tabs_) {
             if (m.horizontal()) return turn_to(app, (page_ + m.horizontal() + tab_count_) % tab_count_, true);
@@ -185,7 +187,7 @@ public:
             return;
         }
         const PageRows::Done done = rows_.update(app);
-        if (done.above && !sub_page()) on_tabs_ = true;
+        if (done.above && !lone_page()) on_tabs_ = true;
         build(app);
     }
 
@@ -204,6 +206,9 @@ public:
         if (sub) { // a sub-page: its name in the title, back to its tab, and no tabs
             page_header(app, ui, "SETTINGS  >  " + page_title_, "", std::string("< ") + kNames[page_]);
             for (gt3r::UiRect& t : tabs_) t = {};
+        } else if (options_) {
+            page_header(app, ui, "OPTIONS  >  " + std::string(kOptionsNames[page_]), "");
+            for (gt3r::UiRect& t : tabs_) t = {};
         } else {
             page_header(app, ui, "SETTINGS", "GT4 R-Spec " GT4R_VERSION);
             float x = 20;
@@ -215,11 +220,11 @@ public:
         }
         if (page_ == kMods && mod_.empty() && app.vfs() && app.vfs()->mods().empty())
             ui.text(30, 150, "No mods are installed.", colors::kDim);
-        rows_.render(ui, sub ? gt3r::UiRect{20, 28, 600, 17 * 17 + 1} : gt3r::UiRect{20, 48, 600, 17 * 16 + 1}, !on_tabs_);
+        rows_.render(ui, lone_page() ? gt3r::UiRect{20, 28, 600, 17 * 17 + 1} : gt3r::UiRect{20, 48, 600, 17 * 16 + 1}, !on_tabs_);
         if (name_field_.active()) ui.text(24, 327, Ui::elide("Type its name, then Enter: " + name_field_.text + "_", 590), colors::kAccent);
         else if (!message_.empty()) ui.text(24, 327, Ui::elide(message_, 590), message_bad_ ? colors::kBad : colors::kGood);
         std::string hint = on_tabs_ ? std::string("{Left/Right}: page") : rows_.hint();
-        hint += (hint.empty() ? "" : "  ") + (sub ? std::string("{Triangle}: back to ") + kNames[page_] : std::string(on_tabs_ ? "" : "{L1} {R1}: page  ") + "{Triangle}: back");
+        hint += (hint.empty() ? "" : "  ") + (sub ? std::string("{Triangle}: back to ") + kNames[page_] : std::string(on_tabs_ || options_ ? "" : "{L1} {R1}: page  ") + "{Triangle}: back");
         ui.footer(hint);
         if (job_ && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Installing)) work(ui, job_->stage() == InstallJob::Stage::Reading ? "Reading the archive" : "Installing", job_->progress());
         if (dump_.running()) work(ui, "Saving the textures (" + std::to_string(dump_.saved()) + ")", dump_.progress(), "{Triangle}: stop");
@@ -228,6 +233,8 @@ public:
 
 private:
     static constexpr const char* kNames[kPages] = {"Display", "Audio", "Controls", "Views & replays", "Disc & saves", "Mods", "Leaderboard"};
+    // The windows' names in the game's Options, as the game names its own there.
+    static constexpr const char* kOptionsNames[kPages] = {"Graphics Settings", "Audio Settings", "Device Settings", "View Settings", "Saves & Disc", "Mods", "Leaderboard"};
 
     // ---- On the game's own page (app/rspec_face.h) ----
 
@@ -241,10 +248,10 @@ private:
     NativePage::Look look(App&) const {
         NativePage::Look l;
         const bool sub = sub_page();
-        l.place = sub ? "settings/" + std::to_string(page_) : std::string("settings");
-        l.title = "Settings", l.tab = page_, l.side = "GT4 R-Spec " GT4R_VERSION;
-        l.window = sub ? page_title_ : std::string(kNames[page_]);
-        if (!sub) l.tabs.assign(std::begin(kNames), std::begin(kNames) + tab_count_);
+        l.place = (options_ ? "options/" : sub ? "settings/" : "settings") + (options_ || sub ? std::to_string(page_) + (sub ? "/sub" : "") : std::string());
+        l.title = options_ ? "Options" : "Settings", l.tab = page_, l.side = options_ ? "" : "GT4 R-Spec " GT4R_VERSION;
+        l.window = sub ? page_title_ : std::string((options_ ? kOptionsNames : kNames)[page_]);
+        if (!lone_page()) l.tabs.assign(std::begin(kNames), std::begin(kNames) + tab_count_);
         l.message = message_, l.bad = message_bad_;
         if (name_field_.active()) l.typing = "Type its name, then Enter", l.typed = name_field_.text + "_";
         if (job_ && job_->stage() != InstallJob::Stage::Planned) l.work = job_->stage() == InstallJob::Stage::Reading ? "Reading the archive" : "Installing", l.work_part = job_->progress();
@@ -258,6 +265,9 @@ private:
         return (page_ == kViews && camera_page_) || (page_ == kAudio && song_list_) || (page_ == kDisplay && bench_results_) ||
                (page_ == kMods && !mod_.empty()) || (page_ == kBoard && !board_.course().empty());
     }
+
+    // A page without tabs: a sub-page, or one of the game's Options.
+    bool lone_page() const { return options_ || sub_page(); }
 
     void turn_to(App& app, int page, bool keep_tabs = false) {
         if (page == page_) return;
@@ -1145,6 +1155,10 @@ private:
             a->config().set("game", "start", i ? "hub" : "game");
             a->save_config();
         });
+        rows_.choice("R-Spec Menu", {"Opens with its button code", "Shown on the title and the map"}, rspec_menu_shown(app), [a](size_t i) {
+            a->config().set("game", "rspec_menu", i ? "shown" : "hidden");
+            a->save_config();
+        });
         rows_.action("Data folder", app.data_dir(), "open it", [this, a] { show(*a, a->data_dir()); });
         rows_.action("Screenshots (F12)", "", "open the folder", [this, a] {
             SDL_CreateDirectory((a->data_dir() + "screenshots").c_str());
@@ -1633,6 +1647,7 @@ private:
     };
 
     bool scripted_ = false;
+    const bool options_ = false; // the one page, in the game's Options
     int page_ = 0, list_row_ = 0, list_first_ = 0;
     bool on_tabs_ = false, look_again_ = true, discs_known_ = false, message_bad_ = false, previewing_ = false, asked_ = false;
     bool bench_results_ = false, bench_running_ = false; // (the benchmark's results page; a run seen going)
@@ -1672,5 +1687,7 @@ private:
 } // namespace
 
 std::unique_ptr<Screen> make_settings_screen(App& app, int page, const std::string& install) { return std::make_unique<SettingsScreen>(app, page, install); }
+std::unique_ptr<Screen> make_options_page(App& app, int page) { return std::make_unique<SettingsScreen>(app, page, std::string(), true); }
+bool rspec_menu_shown(App& app) { return app.config().get("game", "rspec_menu").value_or("hidden") == "shown"; }
 
 } // namespace gt4r
