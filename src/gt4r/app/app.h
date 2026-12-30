@@ -17,6 +17,7 @@
 #include "gt4r/formats/db/specdb.h"
 #include "gt4r/menu/course_art.h"
 #include "gt4r/race/course_ahead.h"
+#include "gt4r/race/hud_spots.h"
 #include "gt4r/race/mod_hud.h"
 #include "gt4r/race/replay_effects.h"
 #include "gt4r/settings/run_mode.h"
@@ -236,6 +237,10 @@ public:
     // [video] race_display names, null when it names none or its mod is off or gone.
     const std::vector<race::ModHud>& mod_huds();
     const race::ModHud* chosen_mod_hud();
+
+    // The race display's parts where the player put them ([hud], race/hud_spots.h): the disc's display's, or the GT7 style's.
+    const race::HudSpots& hud_spots(bool gt7) const { return hud_spots_[gt7]; }
+    void set_hud_spots(bool gt7, const race::HudSpots& s);
 
     // What the mouse did since the last frame (UI units), for the page on top.
     const std::vector<gt3r::PointerInput::Action>& pointer() const { return pointer_actions_; }
@@ -516,6 +521,7 @@ private:
     u32 mods_generation_ = 0;
     std::vector<race::ModHud> mod_huds_;
     std::optional<u32> mod_huds_read_; // (the generation they were read at)
+    race::HudSpots hud_spots_[2]; // (0 the disc's display's, 1 the GT7 style's)
     std::string left_game_at_;
     gt3r::IniDocument config_;
     gt3r::IniDocument discs_; // the discs remembered, apart from GT4 Revisited's (settings/disc_list.h)
@@ -623,6 +629,8 @@ bool leaderboard_page_shown(App& app);
 std::unique_ptr<Screen> make_leaderboard_screen(App& app);
 // Settings > Controls > Touch screen > Layout: the on-screen controls placed, sized and hidden (screen_touch_editor.cpp).
 std::unique_ptr<Screen> make_touch_editor_screen();
+// The Options' HUD Layout (Settings > Display > HUD layout): the race display's parts placed, sized and hidden (screen_hud_editor.cpp).
+std::unique_ptr<Screen> make_hud_editor_screen();
 // The save editor (screen_save_editor.cpp): a saved game of the library by its card's folder (save/save_library.h), "" the list.
 std::unique_ptr<Screen> make_save_editor(App& app, const std::string& card = "");
 std::unique_ptr<Screen> make_database_screen(App& app); // the Car database (screen_database.cpp)

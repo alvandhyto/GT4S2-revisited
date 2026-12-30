@@ -56,15 +56,32 @@ struct Shrink {
     float k = 1, px = 0, py = 0, dy = 0; // (dy: then moved down so far)
 };
 Shrink shrink;
-SDL_FRect to_ui(const DisplayRect& r) {
-    const float k = scale(), g = shrink.k;
-    const float x = shrink.px + (r.x - shrink.px) * g, y = shrink.py + (r.y - shrink.py) * g + shrink.dy;
-    return {(x + origin.x + game_area::side()) * k, (y + origin.y + edge_y + game_area::top()) * k, r.w * g * k, r.h * g * k};
+// Ours: the part drawn now where the player put it (race/hud_spots.h): sized about a point of the canvas, then moved.
+struct PieceMove {
+    float k = 1, px = 0, py = 0, dx = 0, dy = 0;
+};
+PieceMove piece_move;
+SDL_FRect* piece_box = nullptr; // (what the part takes of the picture, for the HUD Layout page)
+void note_piece(const SDL_FRect& r) {
+    if (!piece_box || r.w <= 0 || r.h <= 0) return;
+    SDL_FRect& b = *piece_box;
+    if (b.w <= 0) return void(b = r);
+    const float x1 = std::max(b.x + b.w, r.x + r.w), y1 = std::max(b.y + b.h, r.y + r.h);
+    b.x = std::min(b.x, r.x), b.y = std::min(b.y, r.y), b.w = x1 - b.x, b.h = y1 - b.y;
 }
 SDL_FPoint to_ui(float x, float y) {
     const float k = scale(), g = shrink.k;
     x = shrink.px + (x - shrink.px) * g, y = shrink.py + (y - shrink.py) * g + shrink.dy;
+    const PieceMove& m = piece_move;
+    x = m.px + (x - m.px) * m.k + m.dx, y = m.py + (y - m.py) * m.k + m.dy;
     return {(x + origin.x + game_area::side()) * k, (y + origin.y + edge_y + game_area::top()) * k};
+}
+SDL_FRect to_ui(const DisplayRect& r) {
+    const SDL_FPoint at = to_ui(r.x, r.y);
+    const float k = scale() * shrink.k * piece_move.k;
+    const SDL_FRect out{at.x, at.y, r.w * k, r.h * k};
+    note_piece(out);
+    return out;
 }
 struct OriginScope {
     explicit OriginScope(SDL_FPoint at) { origin = at; }
@@ -336,9 +353,56 @@ struct RaceHud::Impl {
     static SDL_Vertex vertex(float x, float y, u8 red, u8 green, u8 blue, float alpha) {
         SDL_Vertex v{};
         v.position = to_ui(x, y);
+        if (piece_box) note_piece({v.position.x, v.position.y, 0.01f, 0.01f});
         v.color = {float(red) / 255, float(green) / 255, float(blue) / 255, std::clamp(alpha, 0.0f, 1.0f)};
         return v;
     }
+
+    // A part of the display while it lasts, where the player put it; `shown` false: hidden, nothing to draw. One moved or sized stays
+    // where it was put: the touch controls push it no more.
+    struct PieceScope {
+        PieceScope(Impl& impl, const HudState& s, race::HudPiece p) : m(impl), was(piece_move), was_box(piece_box) {
+            if (!s.spots) return;
+            const race::HudSpot& spot = (*s.spots)[p];
+            shown = !spot.hidden;
+            if (s.piece_boxes) piece_box = &(*s.piece_boxes)[size_t(p)];
+            if (!spot.moved()) return;
+            const SDL_FPoint pivot = piece_pivot(p);
+            piece_move = {spot.size, pivot.x, pivot.y, spot.x, spot.y};
+            free = true, was_notes = race::set_lower_notes(false);
+            race::set_touch_shift(0, 0);
+            shrinks[0] = m.lower_shrink[0], shrinks[1] = m.lower_shrink[1];
+            m.lower_shrink[0] = m.lower_shrink[1] = Shrink{};
+        }
+        ~PieceScope() {
+            piece_move = was, piece_box = was_box;
+            if (!free) return;
+            race::set_lower_notes(was_notes);
+            race::set_touch_shift(m.touch_shift[1], m.touch_shift[0]);
+            m.lower_shrink[0] = shrinks[0], m.lower_shrink[1] = shrinks[1];
+        }
+        PieceScope(const PieceScope&) = delete;
+        PieceScope& operator=(const PieceScope&) = delete;
+        Impl& m;
+        PieceMove was;
+        SDL_FRect* was_box;
+        Shrink shrinks[2];
+        bool shown = true, free = false, was_notes = true;
+    };
+    // The point of the canvas a part is sized about: at its own side of the picture.
+    static SDL_FPoint piece_pivot(race::HudPiece p) {
+        using P = race::HudPiece;
+        const float push = race::anchor_push(game_area::side());
+        switch (p) {
+        case P::Place: case P::Lap: case P::Board: return {-push, 0};
+        case P::LapTime: case P::Mirror: return {320, 0};
+        case P::Times: case P::Map: return {640 + push, 0};
+        case P::Speed: return {640 + push, 480};
+        case P::Pedals: case P::Tires: case P::Fuel: case P::Signs: case P::DriverTires: case P::DriverFuel: return {-push, 480};
+        default: return {320, 480};
+        }
+    }
+    float touch_shift[2] = {}; // (0 left, 1 right: how far the touch controls push the lower parts now)
 
     void draw_top(const HudState& s);
     void draw_words(const HudState& s);
@@ -479,24 +543,27 @@ struct RaceHud::Impl {
         const float o = s.opacity, L = -gt7_push(), R = gt7_push();
         const DisplayRect map_box{498 + R, 14, 128, 104};
         draw_map(s, &map_box);
-        if (s.show_position && !s.license) {
+        using P = race::HudPiece;
+        if (const PieceScope piece(*this, s, P::Place); s.show_position && !s.license && piece.shown) {
             fill({L + 14, 14, 42, 42}, 10, 12, 16, o * 0.88f);
             gt7_fit(font("FC_48", 58), L + 35, 47, kCentered, kGt7White, o, std::to_string(std::clamp(s.place, 1, 99)), 36);
             draw_text(font("hm_16", 85, 1), L + 64, 27, 0, kGt7White, o, "POSITION");
             if (s.field_size > 1)
                 draw_text(font("hn_20R"), L + 64, 50, 0, kGt7White, o, "/ " + std::to_string(s.field_size));
         }
-        if (s.show_lap && !s.no_lap) {
+        if (const PieceScope piece(*this, s, P::Lap); s.show_lap && !s.no_lap && piece.shown) {
             draw_text(font("hm_16", 85, 1), L + 150, 27, 0, kGt7White, o, "LAP");
             char buf[32];
             if (s.laps > 0) std::snprintf(buf, sizeof buf, "%d/%d", std::clamp(s.lap, 0, 999), s.laps);
             else std::snprintf(buf, sizeof buf, "%d", std::clamp(s.lap, 0, 999));
             draw_text(font("hn_20R", 115), L + 150, 50, 0, kGt7White, o, buf);
         }
-        if (s.show_time) {
+        if (const PieceScope piece(*this, s, P::LapTime); s.show_time && piece.shown) {
             const float ty = s.driver_view || !s.touch_controls.empty() ? 84.0f : 16.0f; // (under the car's mirror and the touch controls' top row)
             draw_text(font("hn_20R", 110), 320, ty + 19, kCentered, kGt7White, o,
                       race::format_lap_time(s.lap_ms >= 0 ? s.lap_ms : s.total_ms));
+        }
+        if (const PieceScope piece(*this, s, P::Times); s.show_time && piece.shown) {
             // Best and last lap (a long race's: the race's time), small dark rows under the map; above an online race's list of players.
             auto row = [&](float y, const char* label, s64 ms) {
                 fill({R + 498, y, 128, 18}, 10, 12, 16, o * 0.66f);
@@ -507,7 +574,7 @@ struct RaceHud::Impl {
             if (s.total_display) row(139, "TOTAL", s.total_ms);
             else row(139, "LAST", s.last_ms);
         }
-        draw_gt7_leaderboard(s);
+        if (const PieceScope piece(*this, s, P::Board); piece.shown) draw_gt7_leaderboard(s);
         {
             const EdgeScope middle(0);
             draw_words(s);
@@ -673,18 +740,26 @@ struct RaceHud::Impl {
         fill({cx - 3, cy - 3, 6, 6}, 255, 255, 255, o);
     }
     void draw_gt7_chase(const HudState& s) {
+        using P = race::HudPiece;
+        if (const PieceScope piece(*this, s, P::Tires); piece.shown) draw_tires(s, {0, 26, 456, 40, 68, 4, 1}); // (tied to the left: clear of the touch controls)
+        if (const PieceScope piece(*this, s, P::Fuel); piece.shown) gt7_fuel(s);
+        if (const PieceScope piece(*this, s, P::Pedals); piece.shown) gt7_pedals(s, 430, 398, 58);
+        if (const PieceScope piece(*this, s, P::Signs); piece.shown) gt7_signs(s, 470, 466);
+        const PieceScope piece(*this, s, P::Speed);
+        if (!piece.shown) return;
         gt7_cluster(s, 320, 398, 190, 58, 64);
-        draw_tires(s, {0, 26, 456, 40, 68, 4, 1}); // (tied to the left: clear of the touch controls)
-        gt7_fuel(s);
-        gt7_pedals(s, 430, 398, 58);
         if (s.turbo) {
             const DialShape boost{.ox = 0, .oy = 0, .radius = 27, .tail = -0.5f, .tip = 0.85f, .base_width = 0.044f, .tip_width = 0.02752f};
             draw_dial({462, 398, 54, 54}, "boost", boost, s.boost, 0, 2.4f, 0, 216, 1e30f, needle_from[2], s.opacity);
         }
-        gt7_signs(s, 470, 466);
     }
     void draw_gt7_driver(const HudState& s) {
         const float o = s.opacity;
+        using P = race::HudPiece;
+        if (const PieceScope piece(*this, s, P::DriverTires); piece.shown) draw_tires(s, {0, 26, 456, 40, 68, 4, 1}); // (tied to the left: clear of the touch controls)
+        if (const PieceScope piece(*this, s, P::DriverFuel); piece.shown) gt7_fuel(s);
+        const PieceScope piece(*this, s, P::Dials);
+        if (!piece.shown) return;
         gt7_cluster(s, 320, 344, 146, 50, 50);
         const float unit = mph ? 2.2369363f : 3.6f;
         const int steps = std::clamp(int(s.top_speed * 1.1f / 22.2222f) + 1, 2, 4);
@@ -694,8 +769,6 @@ struct RaceHud::Impl {
         const float revs = race::rev_counter_end(s.rev_dial);
         gt7_dial(s, 454, 416, 62, s.rpm, 0, revs, 84, 304, revs >= 12000 ? 2000.0f : 1000.0f, s.red_line, "x1000 rpm", 1000);
         needle_set = true;
-        draw_tires(s, {0, 26, 456, 40, 68, 4, 1}); // (tied to the left: clear of the touch controls)
-        gt7_fuel(s);
         gt7_pedals(s, 313, 402, 50);
         if (s.turbo) {
             const DialShape boost{.ox = 0, .oy = 0, .radius = 27, .tail = -0.5f, .tip = 0.85f, .base_width = 0.044f, .tip_width = 0.02752f};
@@ -1179,6 +1252,13 @@ void RaceHud::set_course_logo(const gt3r::Tex1::Image& img) {
     m.course_logo.w = float(img.layout_width()), m.course_logo.h = float(img.layout_height());
 }
 
+SDL_FRect RaceHud::mirror_box(const race::HudSpot& spot) {
+    const SDL_FRect c = canvas(-1); // (at the top of a picture narrower than 4:3)
+    const float k = c.h / 480.0f;
+    const race::HudBox b = race::hud_moved({190, 18, 259, 63}, spot, 320, 0);
+    return {c.x + b.x * k, c.y + b.y * k, b.w * k, b.h * k};
+}
+
 SDL_FRect RaceHud::canvas(float edge) {
     const EdgeScope at(edge);
     return to_ui(DisplayRect{0, 0, 640, 480});
@@ -1501,14 +1581,16 @@ void RaceHud::Impl::draw_targets(const HudState& s) {
 void RaceHud::draw_license_targets(Ui&, const HudState& s) {
     if (!ready()) return;
     impl_->cur = &impl_->layout;
-    impl_->draw_targets(s);
+    if (const Impl::PieceScope piece(*impl_, s, race::HudPiece::Times); piece.shown) impl_->draw_targets(s);
 }
 
 // Position, lap count and the three times.
 void RaceHud::Impl::draw_top(const HudState& s) {
+    using P = race::HudPiece;
     const float o = s.opacity;
-    if (const DisplayPlace* p = cur->find(element::kPositionWord); p && s.show_position && !s.license) draw_at("JP/position", *p, kNeutral, o);
-    if (const DisplayPlace* p = cur->find(element::kPosition); p && s.show_position && !s.license) {
+    std::optional<PieceScope> piece(std::in_place, *this, s, P::Place);
+    if (const DisplayPlace* p = cur->find(element::kPositionWord); p && s.show_position && !s.license && piece->shown) draw_at("JP/position", *p, kNeutral, o);
+    if (const DisplayPlace* p = cur->find(element::kPosition); p && s.show_position && !s.license && piece->shown) {
         const DisplayRect at = draw_at("position_base", *p, kNeutral, o);
         // (the original's one digit; our bigger fields' places past 9 in two, squeezed into the base's width)
         const int place = std::clamp(s.place, 0, 99);
@@ -1518,18 +1600,19 @@ void RaceHud::Impl::draw_top(const HudState& s) {
         const float squeeze = place > 9 && room > 0 && width > room ? room / width : 1;
         draw_text(f, at.x + at.w / 2 - 1 + (place == 1 ? 4.0f : 0.0f), at.y + at.h - 19, kCentered | kMiddleOfLine, kTextGray, o, digits, squeeze);
     }
+    piece.reset(), piece.emplace(*this, s, P::Lap);
     // A license test that counts cones (RaceLicenseDisplay: set up 0x3BD974 .. 0x3BD9D8, shown by vf2 0x3BCE70 while the test's
     // cone count 0x35DF00 is over 0, on the display's fader): in place of the lap count, the cones knocked down of the test's
     // (a RaceRichCountDisplay at the lap count's place, 135, 74, 100 wide, the same anchors), and in place of the word "Lap"
     // the picture `pylon` drawn 30 x 35 at (135, 20) (✔ the original's coffee break on a console: "3/100" under a cone).
     const bool cone_count = s.license && s.cones_total > 0;
-    if (const DisplayPlace* p = cur->find(element::kLapWord); p && cone_count) {
+    if (const DisplayPlace* p = cur->find(element::kLapWord); p && cone_count && piece->shown) {
         DisplayPlace q = *p;
         q.y = 20, q.w = 30, q.h = 35;
         draw_at("pylon", q, kNeutral, o);
     }
-    if (const DisplayPlace* p = cur->find(element::kLapWord); p && s.show_lap && !s.no_lap && !cone_count) draw_at("JP/lap", *p, kNeutral, o);
-    if (const DisplayPlace* p = cur->find(element::kLapCount); p && ((s.show_lap && !s.no_lap) || cone_count)) {
+    if (const DisplayPlace* p = cur->find(element::kLapWord); p && s.show_lap && !s.no_lap && !cone_count && piece->shown) draw_at("JP/lap", *p, kNeutral, o);
+    if (const DisplayPlace* p = cur->find(element::kLapCount); p && ((s.show_lap && !s.no_lap) || cone_count) && piece->shown) {
         char buf[32];
         if (cone_count) std::snprintf(buf, sizeof buf, "%d/%d", std::clamp(s.cones, 0, 999), s.cones_total);
         else if (s.laps > 0) std::snprintf(buf, sizeof buf, "%d/%d", std::clamp(s.lap, 0, 999), s.laps);
@@ -1543,8 +1626,9 @@ void RaceHud::Impl::draw_top(const HudState& s) {
         const DisplayRect at = race::place_rect(q, width, 0, true);
         draw_text(f, at.x, float(p->y), 0, kTextGray, o, buf, squeeze);
     }
+    piece.reset(), piece.emplace(*this, s, P::LapTime);
     const FontSpec times = font("hn_20R");
-    if (const DisplayPlace* p = cur->find(element::kLapTime); p && s.show_time) {
+    if (const DisplayPlace* p = cur->find(element::kLapTime); p && s.show_time && piece->shown) {
         // (a half's ends at its place; on a picture wider than the halves' own 4:3 it keeps its side of the screen)
         DisplayPlace q = *p;
         if (s.split == 1) q.anchor_x |= 12;
@@ -1553,19 +1637,22 @@ void RaceHud::Impl::draw_top(const HudState& s) {
         const Picture& watch = picture("GT4_meter_texture_laptime");
         draw_picture(watch, {left - 8 - watch.w, float(p->y) + 7 - watch.h, watch.w, watch.h}, kNeutral, o);
     }
+    piece.reset(), piece.emplace(*this, s, P::Times);
+    const bool show_times = s.show_time && piece->shown;
     const bool with_total = cur == &total; // (0x3A2480: "Total Time" over the race's time, "Best Lap" over the best lap)
-    if (const DisplayPlace* p = cur->find(element::kBestWord); p && s.show_time) draw_at(s.bspec || with_total ? "JP/total_time" : "JP/best_time", *p, kNeutral, o);
-    if (const DisplayPlace* p = cur->find(element::kTotalTime); p && s.show_time)
+    if (const DisplayPlace* p = cur->find(element::kBestWord); p && show_times) draw_at(s.bspec || with_total ? "JP/total_time" : "JP/best_time", *p, kNeutral, o);
+    if (const DisplayPlace* p = cur->find(element::kTotalTime); p && show_times)
         draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, o, race::format_total_time(s.total_ms));
-    if (const DisplayPlace* p = cur->find(element::kBestTime); p && s.show_time)
+    if (const DisplayPlace* p = cur->find(element::kBestTime); p && show_times)
         draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, o, race::format_lap_time(s.best_ms));
-    if (s.license && s.show_time) {
-        draw_targets(s);
+    if (s.license) {
+        if (show_times) draw_targets(s);
     } else {
-        if (const DisplayPlace* p = cur->find(element::kLastWord); p && s.show_time) draw_at(with_total ? "JP/best_time" : "JP/last_time", *p, kNeutral, o);
-        if (const DisplayPlace* p = cur->find(element::kLastTime); p && s.show_time)
+        if (const DisplayPlace* p = cur->find(element::kLastWord); p && show_times) draw_at(with_total ? "JP/best_time" : "JP/last_time", *p, kNeutral, o);
+        if (const DisplayPlace* p = cur->find(element::kLastTime); p && show_times)
             draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, o, race::format_lap_time(s.last_ms));
     }
+    piece.reset();
     {
         const EdgeScope middle(0); // (the lines in the middle stay there)
         draw_words(s);
@@ -1649,6 +1736,8 @@ void RaceHud::Impl::draw_words(const HudState& s) {
 
 // The course map with the cars on it; it neither turns nor scrolls.
 void RaceHud::Impl::draw_map(const HudState& s, const DisplayRect* box) {
+    const PieceScope piece(*this, s, race::HudPiece::Map);
+    if (!piece.shown) return;
     const DisplayPlace* p = cur->find(element::kMap);
     if ((!p && !box) || !map_texture || !s.show_map || map.image.width <= 0 || map.image.height <= 0) return;
     const float mw = float(map.image.width), mh = float(map.image.height);
@@ -1780,6 +1869,8 @@ void RaceHud::Impl::draw_chase_panel(const HudState& s) {
         f.shift_y = 240;
         shifted.emplace(f);
     }
+    std::optional<PieceScope> piece(std::in_place, *this, s, race::HudPiece::Speed);
+    if (!piece->shown) return piece.reset(), draw_small_parts(s, false);
     std::optional<GroupScale> group(std::in_place, lower_shrink[1]);
     draw_at(mph ? "remote_speed_mph" : "remote_speed_kmph", {0, R - 26, B - 44, 82, 26, right, 0}, kNeutral, o);
     // The digits end where the widest number would.
@@ -1799,7 +1890,7 @@ void RaceHud::Impl::draw_chase_panel(const HudState& s) {
     const float x0 = at.x + 0.70625f * at.w, x1 = at.x + at.w - 1, y0 = at.y - 3, y1 = at.y - 1, a = o * float(0x70) / 128.0f;
     triangles({vertex(x0, y0, 0x99, 0, 0, a), vertex(x1, y0, 0x99, 0, 0, a), vertex(x1, y1, 0x99, 0, 0, a), vertex(x0, y0, 0x99, 0, 0, a),
                vertex(x1, y1, 0x99, 0, 0, a), vertex(x0, y1, 0x99, 0, 0, a)});
-    group.reset();
+    group.reset(), piece.reset();
     draw_small_parts(s, false);
 }
 
@@ -1889,7 +1980,7 @@ void RaceHud::Impl::draw_small_parts(const HudState& s, bool driver) {
     const int at_pedals = form.side ? 0 : 26, at_tires = form.side ? 32 : 58, at_fuel = form.side ? 80 : 107, at_signs = form.side ? 92 : 119;
     // The signs (RaceIndicator::vf5 0x3A6C28): a picture under a color scaled by its level (a state's half; 3 blinking: 0.1 s on,
     // then out over 0.07 s, every 0.2 s), the greater of this frame's and the last's; black when out.
-    {
+    if (const PieceScope piece(*this, s, driver ? race::HudPiece::Dials : race::HudPiece::Signs); piece.shown) {
         static const char* kNames[3] = {"sign_asm", "sign_brake", "sign_oil"};
         static constexpr u32 kTints[3] = {0x80E3B896u, 0x800000C8u, 0x800000C8u};
         const DisplayPlace places[3] = {driver ? DisplayPlace{0, C - 199, B, 24, 24, 1, 2} : DisplayPlace{0, L + at_signs, B, 24, 24, left_middle, 1},
@@ -1908,7 +1999,7 @@ void RaceHud::Impl::draw_small_parts(const HudState& s, bool driver) {
     }
     if (!driver) draw_shift_lamp(s, false);
     // The sideways G meter: its base, and its point moved along it (none side by side).
-    if (!form.side && s.show_g_meter && !s.steering) {
+    if (const PieceScope piece(*this, s, driver ? race::HudPiece::DriverGMeter : race::HudPiece::GMeter); !form.side && s.show_g_meter && !s.steering && piece.shown) {
         const DisplayRect base = draw_at("g_meter_base", {0, C, B, 214, 24, 2, u8(driver ? 2 : 1)}, kNeutral, o);
         const Picture& pt = picture("g_meter_point");
         if (pt.texture && base.w > 0) {
@@ -1920,10 +2011,10 @@ void RaceHud::Impl::draw_small_parts(const HudState& s, bool driver) {
         }
     }
     if (driver) return; // (the driver's views' shift lamp and odometer go under the dials: draw_driver_panel)
-    const GroupScale group(lower_shrink[0]);
     // The pedals (RaceABMonitor: vf4 0x3A54F8, vf5): the picture, the brake's bar 4 x 56 at (x + 1, y + 4) red and the
     // throttle's at x + w - 5 in the meters' blue, from the bottom (RaceSimpleBarMeter).
-    {
+    if (const PieceScope piece(*this, s, race::HudPiece::Pedals); piece.shown) {
+        const GroupScale group(lower_shrink[0]);
         const Picture& p = picture("pedals");
         const DisplayRect at = race::place_rect({0, L + at_pedals, B, 22, 66, left, 1}, p.w > 0 ? p.w : 22, p.h > 0 ? p.h : 66, true);
         draw_picture(p, at, kNeutral, o);
@@ -1937,8 +2028,14 @@ void RaceHud::Impl::draw_small_parts(const HudState& s, bool driver) {
         bar(at.x + 1, s.brake, 0x800000F0u);
         bar(at.x + at.w - 5, s.throttle, kMeterBlue);
     }
-    draw_tires(s, {0, L + at_tires, B, 40, 68, left, 1});
+    if (const PieceScope piece(*this, s, race::HudPiece::Tires); piece.shown) {
+        const GroupScale group(lower_shrink[0]);
+        draw_tires(s, {0, L + at_tires, B, 40, 68, left, 1});
+    }
     // The fuel gauge: the empty bar, the full one over it by what is left.
+    const PieceScope piece(*this, s, race::HudPiece::Fuel);
+    if (!piece.shown) return;
+    const GroupScale group(lower_shrink[0]);
     draw_fuel(s, {0, L + at_fuel, B - 30, 86, 11, left, 1});
     if (s.nitrous) draw_level({0, L + at_fuel, B - 42, 86, 11, left, 1}, *s.nitrous, 0x800000F0u, s.opacity);
 }
@@ -1955,7 +2052,7 @@ void RaceHud::Impl::draw_shift_lamp(const HudState& s, bool driver) {
     blink.set(s.shift_lamp ? -1 : 0, false);
     const u32 tint = 0x80000000u | u32(std::clamp(255.0f * 1.5f * blink.level, 0.0f, 255.0f));
     if (driver) draw_at("timing_lamp", {0, C + 103, B - 62, 8, 8, 2, 2}, tint, o);
-    else {
+    else if (const PieceScope piece(*this, s, race::HudPiece::Speed); piece.shown) {
         const GroupScale group(lower_shrink[1]);
         draw_at("timing_lamp", {0, form.R - 142, B - 28, 8, 8, form.right(), 0}, tint, o);
     }
@@ -2016,6 +2113,10 @@ void RaceHud::Impl::draw_dial(const DisplayRect& at, const std::string& face, co
 void RaceHud::Impl::draw_driver_panel(const HudState& s) {
     const int C = 320, B = 452;
     const float o = s.opacity;
+    // The tire diagram (the panel's member 0xB0C) left of the plate, in a race that wears its tires.
+    if (const PieceScope tires(*this, s, race::HudPiece::DriverTires); tires.shown) draw_tires(s, {0, C - 294, B + 13, 40, 68, 0, 1});
+    std::optional<PieceScope> piece(std::in_place, *this, s, race::HudPiece::Dials);
+    if (!piece->shown) return piece.reset(), draw_small_parts(s, true);
     draw_at("panel_base", {0, C, B, 336, 102, 2, 1}, kNeutral, o);
     // Under the dials, so the speedometer's needle passes over the odometer.
     draw_odometer(s);
@@ -2043,12 +2144,11 @@ void RaceHud::Impl::draw_driver_panel(const HudState& s) {
     const FontSpec meter = font("GT4meter", 100, 1);
     const float width = text_width(meter, "000");
     draw_text(meter, float(C - 2) + width / 2, float(B - 41), kEndsAtPen, kMeterBlue, o, speed_text(s));
-    // The tire diagram (the panel's member 0xB0C) left of the plate, in a race that wears its tires.
-    draw_tires(s, {0, C - 294, B + 13, 40, 68, 0, 1});
     draw_at(mph ? "mph" : "kmph", {0, C, B - 24, 28, 9, 2, 1}, kNeutral, o);
     if (s.clutch_shown) draw_clutch({float(C - 19), float(B - 14), 38, 3}, s);
-    draw_small_parts(s, true);
     draw_bars(s, float(C - 168), float(B - 100));
+    piece.reset();
+    draw_small_parts(s, true);
 }
 
 // The driver's panel's bars (0x3A8968, from the speedometer's corner x, y): the brake (red, 0x800000F0) at
@@ -2108,6 +2208,7 @@ void RaceHud::draw(Ui& ui, const HudState& s) {
     };
     const float move_right = clear(lower_right, -1), move_left = clear(lower_left, 1);
     const TouchShiftScope shift(move_right, move_left);
+    impl_->touch_shift[0] = move_left, impl_->touch_shift[1] = move_right;
     // Moved that far, a group that would reach the G meter in the middle (213 .. 427 of the canvas, 214 wide about 320, its top 24
     // above the panel's bottom) shrinks about its outer bottom corner, to 70 % at most; if it would still reach it, it goes up
     // clear of the meter's top.
@@ -2179,7 +2280,7 @@ void RaceHud::draw(Ui& ui, const HudState& s) {
     };
     if (faded) {
         draw_logo();
-        if (s.license && s.show_time) impl_->draw_targets(s); // (on their own faders)
+        if (const Impl::PieceScope piece(*impl_, s, race::HudPiece::Times); s.license && s.show_time && piece.shown) impl_->draw_targets(s); // (on their own faders)
         return impl_->draw_words(s);
     }
     if (s.replay && s.replay_cover > 0) ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(std::lround(255 * std::clamp(s.replay_cover, 0.0f, 1.0f)))});
@@ -2337,6 +2438,10 @@ void RaceHud::draw_chip(float x, float y, float w, float h, const std::array<u32
 
 void RaceHud::draw_box(float x, float y, float w, float h, u32 color, float opacity) {
     impl_->fill({x, y, w, h}, u8(color), u8(color >> 8), u8(color >> 16), opacity * std::min(1.0f, float((color >> 24) & 0xFF) / 128.0f));
+}
+
+void RaceHud::draw_label(const std::string& words, float x, float y, bool center, u32 color, float max_width) {
+    impl_->draw_menu_text("hm_16", 1, x, y, center ? gt3r::text::HAlign::Center : gt3r::text::HAlign::Left, color, 1, words, max_width);
 }
 
 void RaceHud::draw_strip(const std::string& words) { impl_->draw_tooltip(words, 1); }

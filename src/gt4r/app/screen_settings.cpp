@@ -410,6 +410,8 @@ private:
                 });
             });
         }
+        if (!app.disc() || app.disc()->info().game != Game::Prologue)
+            rows_.action("HUD layout", "", "move, resize and hide its parts", [a = &app] { a->push(make_hud_editor_screen()); });
         rows_.choice("Frame rate counter", {"Hidden", "Shown"}, v.show_fps, [set](size_t i) { set([&](auto& n) { n.show_fps = i == 1; }); });
         rows_.slider("Gamma", v.gamma, gt3r::render::kGammaMin, gt3r::render::kGammaMax, gt3r::render::kGammaStep,
                      [](float g) {

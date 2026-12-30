@@ -52,6 +52,8 @@ void set_half_extra(float units);
 // program puts them; w <= 0: none), for working the moves out.
 void set_touch_shift(float right, float left);
 DisplayRect take_lower_box(bool right_side);
+// Off: the places given now are not part of those boxes (a part the player put elsewhere). Returns what it was.
+bool set_lower_notes(bool on);
 
 // The frame the display's text is placed on (docs/formats/race_display.md "Where a text lands"): the display's projection
 // (0x39BB38: an orthographic one from the canvas' left, right, bottom and top) onto a frame of `width` x `height` pixels.

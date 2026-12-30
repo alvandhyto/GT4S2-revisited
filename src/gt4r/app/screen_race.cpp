@@ -4043,7 +4043,9 @@ public:
                 const size_t f = std::min(focus(), cars.size() - 1);
                 from = camera_.pose(cars[f], world_->visual(f).body_matrix(cars[f]), world_->visual(f).mounts(), race::DriveCamera::kInCar, false);
             }
-            world_->render_mirror(ui, mirror_rect(own), cars, from, 0, -1, race::kMirrorZoom);
+            const race::HudSpot* spot = nullptr; // (where the player put it: the HUD Layout page)
+            if (!own && app_->video().race_display != settings::RaceDisplay::Mod) spot = &app_->hud_spots(app_->video().race_display == settings::RaceDisplay::Gt7 && !is_license(setup_.sequence))[race::HudPiece::Mirror];
+            if (!spot || !spot->hidden) world_->render_mirror(ui, spot ? RaceHud::mirror_box(*spot) : mirror_rect(own), cars, from, 0, -1, race::kMirrorZoom);
         }
     }
 
@@ -6569,6 +6571,7 @@ public:
                 hud_state_.replay_display = race_->viewing() && race_->view().style() == race::ReplayStyle::Display;
                 hud_state_.replay_paused = replay_paused_;
                 hud_state_.touch_controls = app.touch_control_bounds(); // (the meters clear of them)
+                hud_state_.spots = hud_state_.replay || hud_state_.bspec || hud_state_.mod ? nullptr : &app.hud_spots(hud_state_.gt7 && !is_license(sequence_));
                 // A license test: the targets (the page's gold, silver and bronze times).
                 hud_state_.license = is_license(sequence_);
                 hud_state_.cones = race_->license_judge().cones(), hud_state_.cones_total = is_license(sequence_) ? race_->license_judge().rules().pylons : 0;

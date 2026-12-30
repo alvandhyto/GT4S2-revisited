@@ -5,6 +5,7 @@
 // places the game's program gives each element. docs/formats/race_display.md.
 
 #include "gt4r/app/app.h"
+#include "gt4r/race/hud_spots.h"
 #include "gt4r/race/mod_hud.h"
 #include "gt4r/race/race_display.h"
 #include "gt4r/race/strobe.h"
@@ -140,6 +141,10 @@ struct HudState {
     // Ours, touch screens: the on-screen controls showing (UI units of the game's picture); the meters at the bottom right move
     // left just clear of them (App::touch_control_bounds).
     std::vector<SDL_FRect> touch_controls;
+    // Ours: the parts where the player put them (the HUD Layout page), none: all in their first places. In the player's own races and
+    // license tests; replays, B-spec, two players' halves and a hybrid's panel keep the program's.
+    const race::HudSpots* spots = nullptr;
+    std::array<SDL_FRect, race::kHudPieces>* piece_boxes = nullptr; // (the HUD Layout page: what each part took, UI units; w 0 nothing)
 };
 
 class RaceHud {
@@ -193,6 +198,8 @@ public:
     void draw_chip(float x, float y, float w, float h, const std::array<u32, 4>& words);
     // A plain box in a GS colour (R the low byte, alpha 0x80 full) on the canvas (640 x 480): the Race Monitor's sector bars.
     void draw_box(float x, float y, float w, float h, u32 color, float opacity);
+    // A line in one of the disc's fonts from (x, y), its baseline, on the canvas (the HUD Layout page's words); `center`: about x.
+    void draw_label(const std::string& words, float x, float y, bool center, u32 color, float max_width = 0);
     // The help strip with its line (a movie's page).
     void draw_strip(const std::string& words);
     void draw_map_box(float cx, float cy, float size, std::span<const Letter> cars, size_t lit);
@@ -214,6 +221,8 @@ public:
     // (`edge` -1: the canvas of the parts at the top, 1 of those at the bottom, which a picture narrower than 4:3 moves out to its
     // edges; 0 the middle's)
     static SDL_FRect canvas(float edge = 0);
+    // The in-car view's mirror where the player put it (UI units; its first place: 190, 18, 259 x 63 of the canvas).
+    static SDL_FRect mirror_box(const race::HudSpot& spot);
     // The pointer's hovers and taps (UI units) on a movie's buttons drawn on the canvas (StrobePlayer::point):
     // a hover or a tap on a button focuses it, a tap on the focused one chooses it. True when one was tapped. `mouse` false:
     // only fingers count (the mouse steers: InputManager::mouse_steering).

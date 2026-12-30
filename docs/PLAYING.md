@@ -134,6 +134,7 @@ mouse's arrow goes after two seconds without it.
 
 **The game's own Options** hold this app's settings too, as tiles among the game's own:
 - *Graphics* (in place of *Screen*), *Audio*, *Views* and *Saves & Disc* open the pages of Settings; *R-Spec Menu* opens the home screen;
+- *HUD Layout* places the race display's parts (below);
 - player 1's controls have a tile for each kind of device: *Touch* (phones and tablets), *Controller*, *Keyboard* (and the
   mouse) and *Wheel*; *Player 2* opens the second player's, with the kinds as tabs. They are in place of the console's button
   configurations, which are for the console's own pads and wheels. *Race buttons* and *Menu buttons* (*Race keys* and *Menu
@@ -141,6 +142,14 @@ mouse's arrow goes after two seconds without it.
 
 On a phone the menus' on-screen buttons stay beside these pages, which make room for them (a screen narrower than about 17:9
 has none there: the pages are tapped).
+
+**HUD Layout** (a tile of the Options; Settings > Display's row under *Race display*) shows the race display as in a race, with a
+phone's driving buttons. Drag a part to move it, pinch it (or turn the mouse wheel over it, or use - and +) to size it from 50 to
+200 %, and *Hide* or *Reset* it; *Reset All* asks once more. *Chase View* and *Driver's View* have their own meters; the position,
+the lap, the times and the map are the same in both, and the in-car view's mirror is a part too. With a pad or keys: L1 and R1
+choose a part, the arrows move it, L2 and R2 size it, Square hides it, Circle resets it, Select changes the view. A part you moved
+stays where you put it, where the others keep moving clear of a phone's buttons by themselves. The game's display and the Gran
+Turismo 7 style each keep their own layout. Replays, B-spec, two-player races, a hybrid's panel and a mod's HUD are not changed by it.
 
 Triangle goes back to the Options. The game's other tiles are its own pages. Settings > Display's **Aspect ratio** decides the
 shape of everything the game draws, the races' 3D view as much as its pages. The pages fill a wide screen by themselves
@@ -1085,7 +1094,8 @@ GT4R_DATA_DIR=<a scratch folder> GT4R_RACE="course=nurburgring,car=ford_gt_05,ca
   sideways just clear of the controls (`race::set_touch_shift`; the upper blocks stay); the race's pause, PIT STOP menu and
   split-screen pause take a tap on a row (the first focuses it, the second chooses it; a mouse's hover focuses); their settings in Settings › Controls
   (the engine's TouchConfig, and its phone vibration; steering by the Left / Right buttons until another is chosen); Android's back button as one press of Start while driving (the pause),
-  else of Triangle (`Screen::back_is_start`). The engine's layout editor on our screens (`app/screen_touch_editor.cpp`,
+  else of Triangle (`Screen::back_is_start`). The race display's own editor is `app/screen_hud_editor.cpp` (its parts' places: `race/hud_spots.h`, config.ini's [hud]; drawn there by `RaceHud`'s `PieceScope`).
+  The engine's layout editor on our screens (`app/screen_touch_editor.cpp`,
   Settings › Controls › Touch screen › Layout: drag, pinch or - / +, hide; a moved control may go up to the screen's edges, beside a
   cutout or into a rounded corner, which the default layout keeps clear of; kept in config.ini's [touch]). The controls fade
   3 s after the last touch while a replay, a demonstration or Prologue's guide film is watched (`Screen::touch_fades`, the

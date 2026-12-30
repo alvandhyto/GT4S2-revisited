@@ -9,6 +9,7 @@
 #include "formats/pcsx2_textures.h"
 
 #include <algorithm>
+#include <utility>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -186,7 +187,9 @@ int lower_side(const DisplayPlace& p) {
     if (p.y < 240 || !(p.anchor_x & 4) || p.member == kCourseLogo.member) return -1;
     return (p.anchor_x & 8) ? 1 : 0;
 }
+bool g_lower_notes = true;
 void note_lower(int side, const DisplayRect& r) {
+    if (!g_lower_notes) return;
     DisplayRect& b = g_lower[side];
     if (!g_lower_any[side]) {
         b = r, g_lower_any[side] = true;
@@ -202,6 +205,7 @@ void set_wide_push(float units) { g_wide_push = units; }
 float g_half_extra = 0;
 void set_half_extra(float units) { g_half_extra = std::max(0.0f, units); }
 void set_touch_shift(float right, float left) { g_touch_shift[1] = -right, g_touch_shift[0] = left; }
+bool set_lower_notes(bool on) { return std::exchange(g_lower_notes, on); }
 DisplayRect take_lower_box(bool right_side) {
     const int side = right_side ? 1 : 0;
     const DisplayRect r = g_lower_any[side] ? g_lower[side] : DisplayRect{0, 0, 0, 0};

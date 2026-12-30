@@ -20,6 +20,7 @@ constexpr Help kHelp[] = {
     {"Frame rate target", "The most pictures a second to draw. Unlimited follows the display."},
     {"Thermal control", "Lowers the frame rate as the device warms up, and raises it again as it cools."},
     {"Race display", "Speed, place, times and map as the disc draws them, in the style of Gran Turismo 7, or as a mod draws them."},
+    {"HUD layout", "Move, resize and hide the race display's parts, for the chase views and for the driver's view."},
     {"Frame rate counter", "Shows the frames a second in a corner of the screen."},
     {"Gamma", "How bright the middle tones of the picture are."},
     {"Performance benchmark", "Measures this device, and sets what Automatic stands for in the settings below."},

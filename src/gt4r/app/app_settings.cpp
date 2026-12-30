@@ -52,6 +52,7 @@ std::string two_digits(float v) {
 
 void App::load_settings() {
     video_ = settings::Video::load(config_);
+    for (const bool gt7 : {false, true}) hud_spots_[gt7] = race::HudSpots::load(config_, gt7);
     video_started_ = video_.gpu;
     sound_settings_.device = config_.get("audio", "device").value_or("");
     sound_settings_.music = level_of(config_, "music_volume", sound_settings_.music);
@@ -149,6 +150,13 @@ void App::forget_disc_music() {
 }
 
 // --- the display ---
+
+void App::set_hud_spots(bool gt7, const race::HudSpots& s) {
+    if (hud_spots_[gt7] == s) return;
+    hud_spots_[gt7] = s;
+    s.save(config_, gt7);
+    save_config();
+}
 
 void App::set_video(const settings::Video& v) {
     const settings::Video was = video_;
