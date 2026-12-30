@@ -40,6 +40,24 @@ load the pictures from the disc at run time (`context.loadGpb`).
 | The race and its pages | Not the lobby | Unchanged |
 | 3D cars | The menus' own `CarFace` takes a car of the disc by its number: no mod cars, garage cars or several at once | The app's car preview (`CarPreview3D`), into the script's faces the same way |
 
+## The game's own pages
+
+The course and the cars are chosen on the disc's own Arcade pages (`app/lobby_game_pages.h`): a second menu runtime over the lobby
+runs the arcade project, opened at its course categories or at its makers in the time trial's mode, which leaves out no course
+and no car. Nothing of it is saved. Once the project's script has run (`Runtime::on_project_loaded`) the lobby
+
+* leaves in the lists only the courses the lobby has and the cars the host allows, and adds the disc's courses Arcade leaves
+  out (Las Vegas, the gymkhana) after the original circuits;
+* takes the choice where Arcade would go on to its settings, and the way back from the first page;
+* shows the two player battle's tabs, By Era in the third garage's place and the lobby's own lists (garage, search, recent) in
+  the fourth's. Favorites marked on the pages go to the picker's list in the configuration, not to the saved game.
+
+A host who opens a lobby goes from the course to the car to the room; going back at any point leads to the room. Select on the
+categories opens the lobby's list of courses with its filters. The session goes on under the pages. When they cannot be shown, or
+with `GT4R_LOBBY_ARCADE=0`, the lobby's lists are used, as in the checklist below.
+
+The lobby's own pages stay clear of the on-screen controls: what lies at the screen's edges keeps inside them.
+
 ## Checklist
 
 Every page, option, button, state and message of the lobby as it was at `d1a366f6`. **Script**: on the new pages.
@@ -49,10 +67,10 @@ Every page, option, button, state and message of the lobby as it was at `d1a366f
 
 | What | Now |
 |---|---|
-| Create a session (asks for a relay server when none is set) | Script |
-| Browse internet lobbies, with the count or the error | Script |
+| Host a Race, once Create a session (asks for a relay server when none is set) | Script |
+| Find a Race, once Browse internet lobbies, with the count or the error | Script |
 | Join with a code: edit, then join | Script, typing native |
-| Host by address, UDP port shown | Script (under Local Network) |
+| Host on this network, once Host by address; UDP port in its help | Script (under Local Network) |
 | Join by address: edit, then join | Script, typing native |
 | Name; relay server | Script, typing native |
 | Lobbies found on the local network: name, players, racing | Script (under Local Network) |

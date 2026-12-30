@@ -1558,7 +1558,9 @@ public:
     explicit RuntimePainter(App& app) : drawer_(app), cars_(app), models_(app), photos_(app) {
         drawer_.draw_live = [this](const LiveWidget& face, menu::Project* project, const std::string& page, const Rect& at, const SDL_FRect& dst, float opacity) {
             if (face.is("CarFace")) cars_.draw(face, project, page, at, dst, opacity);
-            else if (face.is("ModelFace")) models_.draw(face, project, page, at, dst, opacity);
+            else if (face.is("MovieFace")) {
+                if (movie) movie(face, dst, opacity);
+            } else if (face.is("ModelFace")) models_.draw(face, project, page, at, dst, opacity);
             else if (face.is("PhotoRenderFace")) photos_.draw(at, dst, opacity); // (the photo pause's photo_save page)
             else if (face.is("LoggerFace")) draw_logger_face(drawer_, face, at, opacity);
             else if (face.is("RaceCourseMapFace") && course_map) course_map(face, dst, at.w > 0 ? dst.w / at.w : drawer_.screen_scale(), opacity);

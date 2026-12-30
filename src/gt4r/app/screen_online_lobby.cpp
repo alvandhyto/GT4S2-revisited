@@ -12,6 +12,7 @@
 #include "gt4r/app/car_preview3d.h"
 #include "gt4r/app/lobby_car_picker.h"
 #include "gt4r/app/lobby_face.h"
+#include "gt4r/app/lobby_game_pages.h"
 #include "gt4r/app/online.h"
 #include "gt4r/app/race_common.h"
 #include "gt4r/app/track_preview.h"
@@ -330,7 +331,7 @@ private:
         const std::string& error = net::relay_directory().error();
         if (!error.empty()) return "Refresh public lobby list";
         const int total = net::relay_directory().total();
-        return total ? std::to_string(total) + " active" : "Scan and join public lobbies";
+        return total ? std::to_string(total) + (total == 1 ? " lobby open" : " lobbies open") : "Join a public lobby";
     }
     void open_lobby_browser() override {
         internet_offset_ = 0;
@@ -1523,7 +1524,8 @@ private:
         } catch (const std::exception& e) {
             LOG_WARN("Online: the cars: %s", e.what());
         }
-        if (face_) picker_ = std::make_unique<LobbyCarPicker>(app_, cars_, std::move(options), std::move(chosen)), picker_page_ = page();
+        if (face_ && LobbyGamePages::wanted(app_)) open_car_pages(std::move(options), std::move(chosen));
+        else if (face_) picker_ = std::make_unique<LobbyCarPicker>(app_, cars_, std::move(options), std::move(chosen)), picker_page_ = page();
         else app_.push(make_car_picker(app_, cars_, std::move(options), std::move(chosen)));
     }
 
@@ -2675,7 +2677,7 @@ private:
     bool face_typing() const { return editing_ || name_typing_ || chat_open_ || search_text_.typing; }
     void face_close_lists() {
         end_search();
-        picker_.reset(), face_ask_.reset(), face_list_ = FaceList::None;
+        picker_.reset(), pages_.reset(), face_ask_.reset(), face_list_ = FaceList::None, first_choices_ = false;
         close_chat();
     }
 
@@ -2696,7 +2698,18 @@ private:
         if (!editing_) pointer_.clear();
         if (!status_.empty() && std::chrono::steady_clock::now() - status_at_ > std::chrono::seconds(5)) status_.clear();
         // What the session's state closes: the pickers and lists of a room left, the first page's of a room entered.
-        if (picker_ && (picker_->done() || page() != picker_page_ || !net::lobby().session().in_lobby())) end_search(), picker_.reset();
+        const bool here = page() == picker_page_ && net::lobby().session().in_lobby();
+        if (picker_ && (picker_->done() || !here)) {
+            end_search(), picker_.reset();
+            if (here && !pages_chose_ && pages_chosen_) open_car_pages(std::move(pages_options_), std::move(pages_chosen_)); // (the lists were opened from the game's pages)
+            else end_pages();
+        }
+        if (pages_ && !here) end_pages(), first_choices_ = false;
+        // A lobby just opened: its course, then the host's car, as Arcade asks for them.
+        if (first_choices_ && page() == kPageLobby && net::lobby().session().in_lobby() && !pages_ && !picker_ && !discord_) {
+            if (!net::lobby().host() || !LobbyGamePages::wanted(app_)) first_choices_ = false;
+            else open_course_pages();
+        }
         if (page() == kPageStart ? face_list_ != FaceList::Local : face_list_ == FaceList::Local) face_list_ = FaceList::None;
         if (page() == kPageStart && face_ask_) face_ask_.reset();
         if (picker_) picker_->refresh();
@@ -2706,10 +2719,17 @@ private:
         const bool typed = std::exchange(face_typed_, typing);
         if (typed && !typing) app.menu().suppress(); // (the press that ended it is no menu input)
         const bool keys = !typing && !typed;
+        if (pages_ && !discord_) {
+            pages_->update(app, dt, keys);
+            if (!pages_->error().empty()) pages_failed();
+            else if (pages_->result() != LobbyGamePages::Result::None) pages_answer();
+            return;
+        }
         face_->update(app, dt, face_view(), keys);
         if (!face_->error().empty()) face_close_lists(), face_.reset(); // the lobby's own pages go on
     }
     void face_render(App& app, Ui& ui) {
+        if (pages_ && !discord_) return pages_->render(app, ui);
         face_->render(app, ui);
         if (keyboard_.is_open()) keyboard_.draw(ui, edit_target());
         if (chat_keys_.is_open()) chat_keys_.draw(ui, chat_input_);
@@ -2739,7 +2759,7 @@ private:
         (void)app;
         return false;
     }
-    bool face_room() const { return page() == kPageLobby && !picker_ && face_list_ == FaceList::None && !face_ask_ && !discord_; }
+    bool face_room() const { return page() == kPageLobby && !picker_ && !pages_ && face_list_ == FaceList::None && !face_ask_ && !discord_; }
     void face_chat(App& app) {
         if (!chat_open_) {
             if (std::exchange(chat_open_request_, false) && face_room()) {
@@ -2881,10 +2901,10 @@ private:
         v.text["page"] = "home";
         const int near = int(start_rows().size());
         menu::LobbyRows rows{
-            face_row("Create a Session", server_.empty() ? "Needs a relay server" : "Get a code to share", "Open a lobby and share its code. Codes need no port forwarding."),
-            face_row("Internet Lobbies", lobby_browser_value(), "The public lobbies open now."),
-            face_row("Join with a Code", code_.empty() ? "Enter a code" : rv::format_code(rv::normalize_code(code_)), "Enter a session's code to join it.   Square: only edit it."),
-            face_row("Local Network", near == 0 ? "No lobby found" : near == 1 ? "1 lobby found" : std::to_string(near) + " lobbies found", "The lobbies on your network, or a lobby hosted by address."),
+            face_row("Host a Race", server_.empty() ? "Needs a relay server" : "Friends join by code", "Choose the course and your car, then share the code with your friends."),
+            face_row("Find a Race", lobby_browser_value(), "The public lobbies open now: join one."),
+            face_row("Join with a Code", code_.empty() ? "Enter a code" : rv::format_code(rv::normalize_code(code_)), "Enter the code a friend gave you.   Square: only edit it."),
+            face_row("Local Network", near == 0 ? "No lobby found" : near == 1 ? "1 lobby found" : std::to_string(near) + " lobbies found", "Race with players on your own network, or host for them."),
             face_row("Join by Address", address_.empty() ? "Enter an address" : address_, "Enter a host's address to join it.   Square: only edit it."),
             face_row("Name", name_, "Your name as the others see it."),
             face_row("Relay", server_.empty() ? "None" : server_, "The relay server. Players connect directly when they can, or through it."),
@@ -2895,7 +2915,7 @@ private:
         face_list(v, "local", "Local Network", "Lobbies on your network", true);
         menu::LobbyRows rows;
         for (const gt3r::LobbyRow& r : start_rows()) rows.push_back(face_row(r.label, r.value, "Join this lobby."));
-        rows.push_back(face_row("Host by address", "UDP port " + std::to_string(port_), "Open a lobby others join by your address."));
+        rows.push_back(face_row("Host on this network", "", "Players here find your lobby by themselves. From elsewhere: your address, UDP port " + std::to_string(port_) + "."));
         v.list("rows", std::move(rows));
     }
     void face_internet(menu::LobbyView& v) {
@@ -3029,9 +3049,21 @@ private:
         t["ready_tip"] = my_ready() ? "Not ready after all." : "Say you are ready to race.   Start does it from anywhere here.";
         n["start"] = !wait.empty() || (ns.joined() && everyone_ready());
         t["start_label"] = wait.empty() ? "Start" : "Cancel";
-        t["start_tip"] = !wait.empty() ? wait + ": it starts by itself." : everyone_ready() ? "Everyone is ready: start the race." : "Waiting for players.";
+        t["start_tip"] = !wait.empty() ? wait + ": it starts by itself." : everyone_ready() ? "Everyone is ready: start the race." : host_waits_for() + ".";
         t["note"] = !ns.joined() ? "Connecting..." : !not_here.empty() ? not_here : !problem.empty() ? "Your car: " + problem
-                    : !lacking.empty() ? lacking : !wait.empty() ? wait : host ? (everyone_ready() ? "Everyone is ready" : "Waiting for players") : my_ready() ? "Waiting for the host to start" : "";
+                    : !lacking.empty() ? lacking : !wait.empty() ? wait : host ? host_waits_for() : my_ready() ? "You are ready: waiting for the host to start" : "Choose your car, then press Ready";
+    }
+
+    // What the host's race waits for, in words.
+    std::string host_waits_for() const {
+        const std::vector<rv::Player>& players = net::lobby().session().players();
+        if (everyone_ready()) return "Everyone is ready: press Start";
+        int waiting = 0;
+        std::string who;
+        for (const rv::Player& p : players)
+            if (p.id != 0 && !player_ready(p)) ++waiting, who = p.name;
+        if (waiting == 0) return players.size() < 2 ? "Waiting for players to join" : "Waiting for players";
+        return waiting == 1 ? "Waiting for " + who + " to be ready" : "Waiting for " + std::to_string(waiting) + " players to be ready";
     }
 
     void face_rules(menu::LobbyView& v) {
@@ -3280,6 +3312,99 @@ private:
         face_car_box(v, "pane_", c.name, c.facts, c.bars);
     }
 
+    // ---- The game's own selection pages (lobby_game_pages.h) over the lobby's: Arcade's courses, its makers and their cars.
+
+    void open_course_pages() {
+        LobbyGamePages::Options o;
+        o.kind = LobbyGamePages::Kind::Course;
+        for (const gt3r::LobbyCourse& c : courses_) o.courses.insert(c.label);
+        pages_chosen_ = nullptr;
+        pages_ = std::make_unique<LobbyGamePages>(app_, std::move(o)), picker_page_ = page();
+        if (!pages_->error().empty()) pages_failed();
+    }
+    void open_car_pages(CarPickerOptions options, std::function<void(const PickedCar&)> chosen) {
+        LobbyGamePages::Options o;
+        o.kind = LobbyGamePages::Kind::Car;
+        o.car = options.now, o.garage = !options.garage.empty();
+        for (const CarCatalog::Car& c : cars_->cars())
+            if (!options.allowed || options.allowed(c)) o.cars.insert(c.label);
+        for (const std::string& label : merged_favorites(app_.config(), options.favorites))
+            if (o.cars.count(label)) o.favorites.push_back(label);
+        pages_favorites_ = o.favorites;
+        pages_options_ = std::move(options), pages_chosen_ = std::move(chosen), pages_chose_ = false;
+        pages_ = std::make_unique<LobbyGamePages>(app_, std::move(o)), picker_page_ = page();
+        if (!pages_->error().empty()) pages_failed();
+    }
+    void end_pages() { pages_.reset(), pages_options_ = {}, pages_chosen_ = nullptr; }
+    // They cannot be shown: the lobby's own lists of the same.
+    void pages_failed() {
+        const bool cars = pages_chosen_ != nullptr;
+        first_choices_ = false;
+        if (cars) open_lists();
+        else pages_.reset(), open_course_page();
+    }
+    void open_lists() {
+        pages_.reset();
+        CarPickerOptions options = pages_options_;
+        picker_ = std::make_unique<LobbyCarPicker>(app_, cars_, std::move(options), [this, chosen = pages_chosen_](const PickedCar& c) { pages_chose_ = true, chosen(c); });
+        picker_page_ = page();
+    }
+    // What the player chose there.
+    void pages_answer() {
+        using Result = LobbyGamePages::Result;
+        const Result result = pages_->result();
+        const bool cars = pages_chosen_ != nullptr;
+        app_.menu().suppress(); // (the press that ended them is none of the next page's)
+        if (cars) keep_page_favorites();
+        if (result == Result::Lists) return cars ? open_lists() : (first_choices_ = false, pages_.reset(), open_course_page());
+        if (result == Result::Course) {
+            const std::string label = pages_->course();
+            const auto at = std::find_if(courses_.begin(), courses_.end(), [&](const gt3r::LobbyCourse& c) { return c.label == label || c.label == "_" + label; });
+            end_pages();
+            if (at == courses_.end()) return status("That course cannot be raced online", true);
+            course_sel_ = int(at - courses_.begin());
+            settings_changed();
+            remember();
+            if (std::exchange(first_choices_, false) && !ready_) open_car_picker();
+            return;
+        }
+        const PickedCar car = pages_->car();
+        CarPickerOptions options = std::move(pages_options_);
+        const std::function<void(const PickedCar&)> chosen = std::move(pages_chosen_);
+        end_pages();
+        if (result != Result::Car) {
+            first_choices_ = false;
+            return;
+        }
+        // (the host may have changed the rules meanwhile)
+        if (options.refresh) (void)options.refresh(options);
+        const std::vector<CarCatalog::Car>& all = cars_->cars();
+        const auto it = std::find_if(all.begin(), all.end(), [&](const CarCatalog::Car& c) { return c.label == car.label; });
+        if (it == all.end() || (options.allowed && !options.allowed(*it))) return status("The host does not allow that car", true);
+        chosen(car);
+    }
+    // The cars marked and unmarked on the pages, into the car picker's own favorites (the saved game is not written).
+    void keep_page_favorites() {
+        const std::vector<std::string>& now = pages_->favorites();
+        if (now == pages_favorites_) return;
+        const auto has = [](const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+        gt3r::IniDocument& cfg = app_.config();
+        std::vector<std::string> marked = picker_favorite_labels(cfg), unmarked = picker_unfavorite_labels(cfg);
+        for (const std::string& label : now)
+            if (!has(pages_favorites_, label)) {
+                std::erase(unmarked, label);
+                if (!has(marked, label)) marked.push_back(label);
+            }
+        for (const std::string& label : pages_favorites_)
+            if (!has(now, label)) {
+                std::erase(marked, label);
+                if (has(pages_options_.favorites, label) && !has(unmarked, label)) unmarked.push_back(label);
+            }
+        set_picker_config_list(cfg, "favorite", marked);
+        set_picker_config_list(cfg, "unfavorite", unmarked);
+        app_.save_config();
+    }
+
     // The pictures the lobby draws in the script's faces: the course's, the cars'.
     void face_picture(const std::string& name, const SDL_FRect& at) {
         const auto car = [&](const std::string& label, int paint) {
@@ -3349,7 +3474,7 @@ private:
         if (page() == kPageStart) {
             if (face_list_ != FaceList::Local || verb != "press") return;
             if (const int lan = int(found_.size()); i < lan) start_row_action(i, 0), remember();
-            else if (i == lan) start_action(start_index(kHostIp), false);
+            else if (i == lan) first_choices_ = true, start_action(start_index(kHostIp), false);
         } else if (page() == Page::InternetLobbies) face_internet_act(i, verb);
         else if (page() == Page::CarRules) face_limits_act(i, verb, arg);
         else if (page() == Page::Tires) {
@@ -3426,7 +3551,7 @@ private:
 
     void face_home_act(int i, bool edit_only) {
         switch (i) {
-        case kHCreate: start_action(start_index(kCreate), false); break;
+        case kHCreate: first_choices_ = true, start_action(start_index(kCreate), false); break;
         case kHInternet: open_lobby_browser(); break;
         case kHCode: start_action(start_index(kJoinCode), edit_only); break;
         case kHLocal: face_list_ = FaceList::Local; break;
@@ -3449,8 +3574,9 @@ private:
         switch (i) {
         case kCCourse:
             face_from_cards_ = false;
-            if (host) open_course_page();
-            else open_page(Page::ViewTrack);
+            if (!host) open_page(Page::ViewTrack);
+            else if (LobbyGamePages::wanted(app_)) open_course_pages();
+            else open_course_page();
             break;
         case kCLaps:
             if (!host || verb != "choose") return;
@@ -3651,6 +3777,13 @@ private:
     std::shared_ptr<const menu::LobbyRows> face_courses_; // the courses' rows, and what they were made for
     std::string face_courses_key_;
     std::unique_ptr<LobbyCarPicker> picker_;
+    // The game's own selection pages, what they choose for, and the favorites they opened with.
+    std::unique_ptr<LobbyGamePages> pages_;
+    CarPickerOptions pages_options_;
+    std::function<void(const PickedCar&)> pages_chosen_; // null: a course
+    std::vector<std::string> pages_favorites_;
+    bool pages_chose_ = false;   // a car was chosen on the lists opened from them
+    bool first_choices_ = false; // a lobby just made: the course and the car are asked for as it opens
     int picker_page_ = 0;
     struct {
         bool typing = false, started = false;

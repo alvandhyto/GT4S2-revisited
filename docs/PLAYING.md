@@ -709,17 +709,20 @@ race each other, and the European, Japanese, Simplified Chinese and Traditional 
 (their cars handle differently). A modified copy, or a release the game has not been tested with, meets only the same files.
 Gran Turismo 4: Prologue has no such race. Leaving the lobby goes back to where it was opened.
 
-1. The first page connects. *Create a session* and *Join with a code* go through a relay server, for players who are not
+1. The first page connects. *Host a Race* and *Join with a Code* go through a relay server, for players who are not
    on one network: the first time, the server's name is offered to confirm or change, and nothing is sent to any server
-   before that. *Host by address* opens a lobby on the local network (UDP port 47634, or one of the next three); *Join by
-   address* takes the host's address. Lobbies found on the local network are listed below the relay server: Cross joins one.
+   before that. *Find a Race* lists the public lobbies. *Local Network* lists the lobbies found on yours, and *Host on this network*
+   there opens one (UDP port 47634, or one of the next three); *Join by
+   address* takes the host's address.
+   With Spec II, a host then chooses the course and a car on Arcade's own pages, and comes to the lobby; Triangle goes there at once.
 2. The lobby: the grid of players with their cars, whether they are ready and their round trip; the race rules; your car;
    and the session. The host chooses the course (every course of the disc, whatever your saved game has open, and the host's
    mod courses), the laps,
    above which round trip two cars drive through each other, tire wear, the boost for the cars behind, the car rules (a
    power limit, garage cars or not, and every car or each player's favorites alone) and the allowed tires: any of the tire
    kinds, or one alone for everybody. Everyone else sees them.
-3. Your car: Cross on *Change car* opens the car picker; Left and Right step through your saved game's garage cars, which
+3. Your car: Cross on *Car* opens Arcade's car selection (on another disc, the car picker), whose third tab, *Search* or *More*, has your garage's
+   cars, a search and the recent ones; Left and Right step through your saved game's garage cars, which
    race with their parts, settings and condition. Then its color, its tires (Left and Right step through the kinds the car
    has that the host allows; a garage car keeps the tires it has), the transmission and the aids. A car the host's rules do
    not allow, its tires included, is marked, and you cannot ready up with it. On a dirt or snow course every car races on

@@ -14,6 +14,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **The settings are in the game's own Options**: Graphics, Audio, Views, Saves & Disc and the controls are tiles there
 - **The controls have a page for each kind of device**: Touch, Controller, Keyboard and Wheel, with the buttons and keys a step further in
 - **HUD Layout**: move, resize and hide the parts of the race display, for the chase views and for the driver's view, with a finger, the mouse, a pad or keys
+- **Online lobby:** the course and the car are chosen on Arcade's own pages (Spec II); a host is led from the course to the car to the lobby; the lobby stays clear of the touch buttons and says what it waits for in plain words
 - **Phones: the on-screen buttons stay** beside the settings, the controls, the saved games and the R-Spec Menu
 - **The R-Spec Menu is a tile there too**. Options, Graphics, This app, *R-Spec Menu* also puts its button, Select and its row on the title and the map
 - **The title shows the disc's own name** under the logo (Spec II's), where it said R-Spec

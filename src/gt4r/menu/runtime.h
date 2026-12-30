@@ -291,6 +291,8 @@ public:
     // have changed: at the end of the start, when a game is loaded, and when the scripts apply,
     // save or reset them. The app sets the menus' sound volumes from it.
     std::function<void(const GameSettings&)> on_options;
+    // A project's script has run and none of its functions yet (its onLoad is next): what the app changes in it.
+    std::function<void()> on_project_loaded;
     // MMovieFace::expandAlpha(on): the movies' pictures carry their alpha beside their colors.
     bool movie_expand_alpha = false;
     void options_changed();

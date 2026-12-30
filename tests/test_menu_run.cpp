@@ -829,6 +829,37 @@ TEST(disc_menu_arcade_categories_back) {
 
 // The options: from the title into the option project, a setting changed in its list and kept
 // (under the data folder), and back to the title.
+// What the online lobby's course and car pages build on (app/lobby_game_pages.h): Arcade opens at the page the menu stack names, and
+// what the app replaces once the script has run is there and is what the pages call.
+TEST(disc_menu_arcade_pages_for_the_lobby) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    if (!disc->info().specii) SKIP("Spec II's pages");
+    for (const bool cars : {false, true}) {
+        Flow f(*disc, "US", "");
+        if (!f.boot_to_title()) return;
+        f.rt->game().major_menu_project = "arcade", f.rt->game().major_menu_page = cars ? "MakerRoot" : "CategoryRoot";
+        f.rt->game().menu_stack = {"TimeTrial"};
+        int loaded = 0, left = 0;
+        f.rt->on_project_loaded = [&] {
+            ++loaded;
+            script::Vm& vm = f.rt->vm();
+            for (const char* name : {"CourseData", "CarData", "MakerData", "CourseRoot", "HistoryRoot", "SettingPopup", "MakerRoot::Tab::History", "MakerRoot::Tab2p::Slot1", "MakerRoot::Tab2p::Slot2"})
+                CHECK(vm.lookup(std::string("ArcadeProject::") + name).as<script::Module>() != nullptr);
+            for (const char* name : {"CourseRoot::goNext", "SettingPopup::open", "CarRoot::getCurrentCar", "CarRoot::getCurrentColor", "HistoryRoot::onCancel"})
+                CHECK(vm.lookup(std::string("ArcadeProject::") + name).kind == script::Kind::Function);
+            const auto page = vm.lookup(cars ? "ArcadeProject::MakerRoot" : "ArcadeProject::CategoryRoot").as<script::Module>();
+            CHECK(page != nullptr);
+            if (page) page->define("onCancel", script::Vm::native("left", [&](script::Vm&, const script::Value&, script::Args) { return ++left, script::Value::integer(2); }));
+        };
+        f.rt->start_project("arcade");
+        f.rt->settle();
+        CHECK(loaded == 1 && f.page() == (cars ? "MakerRoot" : "CategoryRoot"));
+        f.press({menu::Key::Cancel});
+        CHECK(left == 1 && !f.rt->finished());
+    }
+}
+
 TEST(disc_menu_options_and_back) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");

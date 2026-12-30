@@ -25,6 +25,8 @@ public:
     // A course map face (RaceCourseMapFace) drawn by its owner in its place: `dst` its rectangle on the screen, `k` screen pixels
     // a page pixel.
     std::function<void(const menu::LiveWidget& face, const SDL_FRect& dst, float k, float opacity)> course_map;
+    // A movie face (MovieFace) likewise; without it the pages' movies are not drawn.
+    std::function<void(const menu::LiveWidget& face, const SDL_FRect& dst, float opacity)> movie;
 };
 std::unique_ptr<MenuPainter> make_menu_painter(App& app);
 

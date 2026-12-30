@@ -2,6 +2,7 @@
 
 #include "gt4r/app/car_picker.h"
 #include "gt4r/app/game_area.h"
+#include "gt4r/app/lobby_game_pages.h"
 #include "gt4r/app/sixtieths.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/menu/game_settings.h"
@@ -19,8 +20,16 @@ namespace gt4r {
 namespace {
 const Disc* failed_disc = nullptr; // the disc whose pages could not be shown (until another is opened)
 
-// The menus' keys (send_menu_keys), but Square a key of its own (a row's other action) and Circle Cancel, as on the app's pages.
-void send_keys(menu::Runtime& rt, const MenuInput& m) {
+// How far a page may reach past its 640 on each side: clear of the on-screen controls low on the screen.
+float clear_reach(const App& app, float width, float scale) {
+    float taken = 0;
+    for (const SDL_FRect& c : app.touch_control_bounds())
+        if (c.y + c.h > Ui::kHeight * 0.4f) taken = std::max(taken, c.x + c.w / 2 < width / 2 ? c.x + c.w : width - c.x);
+    return taken <= 0 ? 1e6f : std::max((width / 2 - taken - 4) / scale - 320, 1.0f);
+}
+} // namespace
+
+void send_lobby_keys(menu::Runtime& rt, const MenuInput& m) {
     static const std::pair<PadButton, menu::Key> keys[] = {
         {PadButton::Cross, menu::Key::Accept}, {PadButton::Triangle, menu::Key::Cancel}, {PadButton::Circle, menu::Key::Cancel},
         {PadButton::Start, menu::Key::Start},  {PadButton::Select, menu::Key::Select},   {PadButton::Square, menu::Key::Square},
@@ -31,7 +40,6 @@ void send_keys(menu::Runtime& rt, const MenuInput& m) {
     for (const auto& [button, key] : keys)
         if (m.pressed(button)) rt.key(key);
 }
-} // namespace
 
 bool LobbyFace::wanted(App& app) {
     const char* e = std::getenv("GT4R_LOBBY_PAGES");
@@ -68,7 +76,7 @@ void LobbyFace::update(App& app, double dt, menu::LobbyView view, bool keys) {
     try {
         page_.show(std::move(view));
         if (keys) {
-            send_keys(*menus_, app.menu());
+            send_lobby_keys(*menus_, app.menu());
             painter_->pointer(app, *menus_);
         }
         time_ += dt;
@@ -80,10 +88,11 @@ void LobbyFace::update(App& app, double dt, menu::LobbyView view, bool keys) {
     check(app);
 }
 
-void LobbyFace::render(App&, Ui& ui) {
+void LobbyFace::render(App& app, Ui& ui) {
     ui.fill(0, 0, ui.width(), Ui::kHeight, {0, 0, 0});
     if (!menus_ || !painter_) return;
     const float scale = float(Ui::kHeight) / 480.0f, x = (ui.width() - 640 * scale) / 2;
+    painter_->reach = clear_reach(app, ui.width(), scale);
     painter_->draw(*menus_, x, scale);
     if (const float cover = menus_->fade_cover(); cover > 0) ui.fill(0, 0, ui.width(), float(Ui::kHeight), Color{0, 0, 0, u8(std::clamp(cover, 0.0f, 1.0f) * 255.0f)});
 }

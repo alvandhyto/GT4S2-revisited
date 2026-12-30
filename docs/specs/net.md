@@ -531,7 +531,7 @@ typed. A player's own (`gt4r-relay`) is typed there too. Tests use a server of t
 
 ### Public internet lobby browser
 
-The Online Battle start page puts **Browse internet lobbies** directly between **Create a session** and **Join with a
+The Online Battle start page puts **Find a Race** (the internet lobbies) directly between **Host a Race** and **Join with a
 code**. Choosing it scans the SpecII public directory on `gtmods.site` (UDP 47632), lists active sessions for the same
 disc, and lets the player join a selected lobby through the relay and code it advertises. Hosts publish their name, track,
 player count, and whether a race is underway. The list can be refreshed and paged; LAN discoveries remain on the start
