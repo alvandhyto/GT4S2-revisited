@@ -307,10 +307,20 @@ bool resumed_championship_field(Runtime& rt, RaceRequest& q) {
     out.entries.assign(1, q.car), out.entry_paints.assign(1, -1), out.entry_enemies.assign(1, std::string());
     for (size_t k = 1; k < s.series.entrants.size(); ++k) {
         const GameState::Series::Entrant& e = s.series.entrants[k];
-        if (e.code == ~u64(0) || (e.code >> 32) != kCarTable) continue;
-        const std::string car = d.label(e.code);
+        if (e.code == ~u64(0)) continue;
+        std::string car, enemy;
+        if ((e.code >> 32) == kEnemyTable) {
+            // (the program's: the entry's ENEMY_CARS row, its car the row's first word)
+            enemy = d.label(e.code);
+            const ByteSpan row = enemy.empty() ? ByteSpan() : d.row("ENEMY_CARS", enemy);
+            if (row.size() >= 4) car = d.label(make_code(kCarTable, r32(row, 0)));
+            for (size_t i = 0; i < pool.size(); ++i)
+                if (!taken[i] && pool[i].first == enemy) {
+                    taken[i] = true;
+                    break;
+                }
+        } else if ((e.code >> 32) == kCarTable) car = d.label(e.code);
         if (car.empty()) continue;
-        std::string enemy;
         for (size_t i = 0; i < pool.size() && enemy.empty(); ++i) {
             const ByteSpan row = taken[i] ? ByteSpan() : d.row("ENEMY_CARS", pool[i].first);
             if (row.size() >= 4 && d.label(make_code(kCarTable, r32(row, 0))) == car) enemy = pool[i].first, taken[i] = true;
@@ -573,7 +583,7 @@ s64 Runtime::race_finished(const RaceResult& r) {
         }
     }
     // The race's menus' rows: every car in finishing order with its time (0x114390); a race the
-    // player did not finish has "-" rows and no times (0x110898; ❓ here empty rows).
+    // player did not finish has "-" rows with no paint and no times (0x110898).
     QuickWork& work = quick_work(s);
     auto fill_rows = [&](bool cleared) {
         if (r.order.empty()) return;
@@ -581,7 +591,7 @@ s64 Runtime::race_finished(const RaceResult& r) {
         for (size_t i = 0; i < r.order.size(); ++i) {
             QuickRow& q = work.rows[i];
             if (cleared) {
-                q.time_ms = QuickWork::kNoTime;
+                q.unfinished = true;
                 continue;
             }
             q.car = r.order[i].car, q.paint = r.order[i].paint;
@@ -605,6 +615,9 @@ s64 Runtime::race_finished(const RaceResult& r) {
     if (counted && r.distance_m > 0) s.bspec_distance += s64(r.bspec_distance_m), s.aspec_distance += s64(r.distance_m - r.bspec_distance_m);
     DayEvent day;
     bool sequence_day = false; // the day is the sequence's, put when it ends
+    // The time an event's, a championship race's or a mission's day keeps: the player's car's best lap (its +0x71C, read
+    // by 0x35E3F0 at 0x114624, 0x119E50, 0x11A080 and 0x11C3C8), not the whole race's time.
+    const u32 best_lap = r.best_lap_ms > 0 ? r.best_lap_ms : kNoTime;
     s64 prize = 0;
     switch (r.kind) {
     case RaceResult::Kind::Event: {
@@ -626,7 +639,7 @@ s64 Runtime::race_finished(const RaceResult& r) {
                 if (recorded) unit_result(w, 2, u32(p));
                 s.race_session.best_place = p;
             }
-            day.b1 = u8(p), day.word = r.time_ms;
+            day.b1 = u8(p), day.word = best_lap;
             fill_rows(false);
             work.set("playerGridNumber", s32(p));
         }
@@ -670,7 +683,7 @@ s64 Runtime::race_finished(const RaceResult& r) {
             const auto total = [&](int entry) { return entry >= 0 && size_t(entry) < s.series.entrants.size() ? s.series.entrants[size_t(entry)].points : 0; };
             const auto put = [&](size_t i, const RaceResult::Finisher& f, s32 weight) {
                 QuickRow& q = work.rows[i];
-                q.car = f.car, q.paint = f.paint, q.weight = weight, q.power = total(f.entry);
+                q.unfinished = false, q.car = f.car, q.paint = f.paint, q.weight = weight, q.power = total(f.entry);
             };
             size_t i = 0;
             for (const RaceResult::Finisher& f : r.order)
@@ -684,7 +697,7 @@ s64 Runtime::race_finished(const RaceResult& r) {
             if (p < 6) ++s.rank_counts[size_t(p) + 1];
             if (!r.watched && r.score >= 0) unit_score(w, r.score);
             if (!last && recorded) unit_result(w, 2, u32(p)); // (driven or watched: only the score is the driver's)
-            day.b1 = u8(p), day.word = r.time_ms;
+            day.b1 = u8(p), day.word = best_lap;
             fill_rows(false);
             // The save and diary have four bits for a place. The results page has the full grid.
             work.set("playerGridNumber", s32(std::max(0, place)));
@@ -742,7 +755,7 @@ s64 Runtime::race_finished(const RaceResult& r) {
         s.total_prize_money += prize;
         if (recorded) unit_result(w, 3, u32(p));
         if (r.score >= 0) unit_score(w, r.score);
-        day.type = 5, day.b1 = u8(p), day.b2 = 15, day.word = r.time_ms, day.code = race_code;
+        day.type = 5, day.b1 = u8(p), day.b2 = 15, day.word = best_lap, day.code = race_code;
         fill_rows(false);
         work.set("playerGridNumber", s32(p));
         work.set("prize", s32(prize));
