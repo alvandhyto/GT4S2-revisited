@@ -136,20 +136,6 @@ void day_to_date(u32 day, int& y, int& m, int& d) {
     d = int(n - kBefore[m - 1] - (m > 2 && leap(y))) + 1;
 }
 
-// next01 (0x578598): the draw made into a float in [0, 1) by hand: exponent 126 - z and the
-// bits below the leading one shifted by z + 2 (z: the leading zeros): one more than a plain
-// conversion (the bit under the leading one is dropped). Equal to the program's (gt4r_diff picker).
-float ProgramRandom::next01() {
-    const u32 x = step();
-    if (!x) return 0;
-    int z = 0;
-    while (!(x & (0x80000000u >> z))) ++z;
-    const u32 bits = (u32(126 - z) << 23) | ((x << ((z + 2) & 31)) >> 9);
-    float f;
-    std::memcpy(&f, &bits, 4);
-    return f;
-}
-
 // ---- Database
 
 // Whether the menus' fonts have every letter of a mod's text: the Latin fonts' (to U+00FF), the language's double-byte font's

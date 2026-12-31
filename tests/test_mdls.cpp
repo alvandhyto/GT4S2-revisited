@@ -651,13 +651,16 @@ TEST(paint_patches_apply) {
     patch(0, 0xC0 + 0x10, 0.25f), patch(1, 0xC0 + 0x40, 8.0f);
     patch(2, 0xC0 + 0x10, 0.75f), patch(3, 0xC0 + 0x40, 32.0f);
     CHECK(car::paint_count(pat) == 2 && car::paint_count(set) == 0);
+    Bytes file(0x80, 0);
+    std::memcpy(file.data(), "CAR4", 4), put32(file, 0x18, 0x80);
+    file.insert(file.end(), set.begin(), set.end());
     for (u32 paint = 0; paint < 2; ++paint) {
-        const Bytes painted = car::apply_paint(set, pat, paint);
-        const Bytes block = mdls::to_gtm1(painted);
+        const Bytes painted = car::painted_file(file, pat, paint);
+        const Bytes block = mdls::to_gtm1(ByteSpan(painted).subspan(0x80));
         const gt3r::gtm1::Gtm1 g = gt3r::gtm1::Gtm1::parse(block);
         CHECK(near(g.materials[0].rows[1][0], paint ? 0.75f : 0.25f) && near(g.materials[0].shininess, paint ? 32.0f : 8.0f));
     }
-    CHECK(car::apply_paint(set, pat, 5) == Bytes(set.begin(), set.end())); // no such paint: as stored
+    CHECK(car::painted_file(file, pat, 5) == file); // no such paint: as stored
 }
 
 TEST(disc_cars_assemble) {

@@ -180,6 +180,14 @@ public:
     // A run taken up at a moment of it (a free run's recording, at its lap's line): the car's crossings, where its times count from
     // (F + 0x614, ms) and the race's clock; no hold.
     void resume(size_t car, int crossings, s64 base_ms, s64 clock, float v, u8 back = 0);
+    // A race in progress taken up by somebody who watches it: the race's clock (below 0: that much of the start's hold is left),
+    // then each car as its place becomes known, `v` its distance along the lap; it is taken again when a line was missed.
+    void enter(s64 clock);
+    struct Entry {
+        int counter = 0, laps_done = 0;
+        s64 base_ms = 0, last_lap_ms = -1, best_lap_ms = -1, finish_units = -1;
+    };
+    void enter_car(size_t car, const Entry& e, float v);
     // After a step of the simulation (held or not), with the cars' states it left.
     Events step(std::span<const CarState> cars);
 

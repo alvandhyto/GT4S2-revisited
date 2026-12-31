@@ -942,6 +942,7 @@ private:
         // there and ended in dots.
         if (dialog_message && at.w > 0) s = wrapped(s, st, at.w, w);
         if (at.w > 0) {
+            const float width = width_of(s, st); // the widest line's
             if (dialog_message) {
                 const menu::TextLayout layout = menu::layout_menu_text(s, st, 0, 0);
                 if (width > at.w) st.scale_x *= at.w / width;

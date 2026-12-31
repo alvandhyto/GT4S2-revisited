@@ -1530,19 +1530,19 @@ TEST(race_picture_fades) {
 // start count together (a mission's car waiting on after the race's count).
 TEST(race_countdown_with_car_start_count) {
     // A 10 s standing start (600 steps) with no wait of the car's own: 4 shows once the display is full and the opening
-    // shots are over, for 0.8 s with no fade; never while they run.
+    // shots are over. It stays up for the whole second without a fade.
     const race::CountdownMessage four = race::countdown_message(241, 600, true, -1, true);
-    CHECK(!four.start && four.seconds == 4 && four.steps == 0 && four.hold == 0.8f && four.fade == 0);
+    CHECK(!four.start && four.seconds == 4 && four.steps == 0 && four.opacity == 1);
     CHECK(race::countdown_message(241, 600, false, -1, true).seconds == 0);
     CHECK(race::countdown_message(301, 600, true, -1, true).seconds == 5);
-    // 3, 2 and 1 whatever the display: 0.8 s and a fade of 0.15 s.
+    // The last three digits fade within their 0.8 s even with the display hidden.
     const race::CountdownMessage three = race::countdown_message(181 - 52, 600, false, -1, true);
-    CHECK(!three.start && three.seconds == 3 && three.steps == 52 && three.hold == 0.8f && three.fade == 0.15f);
+    CHECK(!three.start && three.seconds == 3 && three.steps == 52 && three.opacity == 0);
     // Not before its second comes up: 9 is not written in a 600-step count's first step.
     CHECK(race::countdown_message(600, 600, true, -1, true).seconds == 0);
     // START at the release.
     const race::CountdownMessage go = race::countdown_message(0, 600, true, 0, true);
-    CHECK(go.start && go.steps == 0 && go.hold == 1.0f && go.fade == 0.15f);
+    CHECK(go.start && go.steps == 0 && go.opacity == 1);
     CHECK(!race::countdown_message(1, 600, true, -1, true).start && !race::countdown_message(0, 0, true, 0, false).start);
 
     // A car waiting 123 s of its own after a 10 s count (7,380 + 600 steps): its seconds count on past the race's count,
@@ -1556,7 +1556,7 @@ TEST(race_countdown_with_car_start_count) {
     CHECK(m123.seconds == 123 && m123.steps == 0 && m123b.seconds == 123 && m123b.steps == 2 && !m123b.start);
     CHECK(race::countdown_message(241, kTotal, true, -1, true).seconds == 4);
     const race::CountdownMessage m3 = race::countdown_message(181, kTotal, true, -1, true);
-    CHECK(m3.seconds == 3 && m3.fade == 0.15f);
+    CHECK(m3.seconds == 3 && m3.opacity == 1);
     CHECK(!race::countdown_message(1, kTotal, true, -1, true).start && race::countdown_message(0, kTotal, true, 0, true).start);
 }
 
@@ -1634,4 +1634,78 @@ TEST(race_place_text_and_results_pages) {
     CHECK((race::results_page_range(32, 1) == std::pair<size_t, size_t>{16, 32}));
     CHECK((race::results_page_range(32, 5) == std::pair<size_t, size_t>{16, 32})); // (a page past the last is the last)
     CHECK((race::results_page_range(0, 0) == std::pair<size_t, size_t>{0, 0}));
+}
+
+TEST(race_flow_loaded_crossing_time) {
+    Field f({4.0f}, 2);
+    race::FlowSetup s;
+    s.start = race::StartType::None, s.laps = 0, s.lap_length = kLap;
+    race::RaceFlow flow(s, f.cars);
+    // Take back an earlier reverse crossing first. It cannot mark a new lap or reset the clock.
+    flow.resume(0, 1, 18000, 300000, kLap - 2.0f, 1);
+    f.cars[0].course_v = 2.0f;
+    flow.step(f.cars);
+    CHECK(flow.car(0).back == 0 && flow.car(0).counter == 1 && flow.car(0).base_ms == 18000);
+    // A forward crossing halfway through the step takes only half a step's time.
+    flow.resume(0, 1, 18000, 300000, kLap - 2.0f);
+    flow.step(f.cars);
+    CHECK(flow.car(0).counter == 2 && flow.car(0).base_ms == 100008 && flow.car(0).last_lap_ms == 82008);
+}
+
+TEST(race_flow_goal_ends_a_race_without_a_lap) {
+    // A race on a course without a lap (Las Vegas's drag strip; the base conductor's virtual 23, 0x357D00): each car finishes
+    // at the goal whatever the race's laps (0 or 2), its time kept as its best; on a course with a lap the goal is nothing.
+    for (const int laps : {0, 2}) {
+        Field f({2.5f, 2.0f}, 5);
+        race::FlowSetup s;
+        s.start = race::StartType::None, s.laps = laps, s.lap_length = kLap, s.goal = kLap * 0.6f, s.no_lap = true;
+        race::RaceFlow flow(s, f.cars);
+        for (int i = 0; i < 4000 && !(flow.car(0).finished && flow.car(1).finished); ++i) f.step(), flow.step(f.cars);
+        CHECK(flow.car(0).finished && flow.car(1).finished && flow.car(0).laps_done == 0);
+        CHECK(flow.place(0) == 1 && flow.place(1) == 2);
+        CHECK(flow.car(0).best_lap_ms > 0 && flow.car(0).best_lap_ms == flow.run_ms(0) && flow.car(1).best_lap_ms > flow.car(0).best_lap_ms);
+        s.no_lap = false;
+        Field g({2.5f, 2.0f}, 5);
+        race::RaceFlow lapped(s, g.cars);
+        for (int i = 0; i < 300; ++i) g.step(), lapped.step(g.cars);
+        CHECK(!lapped.car(0).finished);
+    }
+}
+
+TEST(race_middle_message_fades) {
+    for (int hz : {50, 60}) {
+        const auto digit = [hz](int n, int step) {
+            return race::countdown_message(n * hz + 1 - step, 10 * hz, true, -1, true, hz).opacity;
+        };
+        const int end = hz * 4 / 5;
+        CHECK(digit(4, end) == 1 && digit(4, hz - 1) == 1);
+        CHECK(race::countdown_message(3 * hz + 1, 10 * hz, true, -1, true, hz).seconds == 3);
+        for (int n : {3, 2, 1}) {
+            CHECK(digit(n, hz * 6 / 10) == 1);
+            CHECK(std::fabs(digit(n, hz * 7 / 10) - 2.0f / 3) < 1e-5f);
+            CHECK(digit(n, end - 1) > 0 && digit(n, end) == 0);
+        }
+        const auto start = [hz](int step) { return race::countdown_message(0, 10 * hz, true, step, true, hz).opacity; };
+        CHECK(start(-1) == 0 && start(0) == 1);
+        CHECK(std::fabs(start(hz * 9 / 10) - 2.0f / 3) < 1e-5f);
+        CHECK(start(hz - 1) > 0 && start(hz) == 0 && start(hz + 1) == 0);
+        CHECK(race::start_message_opacity(-1, hz) == 0);
+        const int finish = hz * 37 / 10;
+        CHECK(race::finish_message_opacity(0, hz) == 1);
+        CHECK(std::fabs(race::finish_message_opacity(hz * 35 / 10, hz) - 2.0f / 3) < 1e-5f);
+        CHECK(race::finish_message_opacity(finish - 1, hz) > 0 && race::finish_message_opacity(finish, hz) == 0);
+    }
+}
+
+TEST(strobe_numeric_arguments) {
+    using V = race::StrobePlayer::Value;
+    CHECK(V::string("R1").to_int(-1) == -1); // the results movie's points key, not a row
+    CHECK(V{}.to_int(-1) == -1);
+    CHECK(V::number(std::numeric_limits<double>::infinity()).to_int(-1) == -1);
+    CHECK(V::number(std::numeric_limits<double>::quiet_NaN()).to_int(-1) == -1);
+    CHECK(V::number(double(std::numeric_limits<int>::max()) + 1).to_int(-1) == -1);
+    CHECK(V::number(double(std::numeric_limits<int>::min()) - 1).to_int(-1) == -1);
+    CHECK(V::number(0).to_int(-1) == 0);
+    CHECK(V::string("3").to_int(-1) == 3);
+    CHECK(V::number(-2.75).to_int() == -2);
 }

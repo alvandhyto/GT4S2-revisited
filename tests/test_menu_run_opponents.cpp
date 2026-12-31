@@ -356,7 +356,7 @@ TEST(menu_picker_every_category) {
     };
     in.score = [](const std::string&) { return menu::opponents::F(0.5f); };
     in.player_score = menu::opponents::F(0.5f), in.offset = menu::opponents::F(0.0f), in.range = menu::opponents::F(0.01f);
-    menu::ProgramRandom random{0x12345678};
+    ProgramRandom random{0x12345678};
     int racing = 0, normal = 0;
     for (int k = 0; k < 40; ++k)
         for (const menu::opponents::Pick& p : menu::opponents::pick(in, random)) CHECK(p.car[0] == 'n' && p.car != "n0");

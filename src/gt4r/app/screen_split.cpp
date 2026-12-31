@@ -324,7 +324,7 @@ public:
             race::step_wrong_way(h.wrong_way, h.wrong_prev, c.course_v, world_->lap_length(), spd, c.contact_kind, hold,
                                  unseen || setup_.auto_drive[i] || flow_.car(i).finished);
             step_half(i, c);
-            for (int* t : {&h.event_steps, &h.gap_steps, &h.finish_steps})
+            for (int* t : {&h.event_steps, &h.lap_steps, &h.gap_steps, &h.finish_steps})
                 if (*t >= 0) ++*t;
         }
         // GT4R_RUN_LOG=<n>: both cars' distance, speed and place every n steps.
@@ -522,7 +522,7 @@ private:
         float gear_flash = 0, lateral_g = 0;
         course::Vec3 last_v;
         // The event line: a lap's time (event_lap) or a section's (event_split); a gap to the other car under it.
-        int event_steps = -1, event_lap = 0, event_split = 0, gap_steps = -1, gap_laps = 0, finish_steps = -1;
+        int event_steps = -1, lap_steps = -1, event_lap = 0, event_split = 0, gap_steps = -1, gap_laps = 0, finish_steps = -1;
         s64 event_ms = 0, gap_ms = 0;
         float prev_v = -1;
         int prev_laps = 0;
@@ -565,7 +565,7 @@ private:
             const float v = cars[i].course_v, before = std::exchange(h.prev_v, v);
             if (r.laps_done > h.prev_laps) {
                 h.prev_laps = r.laps_done;
-                h.event_steps = 0, h.event_lap = r.laps_done, h.event_ms = r.last_lap_ms;
+                h.event_steps = h.lap_steps = 0, h.event_lap = r.laps_done, h.event_ms = r.last_lap_ms;
                 arrivals_.arrive(i, r.laps_done, splits_.size(), r.finished ? race::clock_ms(r.finish_units) : flow_.time_ms());
             }
             if (before < 0 || r.counter < 1 || !(v > before) || r.finished || flow_.steps_since_start() < 0) continue;

@@ -49,7 +49,6 @@
 #include "gt4r/race/suspend_career.h"
 #include "gt4r/race/suspend_checkpoint.h"
 #include "gt4r/base/app_words.h"
-#include "gt4r/race/pause_suspend.h"
 #include "gt4r/race/suspend_ux.h"
 #include "race/suspend_saves.h"
 #include "gt4r/app/race_vr.h"

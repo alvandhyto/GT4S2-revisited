@@ -579,7 +579,7 @@ TEST(disc_gt_mode_loop_championship_left_before_its_first_race) {
     menu::RaceRequest resumed = g.race; // (the menus' own request, as the race screen reads it: it names no sequence)
     CHECK(menu::resumed_championship_field(*f.rt, resumed) && resumed.overwrite_enemy_num == 5 && resumed.entries.size() == 6);
     for (size_t k = 1; k < resumed.entries.size() && k < field.size(); ++k) {
-        CHECK(resumed.entries[k] == field[k].first && resumed.entry_paints[k] == field[k].second);
+        CHECK(resumed.entries[k] == field[k].car && resumed.entry_paints[k] == field[k].paint);
         std::printf("  entrant %zu: %s paint %d\n", k, resumed.entries[k].c_str(), resumed.entry_paints[k]);
     }
     CHECK(f.clean());
