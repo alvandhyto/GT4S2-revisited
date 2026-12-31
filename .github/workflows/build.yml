@@ -210,11 +210,11 @@ jobs:
       - name: Build app, tools and tests
         run: |
           ccache -z
-          cmake --build build --target gt4r gt4tool gt4r_tests
+          cmake --build build --target gt4r gt4tool gt4r_tests -- -k 0
           ccache -s
       # Pull requests do not save a cache; master and main keep reusable Linux compiler caches.
       - name: Compiler cache (save)
-        if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: .ccache
