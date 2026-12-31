@@ -50,8 +50,9 @@ double rms(const std::vector<s16>& pcm, size_t from, size_t frames) {
 // The race's tables of a disc's program, Spec II's by its own rules.
 audio::RaceSoundTables tables_of(Disc& disc) { return audio::RaceSoundTables::from_program(disc.program_image()->program, disc.info().specii); }
 
-// The Gran Turismo 4 disc of GT4R_DISC whose program's tables are mapped (sessions); null without one.
-Disc* full_disc() {
+// The last disc of reference_discs() of `game` (holding `path` when one is given); null without one.
+Disc* last_disc(Game game, const char* path = nullptr) {
+    Disc* disc = nullptr;
     for (Disc* d : test::reference_discs())
         if (d->info().game == game && (!path || d->volume().find(path))) disc = d;
     return disc;
@@ -91,12 +92,12 @@ TEST(sound_race_playlist) {
     empty.resume(3);
     CHECK(empty.next() == -1);
     // The program's random numbers: 2^31 is 0.5, 2^30 a quarter, and the state steps by 17 s + 17.
-    CHECK(audio::RacePlaylist::random_float(0x80000000u) == 0.5f && audio::RacePlaylist::random_float(0x40000000u) == 0.25f);
-    u32 state = 1;
-    const u32 r = audio::RacePlaylist::random_step(state);
-    CHECK(state == 34 && r == (34u ^ (34u << 16)));
+    CHECK(ProgramRandom::float_bits(0x80000000u) == 0x3F000000u && ProgramRandom::float_bits(0x40000000u) == 0x3E800000u);
+    ProgramRandom random{1};
+    const u32 r = random.step();
+    CHECK(random.s == 34 && r == (34u ^ (34u << 16)));
     for (int i = 0; i < 1000; ++i) {
-        const float f = audio::RacePlaylist::random_float(audio::RacePlaylist::random_step(state));
+        const float f = random.next01();
         CHECK(f >= 0.0f && f < 1.0f);
     }
     // Shuffled: each of the enabled rows has one place of 0..n-1, and the same seed the same order.

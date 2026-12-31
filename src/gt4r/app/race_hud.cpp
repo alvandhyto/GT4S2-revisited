@@ -1207,6 +1207,11 @@ bool RaceHud::event_line_at(const HudState& s, float& x, float& y) const {
     return true;
 }
 
+void RaceHud::draw_pace(const race::StrobeMovie& movie, const race::StrobePlayer& player) {
+    const EdgeScope top(-1); // follow the lap clock on a picture narrower than 4:3
+    draw_movie(movie, player);
+}
+
 void RaceHud::draw_movie(const race::StrobeMovie& movie, const race::StrobePlayer& player, std::vector<MovieExternal>* externals,
                          const std::function<void(std::span<const MovieExternal>)>& on_externals) {
     Impl& m = *impl_;
@@ -1293,6 +1298,8 @@ void RaceHud::draw_movie(const race::StrobeMovie& movie, const race::StrobePlaye
         const race::StrobePlayer::Draw& d = draws[i];
         if (!d.external.empty()) {
             MovieExternal ext{d.external, d.m[4], d.m[5], std::hypot(d.m[0], d.m[1]), std::clamp(d.mul[3], 0.0f, 1.0f)};
+            if (d.box)
+                ext.x0 = ext.x + d.box->x0 * ext.scale, ext.y0 = ext.y + d.box->y0 * ext.scale, ext.w = (d.box->x1 - d.box->x0) * ext.scale, ext.h = (d.box->y1 - d.box->y0) * ext.scale;
             if (externals) externals->push_back(ext);
             if (on_externals) {
                 collected.push_back(std::move(ext));
@@ -1508,8 +1515,8 @@ void RaceHud::draw_pit_controls(const HudState& s) {
 
 // Position, lap count and the three times.
 void RaceHud::Impl::draw_top(const HudState& s) {
-    const float o = s.opacity, place_o = o * s.position_opacity;
-    if (const DisplayPlace* p = cur->find(element::kPositionWord); p && s.show_position && !s.license) draw_at("JP/position", *p, kNeutral, o);
+    const float o = s.opacity, place_o = o * s.position_opacity, times_o = o * s.times_opacity;
+    if (const DisplayPlace* p = cur->find(element::kPositionWord); p && s.show_position && !s.license) draw_at("JP/position", *p, kNeutral, place_o);
     if (const DisplayPlace* p = cur->find(element::kPosition); p && s.show_position && !s.license) {
         const DisplayRect at = draw_at("position_base", *p, kNeutral, place_o);
         // (the original's one digit; our bigger fields' places past 9 in two, squeezed into the base's width)
@@ -1556,17 +1563,17 @@ void RaceHud::Impl::draw_top(const HudState& s) {
         draw_picture(watch, {left - 8 - watch.w, float(p->y) + 7 - watch.h, watch.w, watch.h}, kNeutral, o);
     }
     const bool with_total = cur == &total; // (0x3A2480: "Total Time" over the race's time, "Best Lap" over the best lap)
-    if (const DisplayPlace* p = cur->find(element::kBestWord); p && s.show_time) draw_at(s.bspec || with_total ? "JP/total_time" : "JP/best_time", *p, kNeutral, o);
+    if (const DisplayPlace* p = cur->find(element::kBestWord); p && s.show_time) draw_at(s.bspec || with_total ? "JP/total_time" : "JP/best_time", *p, kNeutral, times_o);
     if (const DisplayPlace* p = cur->find(element::kTotalTime); p && s.show_time)
         draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, o, race::format_total_time(s.total_ms));
     if (const DisplayPlace* p = cur->find(element::kBestTime); p && s.show_time)
-        draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, o, race::format_lap_time(s.best_ms));
+        draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, times_o, race::format_lap_time(s.best_ms));
     if (s.license && s.show_time) {
         draw_targets(s);
     } else {
-        if (const DisplayPlace* p = cur->find(element::kLastWord); p && s.show_time) draw_at(with_total ? "JP/best_time" : "JP/last_time", *p, kNeutral, o);
+        if (const DisplayPlace* p = cur->find(element::kLastWord); p && s.show_time) draw_at(with_total ? "JP/best_time" : "JP/last_time", *p, kNeutral, times_o);
         if (const DisplayPlace* p = cur->find(element::kLastTime); p && s.show_time)
-            draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, o, race::format_lap_time(s.last_ms));
+            draw_text(times, race::place_x(*p, true), float(p->y), kCentered | kPlain, kTextGray, times_o, race::format_lap_time(s.last_ms));
     }
     {
         const EdgeScope middle(0); // (the lines in the middle stay there)
@@ -1616,7 +1623,8 @@ void RaceHud::Impl::draw_status(const HudState& s, float sx, float sy) {
     wb.set(show_wrong ? -1 : 0, false);
     wb.step(dt);
     if (!s.status.empty() && s.status_opacity > 0)
-        draw_text(font("hn_20R"), sx, sy, kCentered, s.status_red ? 0x800000C8u : kTextGray, o * s.status_opacity, s.status);
+        draw_text(font("hn_20R"), sx, sy, kCentered, s.status_red ? 0x800000C8u : kTextGray, o * s.status_opacity, s.status, 1,
+                  s.status_shadow ? kMessageShadow : 0.0f);
     else if (wb.level > 0) {
         // Wrong-way no-entry sign (RaceDisplay::vf28 0x39D868, status message 0x228C): centered on (sx, sy).
         const Picture& pic = picture("GT4_meter_texture_wrongway");
@@ -1735,15 +1743,14 @@ void RaceHud::draw_monitor_places(const race::MonitorRows& rows, std::span<const
     if (lit < cars.size()) draw_monitor_letter(34, 27, cars[lit].grid, true, 1);
 }
 
-void RaceHud::draw_map_box(float cx, float cy, float size, std::span<const Letter> cars, size_t lit) {
+void RaceHud::draw_map_box(float x0, float y0, float w, float h, std::span<const Letter> cars, size_t lit, float opacity) {
     Impl& m = *impl_;
-    if (!m.map_texture) return;
-    const float w = float(m.map.image.width), h = float(m.map.image.height);
-    if (!(w > 0) || !(h > 0)) return;
-    const float k = size / std::max(w, h);
-    const DisplayRect at{cx - w * k / 2, cy - h * k / 2, w * k, h * k};
+    if (!m.map_texture || opacity <= 0) return;
+    const race::CourseMap::Fit f = m.map.fit(w, h);
+    const float mw = float(m.map.image.width), mh = float(m.map.image.height), k = f.scale;
+    const DisplayRect at{x0 + f.x - mw * k / 2, y0 + f.y - mh * k / 2, mw * k, mh * k};
     SDL_SetTextureColorMod(m.map_texture, 255, 255, 255);
-    SDL_SetTextureAlphaMod(m.map_texture, 255);
+    SDL_SetTextureAlphaMod(m.map_texture, u8(255 * std::clamp(opacity, 0.0f, 1.0f)));
     const SDL_FRect dst = to_ui(at);
     SDL_RenderTexture(m.r, m.map_texture, nullptr, &dst); // (at its place: the cars are placed on it)
     // In a large field, reserve space for the followed car first. Use a dot when another

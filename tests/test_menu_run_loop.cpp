@@ -556,12 +556,12 @@ TEST(disc_gt_mode_loop_championship_left_before_its_first_race) {
     Sequence q = start_roadster_cup(f);
     CHECK(g.series.label == "jp_mazda_roadster_0500" && g.series.races_run == 0 && g.series.race_count == 5 && g.series.entrants.empty());
     // The field the race draws at the sequence's start (the race screen's, RaceScreen: entry 0 the player's car).
-    const std::vector<std::pair<std::string, int>> field = {{q.request.car, 0},           {"accord_euror_00", 3}, {"civic_sir2_92", 1},
+    const std::vector<menu::FieldEntry> field = {{q.request.car, 0},           {"accord_euror_00", 3}, {"civic_sir2_92", 1},
                                                             {"focus_rs_02", 0},           {"amuse_s2000_gt1_04", 2}, {"ac_427_sc_66", 5}};
     menu::record_championship_field(*f.rt, field);
     CHECK(g.series.entrants.size() == 6);
     // Drawn again (a kept series' own field) it is not replaced.
-    menu::record_championship_field(*f.rt, {{q.request.car, 0}, {"falcon_xr8_race_00", 0}});
+    menu::record_championship_field(*f.rt, {{q.request.car, 0, {}}, {"falcon_xr8_race_00", 0, {}}});
     CHECK(g.series.entrants.size() == 6);
     // A new championship is not a kept one: no field taken from the series for it.
     menu::RaceRequest fresh = g.race;
@@ -682,8 +682,8 @@ TEST(disc_gt_mode_loop_championship_tuning_car_grand_prix_taken_up_again) {
     Sequence q = start_cup(f, "pr_tuning_0500");
     CHECK(g.series.label == "pr_tuning_0500" && g.series.race_count == 5 && !menu::championship_kept(g));
     CHECK(!menu::championship_start_places(*f.rt, entries_of(drawn, "pr_tuning_0501")));
-    std::vector<std::pair<std::string, int>> field;
-    for (size_t k = 0; k < drawn.size(); ++k) field.emplace_back(drawn[k], 0);
+    std::vector<menu::FieldEntry> field;
+    for (size_t k = 0; k < drawn.size(); ++k) field.push_back({drawn[k], 0, {}});
     menu::record_championship_field(*f.rt, field);
     CHECK(g.series.entrants.size() == 6);
     // Exit before race 1; GT4R's menu and back (saved, loaded); taken up again.
@@ -821,18 +821,41 @@ TEST(disc_arcade_split_battle) {
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
     Flow f(*disc);
     CHECK(f.boot_to_title());
+    if (test::online_test(*disc) && !test::spec_ii(*disc)) {
+        // Its Arcade page shows no 2P Battle (the test's configuration switches it off with the LAN battle): Down passes it by.
+        f.press({menu::Key::Accept});
+        CHECK(f.page() == "GameRoot");
+        for (int i = 0; i < 6; ++i) {
+            f.press({menu::Key::Down});
+            CHECK(f.focus() != "SplitBattle" && f.focus() != "LANBattle");
+        }
+        return;
+    }
     f.press({menu::Key::Accept, menu::Key::Down});
     CHECK(f.focus() == "SplitBattle");
     f.press({menu::Key::Accept, menu::Key::Accept, menu::Key::Accept});
     CHECK(f.page() == "SplitRoot" && f.focus() == "Select");
     // Each player in turn: a maker, a car, its paint, the driving options.
+    std::string chosen[2];
     for (int player = 0; player < 2; ++player) {
         f.press({menu::Key::Accept});
         if (f.page() == "MakerRoot" && f.focus() == "Maker") f.press({menu::Key::Accept});
         f.press({menu::Key::Accept});
         CHECK(f.page() == "CarRoot");
+        // (a car the course does not take: its dialog closed, the next car; the second player's is another than the first's)
+        const auto shown = [&] { return f.rt->open_pages().back()->child("CarFace")->data.text("car_code"); };
         if (player == 1) f.press({menu::Key::Right});
-        f.press({menu::Key::Accept, menu::Key::Accept, menu::Key::Accept});
+        for (int n = 0; n < 24 && f.page() == "CarRoot"; ++n) {
+            if (player == 1 && shown() == chosen[0]) f.press({menu::Key::Right});
+            const std::string car = shown();
+            f.press({menu::Key::Accept});
+            if (f.page() != "ConfirmDialog") {
+                chosen[player] = car;
+                break;
+            }
+            f.press({menu::Key::Accept, menu::Key::Right});
+        }
+        f.press({menu::Key::Accept, menu::Key::Accept});
         CHECK(f.page() == "SplitRoot");
     }
     CHECK(f.focus() == "RaceStart");

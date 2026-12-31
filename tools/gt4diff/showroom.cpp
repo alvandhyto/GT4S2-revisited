@@ -191,7 +191,7 @@ PickerResult run_picker(Disc& disc, bool print) {
         ee.w32(kGenerator, seed);
         for (u32 i = 0; i < 16; ++i) ee.w32(out + 4 * i, 0x5A5A5A5A);
         ee.call(kDraw, {Arg::integer(lo), Arg::integer(hi), Arg::ptr(out), Arg::integer(count), Arg::integer(exclude)}, 5'000'000);
-        menu::ProgramRandom g{seed, running_release() == sim::Release::OnlineTest};
+        ProgramRandom g{seed, running_release() == sim::Release::OnlineTest};
         const std::vector<int> ours = op::draw(g, lo, hi, count, exclude);
         bool same = ee.r32(kGenerator) == g.s;
         for (int i = 0; i < count; ++i) same = same && s32(ee.r32(out + 4 * u32(i))) == ours[size_t(i)];

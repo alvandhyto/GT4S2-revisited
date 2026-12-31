@@ -364,31 +364,6 @@ int print_table(db::SpecDb& sdb, const std::string& name, size_t limit) {
     return 0;
 }
 
-std::optional<size_t> row_limit(const std::string& value) {
-    size_t limit;
-    const char* end = value.data() + value.size();
-    const auto result = std::from_chars(value.data(), end, limit);
-    if (result.ec != std::errc{} || result.ptr != end) return std::nullopt;
-    return limit;
-}
-
-int print_table(db::SpecDb& sdb, const std::string& name, size_t limit) {
-    const db::Table* t = sdb.table(name);
-    if (!t) {
-        std::fprintf(stderr, "error: no table named %s\n", name.c_str());
-        return 1;
-    }
-    const db::Labels* l = sdb.labels(name);
-    for (size_t i = 0; i < t->size() && i < limit; ++i) {
-        const u32 id = t->ids()[i];
-        const std::string* label = l ? l->label(id) : nullptr;
-        std::printf("%5u %-28s", id, label ? label->c_str() : "");
-        for (u8 b : t->row_at(i)) std::printf(" %02x", b);
-        std::printf("\n");
-    }
-    return 0;
-}
-
 int cmd_db(Disc& disc, const Args& a) {
     db::SpecDb sdb = sim::ai::open_specdb(disc);
     if (a.empty()) {

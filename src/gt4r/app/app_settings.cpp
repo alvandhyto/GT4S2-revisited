@@ -447,7 +447,7 @@ bool App::pointer_token(const std::string& token) {
         e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
         e.button.down = down, e.button.button = which, e.button.x = x, e.button.y = y;
         send(e);
-    }, scripted_mouse_ = SDL_FPoint{num(1), num(2)};
+    };
     if ((what == "click" || what == "back") && part.size() == 3) {
         const Uint8 which = what == "back" ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
         button(true, which, num(1), num(2));
@@ -461,6 +461,7 @@ bool App::pointer_token(const std::string& token) {
         send(e);
     } else if ((what == "move" && part.size() == 3) || (what == "drag" && part.size() == 5)) {
         const bool drag = what == "drag";
+        if (!drag) scripted_mouse_ = SDL_FPoint{num(1), num(2)};
         if (drag) button(true, SDL_BUTTON_LEFT, num(1), num(2));
         SDL_Event e{};
         e.type = SDL_EVENT_MOUSE_MOTION;

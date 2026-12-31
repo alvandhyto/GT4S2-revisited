@@ -174,7 +174,7 @@ private:
         int at = 0;
         for (size_t i = 0; i < order_.size(); ++i)
             if (car_at(int(i)).label == keep) at = int(i);
-        choose(at, true);
+        choose(at);
     }
     void choose(int i) {
         if (i != sel_) status_.clear();
@@ -416,7 +416,7 @@ private:
             l.aside.shown = true, l.aside.name = c.name;
             l.aside.lines = {sub, (c.power ? std::to_string(c.power) + cdb_->power_unit() : std::string("--")) + "   " + (c.weight ? std::to_string(c.weight) + "kg" : std::string("--")) + "   " + c.drivetrain,
                              prologue_ ? std::string() : c.for_sale ? cdb_->credits(c.price) : std::string("Not for sale")};
-            l.paint = [this, label = c.label](App& a, Ui&, const std::string& place, const UiRect& r) {
+            l.paint = [this, label = c.label](App& a, Ui&, const std::string& place, const gt3r::UiRect& r) {
                 if (place != "aside" || preview_.draw(a, label, 0, {r.x, r.y, r.w, r.h})) return;
                 const float h = std::min(r.h, r.w * 0.6f) * 0.8f;
                 (void)picture_.draw_scaled(a, label, r.x + (r.w - h * 5 / 3) / 2, r.y + (r.h - h) / 2, h);
@@ -475,7 +475,7 @@ private:
             peak("Torque", cv.peak_torque, cv.torque_unit, cv.torque_rpm, 2, 0xF0A05A);
             rows.info("Rev limit", std::to_string(cv.rev_limit) + " rpm");
             l.graph = true;
-            l.paint = [&cv](App& a, Ui& ui, const std::string& place, const UiRect& r) {
+            l.paint = [&cv](App& a, Ui& ui, const std::string& place, const gt3r::UiRect& r) {
                 if (place == "graph") graph(a, ui, cv, r);
             };
         } else if (page_tab_ == kParts) {
@@ -503,7 +503,7 @@ private:
         }
     }
     // The engine's curves in `r`, on the page's gray.
-    static void graph(App& app, Ui& ui, const CarDatabase::Curve& cv, const UiRect& r) {
+    static void graph(App& app, Ui& ui, const CarDatabase::Curve& cv, const gt3r::UiRect& r) {
         const float gx = r.x + 34, gy = r.y + 8, gw = r.w - 68, gh = r.h - 26;
         ui.fill(gx, gy, gw, gh, Color{34, 34, 38});
         const float rpm0 = float(cv.rpm.front()), rpm1 = float(std::max(cv.rev_limit, cv.rpm.back()));

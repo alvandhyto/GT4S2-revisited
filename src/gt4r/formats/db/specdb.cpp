@@ -816,12 +816,6 @@ const gt3r::Tex1::Image* SpecDb::mod_course_image(const CoursePicture& what) {
 }
 
 gt3r::course::CourseWeather SpecDb::course_weather(const std::string& label) {
-    for (const ModCourse& c : mod_courses())
-        if (c.id && c.label == label) return &c;
-    return nullptr;
-}
-
-gt3r::course::CourseWeather SpecDb::course_weather(const std::string& label) {
     const ModCourse* c = mod_course(label);
     return c ? c->weather : gt3r::course::CourseWeather{};
 }

@@ -41,8 +41,7 @@ replay::Demonstration make_recording(const RecordingSetup& s, const std::vector<
 
 Bytes recording_file(const replay::Demonstration& d, const sim::Program& program, u32 random) {
     const Bytes file = d.encode(program);
-    return file.empty() ? Bytes{} : save::scramble(file, 0, random, save::FileKind::Replay,
-                                                        program.release() == sim::Release::OnlineTest ? save::Coding::OnlineTest : save::Coding::Retail);
+    return file.empty() ? Bytes{} : save::scramble(file, 0, random, save::FileKind::Replay);
 }
 
 replay::PadRecord mail_record(const RecordMail& m) {

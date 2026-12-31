@@ -430,6 +430,11 @@ private:
         return std::clamp(n, 1, most);
     }
 
+    // Whether a race draws opponents from an empty lineup (a race with none needs no cars).
+    bool lacks_opponents() const {
+        return std::any_of(ed_.races.begin(), ed_.races.end(), [this](const ModEventRace& r) { return r.cars != 0 && race_pool(r).empty(); });
+    }
+
     // ---- Pages ---------------------------------------------------------------------------------------------------------
     std::string title(const PageState& p) const {
         const std::string t = ed_.title;
@@ -1049,7 +1054,6 @@ private:
             }
             break;
         case Page::Race:
-        case Page::Courses:
             if (p.race >= 0 && p.race < int(ed_.races.size())) {
                 const ModEventRace& r = ed_.races[size_t(p.race)];
                 l.side = course_name(r.course);

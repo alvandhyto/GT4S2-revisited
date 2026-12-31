@@ -8,13 +8,13 @@
 #include "gt4r/base/types.h"
 #include "sim/exact/car_record.h"
 
+#include "gt4r/base/program_random.h"
+
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace gt4r::menu {
-
-struct ProgramRandom;
 
 namespace opponents {
 

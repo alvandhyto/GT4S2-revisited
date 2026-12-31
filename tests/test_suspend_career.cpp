@@ -1,6 +1,6 @@
 // C4 suspend/resume career contract tests (race/suspend_career.h):
 // - Launch/invalidation predicates (GT Mode vs non-garage arcade vs garage-car arcade).
-// - Layout::Us (0x3A080) and Layout::Japan (0x3A0A0) save normalization & identical SHA-256.
+// - Normalized US, Japanese and online careers, including the online garage record layout.
 // - Full scoped delta capture, self-proof, GT4SUSP1 round-trip, and transactional restore (non-riding garage_slot,
 //   B-spec book/marks, diary, race_units, mod_race_units, championship/Series, license/machine records, RaceSession).
 // - Arcade-isolation matrix: arcade unlocks/favorites/presents/used-car/options/other-car records/course rankings and
@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -145,13 +146,12 @@ TEST(suspend_career_launch_predicates) {
     CHECK(!race::suspend::moves_career_on(launch, make_request("championship", 1, "x")));
 }
 
-TEST(suspend_career_each_layout_roundtrip) {
+TEST(suspend_career_release_roundtrip) {
     const Codes codes = test_codes();
     const std::string dir_us = fresh_dir("gt4r-suspend-career-us");
     const std::string dir_jp = fresh_dir("gt4r-suspend-career-jp");
     GameSave save_us(dir_us, codes, {}, "BASCUS-97328");
     GameSave save_jp(dir_jp, codes, {}, "BISCPS-17001");
-    GameSave save_online(fresh_dir("gt4r-suspend-career-online"), codes, {}, "BASCUS-97436"); // (Spec II's product)
 
     GameState base_us = make_career_state(codes);
     CHECK(save_us.save_new(base_us, "USProfile") == Result::Ok);
@@ -159,10 +159,6 @@ TEST(suspend_career_each_layout_roundtrip) {
     base_jp.unit_language = "JP";
     base_jp.options["language_for_unit"] = std::string("JP");
     CHECK(save_jp.save_new(base_jp, "JPProfile") == Result::Ok);
-    GameState base_online = make_career_state(codes);
-    CHECK(save_online.save_new(base_online, "OnlineProfile") == Result::Ok);
-    const auto online_rec = save_online.read_garage_record(1, base_online.garage_key);
-    CHECK(online_rec && online_rec->bytes == base_online.garage[1].record->bytes);
 
     // The US normalized payload keeps its career SHA-256 through the Japan layout (0x3A0A0) and back.
     const auto norm_us = save_us.read_normalized_game();
@@ -181,11 +177,18 @@ TEST(suspend_career_each_layout_roundtrip) {
         CHECK(h_us == h_jp);
     }
 
-    // Exercise every layout end-to-end with unsaved in-memory career deltas (including non-riding garage_slot 1,
+    GameSave save_test(fresh_dir("gt4r-suspend-career-online"), codes, {}, "BASCUS-97436");
+    GameState base_test = make_career_state(codes);
+    base_test.options["entrance_addr"] = std::string("r=0;tm=2");
+    CHECK(save_test.save_new(base_test, "TestProfile") == Result::Ok);
+    const auto parked = save_test.read_garage_record(1, base_test.garage_key);
+    CHECK(parked && parked->bytes == base_test.garage[1].record->bytes);
+
+    // Exercise all layouts end-to-end with unsaved in-memory career deltas (including non-riding garage_slot 1,
     // championship Series, RaceSession, new course B-spec marks, and riding_car = -1).
-    for (const auto& [save, base_ptr] : {std::pair<const GameSave*, const GameState*>{&save_us, &base_us},
-                                         std::pair<const GameSave*, const GameState*>{&save_jp, &base_jp},
-                                         std::pair<const GameSave*, const GameState*>{&save_online, &base_online}}) {
+    for (const auto& [save, base_ptr] : {std::pair<GameSave*, const GameState*>{&save_us, &base_us},
+                                         std::pair<GameSave*, const GameState*>{&save_jp, &base_jp},
+                                         std::pair<GameSave*, const GameState*>{&save_test, &base_test}}) {
         GameState live = *base_ptr;
         live.money += 10000;
         live.score += 15;
@@ -225,8 +228,8 @@ TEST(suspend_career_each_layout_roundtrip) {
         CHECK(race::suspend::fill_career_capture(launch, req, *save, live, codes, &err));
         CHECK(err.empty());
         CHECK(launch.career_linked == 1 && launch.base_save_existed == 1);
-        CHECK(launch.save_layout == (save == &save_us ? 0 : save == &save_jp ? 1 : 2));
-        CHECK(race::suspend::career_unchanged(launch, *save, codes, &err));
+        CHECK(launch.save_layout == u8(save->layout()));
+        CHECK(race::suspend::career_unchanged(launch, *save, &err));
 
         // Round-trip LaunchShell through full GT4SUSP1 container.
         sim::suspend::RaceSnapshot snap;
@@ -247,6 +250,11 @@ TEST(suspend_career_each_layout_roundtrip) {
         GameState restored;
         CHECK(race::suspend::restore_career(parsed.launch, *save, codes, restored, &err));
         CHECK(restored.money == live.money && restored.score == live.score);
+        if (save == &save_test) {
+            CHECK(parsed.launch.save_layout == 2);
+            CHECK(restored.option_text("entrance_addr") == "r=0;tm=2");
+            CHECK(restored.release_image == base_test.release_image);
+        }
         CHECK(restored.bspec_book[9] == 777);
         CHECK(restored.today == live.today && restored.diary.size() == 2);
         CHECK(restored.garage[1].record && restored.garage[1].record->odometer() == 3900);
@@ -266,7 +274,7 @@ TEST(suspend_career_each_layout_roundtrip) {
 
         // Cross-layout restore is rejected.
         const GameSave& wrong = save == &save_us ? save_jp : save_us;
-        CHECK(!race::suspend::career_unchanged(parsed.launch, wrong, codes));
+        CHECK(!race::suspend::career_unchanged(parsed.launch, wrong));
     }
 }
 
@@ -294,6 +302,7 @@ TEST(suspend_career_arcade_isolation_matrix) {
     arcade.used_sold[0] = 0x7;
     arcade.used_week = 5;
     arcade.options["menu_bgm_volume_raw"] = s32(10);
+    arcade.options["wide_mode"] = s32(1);
     arcade.major_menu_page = "arcade_root";
     arcade.garage[0].odometer = 9999; // another car than garage_slot 1
     arcade.garage[0].record->set_odometer(9999);
@@ -308,9 +317,10 @@ TEST(suspend_career_arcade_isolation_matrix) {
     CHECK(arcade.garage_serial != base.garage_serial);
 
     // Suspended GT Mode race remains valid and preserves the new arcade unlocks/options/rankings on restore.
-    CHECK(race::suspend::career_unchanged(launch, save, codes, &err));
+    CHECK(race::suspend::career_unchanged(launch, save, &err));
     GameState restored;
     CHECK(race::suspend::restore_career(launch, save, codes, restored, &err));
+    CHECK(restored.option_int("wide_mode") == 1);
     CHECK(restored.available_cars.count("nsx_r_02") == 1);
     CHECK(restored.available_courses.count("suzuka") == 1);
     CHECK(restored.favorite_cars.size() == 1 && restored.presents[0] == 0x12345 && restored.used_week == 5);
@@ -322,7 +332,7 @@ TEST(suspend_career_arcade_isolation_matrix) {
         GameState changed = arcade;
         mutate(changed);
         CHECK(save.save(changed) == Result::Ok);
-        CHECK(!race::suspend::career_unchanged(launch, save, codes));
+        CHECK(!race::suspend::career_unchanged(launch, save));
         GameState sentinel;
         sentinel.username = "UNTOUCHED";
         CHECK(!race::suspend::restore_career(launch, save, codes, sentinel, &err));
@@ -352,7 +362,7 @@ TEST(suspend_career_arcade_isolation_matrix) {
 TEST(suspend_career_rejections_and_delta_strictness) {
     const Codes codes = test_codes();
     const std::string dir = fresh_dir("gt4r-suspend-career-rej");
-    const GameSave no_card("", codes);
+    GameSave no_card("", codes);
     const GameState fresh_state = make_career_state(codes);
 
     // Non-career launch succeeds even with no memory card.
@@ -360,7 +370,7 @@ TEST(suspend_career_rejections_and_delta_strictness) {
         sim::suspend::LaunchShell launch;
         CHECK(race::suspend::fill_career_capture(launch, make_request("single_race", -1, ""), no_card, fresh_state, codes));
         CHECK(launch.career_linked == 0 && launch.base_save_existed == 0);
-        CHECK(race::suspend::career_unchanged(launch, no_card, codes));
+        CHECK(race::suspend::career_unchanged(launch, no_card));
         GameState dst;
         CHECK(race::suspend::restore_career(launch, no_card, codes, dst));
     }
@@ -414,4 +424,67 @@ TEST(suspend_career_rejections_and_delta_strictness) {
     expect_delta_throws(trunc_riding);
     const Bytes bad_riding{'G', 'T', '4', 'C', 'D', 'L', 'T', '1', 1, 0, 0, 0, 9, 0xFE, 0xFF, 0xFF, 0xFF}; // -2
     expect_delta_throws(bad_riding);
+}
+
+// Resuming a career race and saving its result must keep the parked car's settings.
+TEST(suspend_career_preserves_parked_car) {
+    const Codes codes = test_codes();
+    GameSave save(fresh_dir("gt4r-suspend-career-parked"), codes, {}, "BASCUS-97328");
+    GameState base = make_career_state(codes);
+    CHECK(save.save_new(base, "TwoCars") == Result::Ok);
+    GameState live;
+    CHECK(save.load(live) == Result::Ok);
+    CHECK(live.riding_car == 0 && live.garage.size() == 2 && live.garage[1].record);
+    if (live.garage.size() != 2 || !live.garage[1].record) return;
+    const CarRecord parked = *live.garage[1].record;
+    RaceRequest req = make_request("solo_event", 0, "am_sunday_0000");
+    req.car = live.garage[0].car;
+    sim::suspend::LaunchShell launch;
+    std::string err;
+    CHECK(race::suspend::fill_career_capture(launch, req, save, live, codes, &err));
+    GameState resumed;
+    const bool restored = race::suspend::restore_career(launch, save, codes, resumed, &err);
+    CHECK(restored);
+    if (!restored) return;
+    const auto kept = [&](const GameState& s) {
+        return s.garage.size() == 2 && s.garage[1].record && s.garage[1].record->bytes == parked.bytes;
+    };
+    CHECK(kept(resumed));
+    resumed.money += 300;
+    CHECK(save.save(resumed) == Result::Ok);
+    GameState after;
+    CHECK(save.load(after) == Result::Ok);
+    CHECK(after.money == live.money + 300);
+    CHECK(kept(after));
+
+    // A later change to a parked car belongs to the current card. Only the raced slot is tied to this checkpoint.
+    if (!kept(after)) return;
+    after.garage[1].record->set_odometer(9876);
+    after.mod_race_units["other_event"] = 0x1234;
+    CHECK(save.save(after) == Result::Ok);
+    CHECK(!race::suspend::restore_career(launch, save, codes, resumed, &err)); // the prize changed the career
+    CHECK(race::suspend::fill_career_capture(launch, req, save, after, codes, &err));
+    after.garage[1].record->set_odometer(9999);
+    after.mod_race_units["other_event"] = 0x2345;
+    CHECK(save.save(after) == Result::Ok);
+    CHECK(race::suspend::restore_career(launch, save, codes, resumed, &err));
+    CHECK(resumed.garage[1].record && resumed.garage[1].record->odometer() == 9999);
+    CHECK(resumed.mod_race_units["other_event"] == 0x2345);
+
+    // A second writer rotates both garage stamps. Even with a matching serial, a cold resume
+    // must reject the stale write. It has seen the original stamp only through restore_career.
+    GameSave cold(save.card(), codes);
+    GameState old;
+    CHECK(race::suspend::restore_career(launch, cold, codes, old, &err));
+    CHECK(save.save(after) == Result::Ok);
+    CHECK(save.save(after) == Result::Ok);
+    old.garage_serial = after.garage_serial;
+    CHECK(cold.save(old) == Result::DifferentMemoryCard);
+
+    // A truncated parked slot must never silently become a stock car when the result is saved.
+    fs::resize_file(fs::path(save.folder()) / "garage", 0x40 + save::kSlotSize);
+    GameState untouched;
+    untouched.username = "Before";
+    CHECK(!race::suspend::restore_career(launch, save, codes, untouched, &err));
+    CHECK(untouched.username == "Before");
 }

@@ -557,6 +557,7 @@ private:
     gt3r::IniDocument discs_; // the discs remembered, apart from GT4 Revisited's (settings/disc_list.h)
     std::string data_dir_, config_path_;
     MenuInput menu_;
+    void screen_event(const SDL_Event& e); // to the screen on top, or the page that holds it (UI units)
     gt3r::ShaderWait shader_wait_; // holds the game as it opens until its 3D pipelines are built
     std::vector<std::unique_ptr<Screen>> screens_, pending_;
     SDL_Texture* parting_ = nullptr; // fade_out_picture's

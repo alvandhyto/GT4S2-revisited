@@ -179,15 +179,7 @@ public:
     int hold_total() const { return hold_total_; }
     // A run taken up at a moment of it (a free run's recording, at its lap's line): the car's crossings, where its times count from
     // (F + 0x614, ms) and the race's clock; no hold.
-    void resume(size_t car, int crossings, s64 base_ms, s64 clock, float v);
-    // A race in progress taken up by somebody who watches it: the race's clock (below 0: that much of the start's hold is left),
-    // then each car as its place becomes known, `v` its distance along the lap; it is taken again when a line was missed.
-    void enter(s64 clock);
-    struct Entry {
-        int counter = 0, laps_done = 0;
-        s64 base_ms = 0, last_lap_ms = -1, best_lap_ms = -1, finish_units = -1;
-    };
-    void enter_car(size_t car, const Entry& e, float v);
+    void resume(size_t car, int crossings, s64 base_ms, s64 clock, float v, u8 back = 0);
     // After a step of the simulation (held or not), with the cars' states it left.
     Events step(std::span<const CarState> cars);
 
@@ -381,9 +373,11 @@ struct CountdownMessage {
     bool start = false; // START (the race text's RaceStart)
     int seconds = 0;    // else the digits: whole seconds left (0: nothing shown)
     int steps = 0;      // steps since the message came up
-    float hold = 0;     // seconds shown in full, then
-    float fade = 0;     // seconds of its fade out (0: gone at once)
+    float opacity = 0;  // the message's duration includes its fade
 };
+// The pit exit uses the same START as a release from the grid.
+float start_message_opacity(int steps, int steps_a_second = 60);
+float finish_message_opacity(int steps, int steps_a_second = 60);
 CountdownMessage countdown_message(int left, int total, bool display_full, int steps_since_start, bool start_signal, int steps_a_second = 60);
 
 } // namespace gt4r::race

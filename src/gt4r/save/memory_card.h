@@ -62,7 +62,9 @@ public:
     // The game data a save of the state would hold, unscrambled (in the release's layout).
     Bytes payload(const menu::GameState& s) const;
     Layout layout() const { return layout_; }
-    // Read-only helpers (no mutation of GameSave or live GameState), used by suspend/resume career verification.
+    // Read a complete career and remember its garage stamp. Refuse a missing or unreadable parked car record
+    // before the resumed race can overwrite the save. The state includes the canonical payload in saved_image.
+    Result load_for_resume(menu::GameState& into);
     std::optional<Bytes> read_normalized_game() const; // canonical Layout::Us (0x3A080); nullopt if missing/invalid/Prologue
     std::optional<menu::CarRecord> read_garage_record(int slot, u32 garage_key) const;
 

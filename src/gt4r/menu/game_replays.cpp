@@ -300,26 +300,6 @@ std::vector<std::string> replays_of(Runtime& rt, const std::vector<u64>& entries
     return out;
 }
 
-// The online public test's USB flash drive: the data folder's usb/, where its Replay Theater's two USB commands copy a replay to and
-// from (copyToUSB; getReplayInfoFromUSB, copyFromUSB). A copy keeps the replay's name: a file, or the folder of one of Gran
-// Turismo 4's own. The drive's replay is the last one put there. The results are the program's names for them (0x1A9318).
-std::string usb_dir(Runtime& rt) { return rt.data_dir().empty() ? std::string() : (std::filesystem::path(rt.data_dir()) / "usb").string(); }
-
-bool in_own_folder(const std::filesystem::path& p) { return p.filename() == p.parent_path().filename(); }
-
-// The files of a replay's folder into another: all of them read before one is written, so that one that cannot be read leaves what is there.
-bool copy_files(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::vector<std::pair<std::string, Bytes>> files;
-    for (const host::HostDirEntry& e : host::entries(from.string())) {
-        if (e.dir) continue;
-        files.emplace_back(e.name, read_file(from / e.name));
-        if (files.back().second.empty()) return false;
-    }
-    std::vector<std::string> out;
-    for (const u64 e : entries) out.push_back(of[e].value_or(std::string()));
-    return out;
-}
-
 // A replay's file object for the list's row `path` (`files`: the manager's list, which remove takes it from; `over`: the
 // replay a save writes over).
 std::shared_ptr<ListedFile> replay_file_object(GameNatives* np, const std::string& path, std::shared_ptr<std::vector<std::string>> files,

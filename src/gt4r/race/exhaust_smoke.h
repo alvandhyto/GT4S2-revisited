@@ -69,7 +69,12 @@ public:
     void set_state(const State& s) { state_ = s; }
 
 private:
-    float random() { return flame_random(state_.seed); }
+    float random() {
+        ProgramRandom r{state_.seed};
+        const float v = r.next01();
+        state_.seed = r.s;
+        return v;
+    }
     State state_{std::vector<Puff>(kPuffs), {}, 0, 0x54321098};
     float daylight_ = 1; // the course's own smoke's brightness: dark at night
     std::vector<gt3r::scene::Vertex> verts_;

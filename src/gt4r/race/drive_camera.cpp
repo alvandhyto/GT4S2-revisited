@@ -338,7 +338,7 @@ ViewPose DriveCamera::pose(const CarState& car, const Mat4& body, std::span<cons
         p.fov = m.zoom > 0.1f && std::isfinite(m.zoom) ? 2 * std::atan(1.0f / m.zoom) : kOnBoardAngle;
     }
     p.view = view_of(p.eye, right, up, ahead);
-    p.body_hidden = (m.flags & 2) == 0 || (spec_ii_ && look_back && mount >= kSpecBonnet);
+    p.body_hidden = (m.flags & 2) == 0;
     return p;
 }
 

@@ -167,6 +167,44 @@ TEST(suspend_snapshot_roundtrip) {
     CHECK(sim::suspend::snapshot_hash(changed) != sim::suspend::snapshot_hash(s));
 }
 
+TEST(suspend_online_driver_state) {
+    using namespace sim::suspend;
+    using gt3r::ee::F;
+    RaceSnapshot s = synthetic_snapshot();
+    s.global.online_test = true;
+    s.global.rule_kind = 6;
+    FieldSnapshot& f = s.field.emplace();
+    f.ranks = {1, 0};
+    f.near.resize(2), f.marks.resize(2);
+    f.lat_v_bits.resize(2), f.lat_x_bits.resize(2), f.rate_bits.resize(2), f.last_s_bits.resize(2), f.scale_bits.resize(2);
+    DriverSnapshot& d = f.drivers.emplace_back();
+    d.car = 1;
+    d.p.along_line = true;
+    d.p.look_by_speed = 3;
+    d.p.look_curve = {F(4.25f), F(10.0f), F(19.5f)};
+    d.ended = true;
+    check_roundtrip(s);
+    const u64 hash = snapshot_hash(s);
+    Bytes encoded = encode_snapshot(s, 1234, hash, 0);
+    const SnapshotPackage parsed = parse_snapshot(encoded);
+    CHECK(parsed.state.global.online_test);
+    CHECK(parsed.state.global.rule_kind == 6);
+    CHECK(parsed.state.field && parsed.state.field->drivers.size() == 1);
+    const DriverSnapshot& driver = parsed.state.field.value().drivers.at(0);
+    CHECK(driver.ended && driver.p.along_line && driver.p.look_by_speed == 3);
+    for (size_t i = 0; i < 3; ++i) CHECK(driver.p.look_curve[i].bits == d.p.look_curve[i].bits);
+    d.ended = false;
+    CHECK(snapshot_hash(s) != hash);
+    encoded[44] = 1; // A v1 SGLB never identified Online.
+    bool refused = false;
+    try {
+        parse_snapshot(encoded);
+    } catch (const gt3r::FormatError&) {
+        refused = true;
+    }
+    CHECK(refused);
+}
+
 TEST(suspend_snapshot_rejects_corruption) {
     const sim::suspend::RaceSnapshot s = synthetic_snapshot();
     const u64 hash = sim::suspend::snapshot_hash(s);
@@ -218,7 +256,20 @@ TEST(suspend_launch_shell_roundtrip) {
     shell.entry_paints = {3, -1};
     shell.grid_slots = {1, 0};
     shell.player_slot = 1;
-    shell.laps = 5;
+    shell.laps = 4, shell.menu_laps = 2;
+    auto& settings = shell.spec_ii.emplace();
+    settings.laps = 4;
+    settings.gauges = race::SpecIISwitches::Gauges::Digital;
+    settings.raised_view = settings.loose_chase = settings.trigger_pressure = settings.any_category = true;
+    settings.roof_view = settings.interior_view = settings.bonnet_view = false;
+    settings.transmission_volume = 3;
+    shell.menu_project = "gtmode", shell.menu_page = "TopRoot";
+    shell.menu_stack = {"TopRoot", "BeginnerHall", "hall.swf", "BeginnerHallEvents", "0"};
+    shell.saved_menu_depth = 8;
+    shell.saved_menu_stack.assign(0x100, 0);
+    std::copy(shell.menu_page.begin(), shell.menu_page.end(), shell.saved_menu_stack.begin());
+    shell.playlist_position = 1;
+    shell.playlist_played = {0, 1, 0};
     shell.bspec_book[7] = 42;
     shell.career_linked = 1;
     shell.base_career_sha256[0] = 0xAB;
@@ -230,7 +281,16 @@ TEST(suspend_launch_shell_roundtrip) {
     CHECK(parsed.entry_paints == shell.entry_paints);
     CHECK(parsed.grid_slots == shell.grid_slots);
     CHECK(parsed.player_slot == shell.player_slot);
-    CHECK(parsed.laps == shell.laps);
+    CHECK(parsed.laps == 4 && parsed.menu_laps == 2);
+    CHECK(parsed.spec_ii.has_value());
+    const auto& switches = parsed.spec_ii.value();
+    CHECK(switches.race_laps(parsed.menu_laps) == parsed.laps);
+    CHECK(switches.gauges == race::SpecIISwitches::Gauges::Digital && switches.transmission_volume == 3);
+    CHECK(switches.raised_view && switches.loose_chase && switches.trigger_pressure && switches.any_category);
+    CHECK(!switches.bonnet_view && !switches.roof_view && !switches.interior_view);
+    CHECK(parsed.menu_stack == shell.menu_stack && parsed.saved_menu_stack == shell.saved_menu_stack);
+    CHECK(parsed.menu_project == "gtmode" && parsed.menu_page == "TopRoot" && parsed.saved_menu_depth == 8);
+    CHECK(parsed.playlist_position == 1 && parsed.playlist_played == shell.playlist_played);
     CHECK(parsed.bspec_book[7] == 42);
     CHECK(parsed.career_linked == 1);
     CHECK(parsed.base_career_sha256[0] == 0xAB);
@@ -267,6 +327,37 @@ TEST(suspend_launch_shell_roundtrip) {
     };
     {
         sim::suspend::LaunchShell bad = edge;
+        bad.judge.goal_prev = 0x7FC00000;
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.judge.pending_cones = 4097;
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.judge.progress.contact_timer = 13;
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.judge.progress.wrong_steps = -1;
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.menu_stack = {std::string(255, 'x')};
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.playlist_played[0] = 2;
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.saved_menu_depth = 257;
+        expect_encode_throws(bad);
+        bad = edge;
+        bad.spec_ii->transmission_volume = 4;
+        expect_encode_throws(bad);
+    }
+    {
+        sim::suspend::LaunchShell bad = edge;
+        bad.save_layout = 3;
+        expect_encode_throws(bad);
+    }
+    {
+        sim::suspend::LaunchShell bad = edge;
         bad.entry_wings = {"only_one"};
         expect_encode_throws(bad);
     }
@@ -282,7 +373,7 @@ TEST(suspend_launch_shell_roundtrip) {
     }
     {
         sim::suspend::LaunchShell bad = edge;
-        bad.wrong_way = 2;
+        bad.judge.wrong_way = 2;
         expect_encode_throws(bad);
     }
     {
@@ -406,6 +497,13 @@ TEST(suspend_checkpoint_container) {
     CHECK(parsed50.context.creation_reason == 2);
     CHECK(parsed50.snapshot.state.global.step_rate_fifty == 1);
 
+    // A log past the engine's default 64 MiB (a race of many hours): GT4's container takes it (kGt4LargeChunkBytes).
+    {
+        const Bytes long_log(gt3r::sim::exact::suspend::kMaxLargeChunkBytes + 1, 0x5A);
+        const Bytes big = race::suspend::write_checkpoint(s, 1234, long_log, meta, 3, gt3r::sim::exact::suspend::Compression::Zstd);
+        CHECK(race::suspend::parse_checkpoint(big).record == long_log);
+    }
+
     // A player's hundreds of mods all fit: written whole, read back whole, and still listed as a race to resume.
     {
         race::suspend::WriteMetadata many = meta;
@@ -494,7 +592,7 @@ TEST(suspend_envelope_and_probe_validation) {
         chunks.push_back({xs::tag("GRCP"), 1, true, true, record});
         chunks.push_back({xs::tag("GSNP"), 1, true, true, gsnp});
         chunks.push_back({xs::tag("GRTX"), 1, true, false, grtx.finish()});
-        chunks.push_back({xs::tag("GLCH"), 1, true, true, sim::suspend::encode_launch_shell(launch)});
+        chunks.push_back({xs::tag("GLCH"), 3, true, true, sim::suspend::encode_launch_shell(launch)});
         return chunks;
     };
     auto reject_both = [](const Bytes& bytes) {
@@ -519,6 +617,12 @@ TEST(suspend_envelope_and_probe_validation) {
         CHECK(probe.resume->run_id == 0xfedcba9876543210ull);
         CHECK(probe.resume->course_display_label == "tsukuba");
         CHECK(probe.resume->player_car_display_label == "rx7_r_br_01");
+    }
+    // Version 1 omitted event settings. Version 2 omitted the judge's running counts.
+    for (u16 version : {1, 2}) {
+        auto chunks = make_base();
+        chunks.back().version = version;
+        reject_both(xs::write_container(chunks, 3, xs::Compression::Zstd, sim::suspend::kGt4Container));
     }
     // Missing GLCH.
     {
@@ -609,16 +713,17 @@ TEST(suspend_extra_fields_schema_hash) {
 }
 
 // The live equality: a race captured, encoded, parsed and installed into its own copy goes on exactly as the race did.
-TEST(suspend_live_capture_install) {
-    Disc* disc = gt4_disc();
-    if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
-    World w(*disc, "tsukuba");
-    if (!w.road) SKIP("no Tsukuba road on this disc");
+static void check_live_capture(Disc& disc) {
+    World w(disc, "tsukuba");
+    CHECK(w.road != nullptr);
+    if (!w.road) return;
     const std::vector<std::string> labels(6, "rx7_r_br_01");
     const std::vector<sim::Entry> e = w.entries(labels);
     const std::vector<size_t> computer{0, 1, 2, 3, 4, 5};
     std::unique_ptr<sim::Session> s = w.session(e);
-    std::unique_ptr<sim::ai::Field> field = sim::ai::Field::open(*disc, "tsukuba", *s, computer);
+    std::unique_ptr<sim::ai::Field> field = sim::ai::Field::open(disc, "tsukuba", *s, computer);
+    CHECK(field != nullptr);
+    if (!field) return;
     race::FlowSetup setup;
     setup.start = race::StartType::None, setup.laps = 2, setup.lap_length = w.road->length;
     race::RaceFlow flow(setup, s->cars());
@@ -646,7 +751,10 @@ TEST(suspend_live_capture_install) {
     std::vector<race::CarState> went(s->cars().begin(), s->cars().end());
     const sim::suspend::RaceSnapshot reference = sim::suspend::capture_snapshot(*s, field.get(), nullptr, flow);
 
+    field->finish(0, 0);
+    CHECK(field->probe_get(0).ended);
     install_snapshot(*s, field.get(), nullptr, flow, parsed.state);
+    CHECK(!field->probe_get(0).ended);
     // The whole deterministic state is back: a capture now hashes as the checkpoint's snapshot did.
     CHECK(sim::suspend::snapshot_hash(sim::suspend::capture_snapshot(*s, field.get(), nullptr, flow)) == hash);
     for (int k = 0; k < 900; ++k) step();
@@ -660,6 +768,23 @@ TEST(suspend_live_capture_install) {
     // The re-captured hash after the run is the uninterrupted race's: every deterministic byte installed.
     const sim::suspend::RaceSnapshot again = sim::suspend::capture_snapshot(*s, field.get(), nullptr, flow);
     CHECK(sim::suspend::snapshot_hash(again) == sim::suspend::snapshot_hash(reference));
+
+    field->finish(0, 0);
+    const auto ended = sim::suspend::capture_snapshot(*s, field.get(), nullptr, flow);
+    install_snapshot(*s, field.get(), nullptr, flow, reference);
+    CHECK(!field->probe_get(0).ended);
+    install_snapshot(*s, field.get(), nullptr, flow, ended);
+    CHECK(field->probe_get(0).ended);
+}
+
+TEST(suspend_live_capture_install) {
+    bool ran = false;
+    for (const auto& disc : test::discs()) {
+        if (disc->info().game != Game::GT4 || !sim::Program::load(*disc).known()) continue;
+        check_live_capture(*disc);
+        ran = true;
+    }
+    if (!ran) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
 }
 
 TEST(suspend_launch_shell_32_entries) {

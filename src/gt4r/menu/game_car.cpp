@@ -437,7 +437,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
     };
     car->method("getColors", colors(false));
     car->method("getAllColors", colors(true));
-    car->method("getColorName", [c, np, spec](Vm&, const Value&, Args a) {
+    car->method("getColorName", [c, np, spec, db](Vm&, const Value&, Args a) {
         const std::vector<Database::Paint>& paints = spec().paints;
         const s32 i = a.empty() ? c->paint_choice() : dealer_paint_choice(*np, c->label, arg_int(a, 0));
         // (the car's own paint, as the garage's pages ask for it: a livery's name)
@@ -453,8 +453,6 @@ void add_car_members(GameNatives& n, CarObject* car) {
         return number(page && page->name == "CarPaintRoot" ? -1 : pick);
     });
 
-    // The drivetrain of the car's current sheet (getDTrain / getDTrainType, 0x12C680 / 0x12C818 on the online public test).
-    auto train_name = [c, db] { return drivetrain_name(db(), *c); };
     // The catalog's figures (the car as sold).
     auto train_name = [c, db] { return drivetrain_name(db(), *c); };
     car->method("getDTrainType", [train_name](Vm&, const Value&, Args) { return text(train_name()); });

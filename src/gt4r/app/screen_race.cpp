@@ -409,12 +409,15 @@ std::string paint_set(db::SpecDb* db, const std::string& car) {
     if (!db) return {};
     const db::Labels* cars = db->labels("GENERIC_CAR");
     const db::Table* link = db->table("CAR_VARIATION_american");
-    if (!cars || !link) return {};
+    const db::Labels* rows = db->labels("VARIATIONamerican");
+    if (!cars || !link || !rows) return {};
     const std::optional<u32> id = cars->id(car);
     if (!id) return {};
     const ByteSpan l = link->row(*id);
     if (l.size() < 4) return {};
-    return db->paint_model("american", rd32(l, 0));
+    const std::string* label = rows->label(rd32(l, 0));
+    if (!label) return {};
+    return label->substr(0, label->rfind('_'));
 }
 
 // The sequences the free run's conductor runs (DynamicsConductorFreeRun: the arcade's time trial, the free run, Gran Turismo
@@ -2596,10 +2599,7 @@ public:
             for (size_t i = spectating() ? 0 : 1; i < f->size(); ++i) world_->set_car_alpha(i, f->ghost(i) ? 0.5f : 1.0f);
         // What our car's pit stop did outside its state, by the race's clock (before the step: its start's; after it: its end's).
         for (const RaceWorld::ServiceNote& n : world_->take_service())
-            net_->service({s32(n.after ? net_clock() : net_step_clock_), n.kind, n.value}, n.car);
-        std::vector<int> laps(flow_.car_count());
-        for (size_t i = 0; i < laps.size(); ++i) laps[i] = flow_.car(i).laps_done;
-        net_->set_laps(std::move(laps));
+            net_->service({s32(n.after ? net_clock() : net_step_clock_), n.kind, n.value});
         net_->after_step(net_clock(), inputs_[0], flow_.car(0).laps_done);
         if (!setup_.online->card.empty()) { // (the host, spectators allowed: where each car is in its race)
             std::vector<net::WatchLaps> laps(flow_.car_count());
@@ -2611,7 +2611,6 @@ public:
         }
         for (const size_t i : ev.finished) {
             if (i == 0) net_->finished(flow_.car(0).finish_units, flow_.car(0).best_lap_ms >= 0 ? flow_.car(0).best_lap_ms * 3 : -1);
-            else if (net_->run_here(i)) net_->cpu_finished(i, flow_.car(i).finish_units, flow_.car(i).best_lap_ms >= 0 ? flow_.car(i).best_lap_ms * 3 : -1);
             else net_->observed_finish(i, flow_.car(i).seen_units);
         }
         if (recorder_ && !ev.finished.empty()) last_finish_step_ = recorder_->steps();
@@ -5460,6 +5459,7 @@ public:
 
     // B-spec's Select Car (Up / Down): the car the views follow, by race order (the player's car first:
     // 0). ❓ The program's choice by the order is not read: here the next or last car in race order.
+    size_t focused() const { return focus(); }
     size_t focus() const { return viewing() ? (replay_focus_ < world_->car_count() ? replay_focus_ : 0) : watched_ && !replaying_ && !menu_scene_ && focus_ < world_->car_count() ? focus_ : 0; }
     void select_car(int dir) {
         manual_camera_ = true;
@@ -9084,6 +9084,15 @@ private:
     // A run of the race: driven (mode 0), watched (1, B-spec) or a demonstration (watched, no result).
     // `shown`: the time trial's and free run's Demonstration (Race::begin_demonstration).
     int laps_to_run() const { return menus_ ? menu::laps_to_run(menus_->game(), sequence_, setup_.laps) : setup_.laps; }
+    // The race's menus can change its laps as they open, with the race already made behind them (Spec II's lap option): the
+    // race again with those, as Free Qualify makes it again. False when it did not start.
+    bool laps_as_asked(App& app) {
+        if (race_->laps() == laps_to_run()) return true;
+        result_.reset(), result_tried_ = false, reported_ = false;
+        hud_.reset(), race_.reset();
+        start(app);
+        return race_ != nullptr;
+    }
     void start_run(bool watched, bool demo = false, bool shown = false) {
         quick_ = false;
         leaving_ = false; // (an Exit of an earlier run on this screen: this run may be suspended again)
@@ -9417,6 +9426,7 @@ private:
             enter_quick(0);
         } else if (command == "COMMAND_START" || command == "COMMAND_SPECTATOR") {
             apply_quick_tune();
+            if (!laps_as_asked(app)) return;
             start_run(command == "COMMAND_SPECTATOR" || (setup_.scripted && setup_.bspec));
         } else if (command == "COMMAND_CONTINUE" && guide_page_) {
             enter_quick(last_can_replay_, false);

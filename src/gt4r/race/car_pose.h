@@ -71,16 +71,4 @@ struct HubTrack {
 // camera), out of the view or drawn without its wheels, or after frames of another kind (a split screen, a headset).
 float hub_moved(HubTrack& track, int w, int frame, const gt3r::render::Mat4& view_proj, const gt3r::render::Vec3& centre);
 
-// Where one car's wheel centres were on the race's main view's screen (normalised device coordinates), and the frame
-// of that view each was taken in, for the wheel blur's camera term. One per car: cars of one model, paint and wheels
-// share a CarVisual, and the twins' wheels would read each other's places.
-struct HubTrack {
-    std::array<std::array<float, 2>, 4> ndc{};
-    std::array<int, 4> frame{-2, -2, -2, -2};
-};
-// How far wheel `w`'s centre (world space) moved on screen since the main view's frame before `frame`, and its place kept
-// for the next. 0 when it was not seen in that frame: the first frame it is seen, after the car was hidden (an on-board
-// camera), out of the view or drawn without its wheels, or after frames of another kind (a split screen, a headset).
-float hub_moved(HubTrack& track, int w, int frame, const gt3r::render::Mat4& view_proj, const gt3r::render::Vec3& centre);
-
 } // namespace gt4r::race

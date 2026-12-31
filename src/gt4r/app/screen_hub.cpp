@@ -15,6 +15,7 @@
 #include "gt4r/race/suspend_ux.h"
 
 #include "base/log.h"
+#include "disc/disc.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/model/car_model.h"
 #include "gt4r/formats/model/mdls.h"

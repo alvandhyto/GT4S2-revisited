@@ -64,6 +64,7 @@ struct HudState {
     std::string status;               // the status line over the panel ("FULL THROTTLE"); UTF-8
     float status_opacity = 0;
     bool status_red = false;          // (a penalty's seconds)
+    bool status_shadow = false;       // drawn over its drop shadow (the status record's flag +0x24: the penalty, pit messages 7 .. 9, 11, 12)
     bool wrong_way = false;           // the wrong-way no-entry sign on status line 0x228C (RaceDisplay::vf28)
     std::string points_title, points_line; // the A-spec points' two lines (0x39C570, 0x39C6D0)
     float points_opacity = 0;
@@ -174,11 +175,13 @@ public:
         float x = 0, y = 0; // the canvas (640 x 480)
         float scale = 1;    // the placed picture's scale
         float opacity = 1;
+        float x0 = 0, y0 = 0, w = 0, h = 0; // its box on the canvas
     };
     // `on_externals`, if set, is called with the movie's external pictures (such as the result rows' car icons) at its
     // last external's place in the draw list: what the movie draws after it (its fade-out) is drawn over them.
     void draw_movie(const race::StrobeMovie& movie, const race::StrobePlayer& player, std::vector<MovieExternal>* externals = nullptr,
                     const std::function<void(std::span<const MovieExternal>)>& on_externals = {});
+    void draw_pace(const race::StrobeMovie& movie, const race::StrobePlayer& player);
     // Numbers in place of pictures of the movies' (ours: the results' places past the sixth, whose pictures are 1 to 6): asked
     // with a picture's row ("R1.BAR.RANK"), the number to draw there (0: the picture) and whether it is lit as the player's.
     struct MovieNumber {
@@ -189,8 +192,7 @@ public:
     // A movie's text field whose words are cut to its box's width with "..." (the Race Monitor's car names: 0x3DA668
     // fits them with 0x48F790 to the field's width).
     void fit_field(const race::StrobeMovie::TextField* field) { fitted_fields_.insert(field); }
-    // The course map fitted in a box `size` canvas units across centred on (cx, cy), each car's letter at its
-    // place (`lit` the one drawn orange): the Race Monitor's MAP_PANEL.
+    // The Race Monitor's map. Cars in the six rows carry their grid letters. The rest are dots.
     struct Letter {
         float x = 0, z = 0;
         int grid = -1;
@@ -204,7 +206,7 @@ public:
     void draw_box(float x, float y, float w, float h, u32 color, float opacity);
     // The help strip with its line (a movie's page).
     void draw_strip(const std::string& words);
-    void draw_map_box(float cx, float cy, float size, std::span<const Letter> cars, size_t lit);
+    void draw_map_box(float x0, float y0, float w, float h, std::span<const Letter> cars, size_t lit, float opacity);
     // The course map at a place of the screen, its picture's top left at (x, y), `k` screen pixels a picture pixel, with the
     // marks point_target (`rival` false) or point_rival at course places (the Analyzer's course map, 0x11FF98).
     struct Mark {

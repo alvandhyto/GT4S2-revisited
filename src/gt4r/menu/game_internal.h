@@ -5,6 +5,7 @@
 // game_race.cpp: MRaceData and a race's result): the disc's car database and the helpers that
 // turn the scripts' values into the program's.
 
+#include "gt4r/base/program_random.h"
 #include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/db/mod_car_kits.h"
 #include "gt4r/formats/db/specdb.h"
@@ -146,16 +147,6 @@ std::string time_text(u32 ms);
 // 1,721,424 (2005-04-02 is 2,453,462).
 u32 date_to_day(int y, int m, int d);
 void day_to_date(u32 day, int& y, int& m, int& d);
-
-// The program's random numbers (MRandom; 0x579330, 0x578598).
-struct ProgramRandom {
-    u32 s;
-    u32 step() {
-        s = s * 17 + 17;
-        return s ^ ((s << 16) | (s >> 16));
-    }
-    float next01();
-};
 
 // ---- game_car.cpp
 // A car as an MCarGarage object holds it: its own record, or the garage's (the car driven).
@@ -362,6 +353,7 @@ struct GameNatives {
     save::Result write_game(const std::string& title);
     // What the scripts keep put into the state a save writes (Prologue's license record).
     void collect();
+    void game_loaded(); // the state came from a save: what follows from it
     // The game there read into the state.
     save::Result load_game();
     bool save_failure_told = false, load_failure_told = false, unreadable = false;

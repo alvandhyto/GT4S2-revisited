@@ -113,7 +113,6 @@ bool run_script_ops(Disc& disc) {
     all.insert(all.end(), texts.begin(), texts.end());
 
     script::Vm vm;
-    vm.hex_texts = release == sim::Release::OnlineTest;
     int runs = 0, equal = 0, shown = 0, unrun = 0;
     // The integer and the float of every value (the release's two conversion slots).
     for (const Value& v : all) {

@@ -2132,7 +2132,7 @@ PacePath Field::smart_path(unsigned threads) const {
     size_t hint = 0;
     for (int i = 0; i < metres; ++i) { // a point every metre of the course's distance, those that do not move on left out
         while (hint < pts.size() && pts[hint].dist <= float(i)) ++hint;
-        if (place(line, int(hint), int_f(i), x, y, h)) {
+        if (lines_.place(line, int(hint), int_f(i), x, y, h)) {
             if (!have) h0 = h;
             have = true;
         }

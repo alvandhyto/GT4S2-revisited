@@ -174,7 +174,6 @@ void Updates::open_dialog() {
     if (kind == Prompt::None) return;
     dialog_.open = true;
     dialog_.ready = false;
-    for (auto& r : dialog_.items) r = {};
     dialog_.kind = kind;
     shown_ = rv::prompt_version(latest_, min_online_);
     startup_due_ = false;

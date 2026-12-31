@@ -275,7 +275,7 @@ void map_result_entries(RaceResult& result, const std::vector<int>& entrant_of_c
     for (RaceResult::Finisher& f : result.order) f.entry = race_entry_number(entrant_of_car, f.entry);
 }
 
-void record_championship_field(Runtime& rt, const std::vector<std::pair<std::string, int>>& cars) {
+void record_championship_field(Runtime& rt, const std::vector<FieldEntry>& cars) {
     const std::shared_ptr<GameNatives> n = natives_of(rt);
     GameState& s = rt.game();
     if (!n || s.series.label.empty() || !s.series.entrants.empty()) return;

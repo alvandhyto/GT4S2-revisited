@@ -4,6 +4,7 @@
 // running): power on, the title, a new game, Gran Turismo mode with a car.
 
 #include "test_framework.h"
+#include "title_page.h"
 
 #include "gt4r/menu/race_natives.h"
 #include "gt4r/menu/runtime.h"
@@ -16,6 +17,46 @@
 using namespace gt4r;
 
 namespace {
+
+// The menus' configuration for reading the disc's projects without running them (menu::SaveEditor), as the app's menus_config.
+inline menu::RuntimeConfig editor_config(Disc& d) {
+    menu::RuntimeConfig c;
+    c.list = [&d](const std::string& folder) {
+        std::vector<std::string> out;
+        const std::string f = !folder.empty() && folder.back() == '/' ? folder : folder + "/";
+        for (const gt3r::Volume::Entry& e : d.volume().entries()) {
+            if (e.path.compare(0, f.size(), f) != 0) continue;
+            const size_t slash = e.path.find('/', f.size());
+            std::string name = e.path.substr(f.size(), slash == std::string::npos ? slash : slash + 1 - f.size());
+            if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(std::move(name));
+        }
+        return out;
+    };
+    c.program = [&d] { return d.read_program(); };
+    c.region = d.info().region, c.product = d.info().product; // (as the app's menus: the program's region names the tests)
+    if (const std::vector<std::string> languages = menu::project_languages(c.list, "boot"); !languages.empty()) {
+        c.language = languages[0];
+        if (std::find(languages.begin(), languages.end(), d.info().language) != languages.end()) c.language = d.info().language;
+    }
+    return c;
+}
+
+// From power on with a game standing in for a saved one (card.has_game_data set): the game loaded, its opening skipped, the title.
+inline void saved_game_to_title(menu::Runtime& rt) {
+    rt.boot();
+    rt.start_project(rt.first_project());
+    rt.settle();
+    if (rt.current_page() && rt.current_page()->name == "MovieRoot") rt.key(menu::Key::Start), rt.settle();
+    CHECK(rt.finished() && rt.advance());
+    rt.settle();
+}
+// From the title: Gran Turismo mode's map.
+inline void title_to_gt_mode(menu::Runtime& rt) {
+    CHECK(test::title_item(rt, "GTmode"));
+    rt.key(menu::Key::Accept), rt.settle();
+    CHECK(rt.finished() && rt.wanted_project() == "gtmode" && rt.advance());
+    rt.settle();
+}
 
 struct Flow {
     Disc& disc;
@@ -144,8 +185,8 @@ struct Flow {
         press({key});
         rt->game().race_units = before;
     }
-    // A widget of the page shown by its name (depth first), focused.
-    bool focus_on(const std::string& name) {
+    // A widget of the page shown by its name (depth first).
+    std::shared_ptr<menu::LiveWidget> widget(const std::string& name) const {
         std::function<std::shared_ptr<menu::LiveWidget>(const std::shared_ptr<menu::LiveWidget>&)> find = [&](const std::shared_ptr<menu::LiveWidget>& w) {
             if (w->name == name) return w;
             for (const auto& c : w->children)
@@ -160,6 +201,12 @@ struct Flow {
         if (w) rt->set_focus(*rt->current_page(), w);
         rt->settle();
         return w != nullptr;
+    }
+    // Arcade's car page: Right until the car `label` is the one shown.
+    bool arcade_car(const std::string& label) {
+        const auto there = [&] { return rt->vm().lookup("ArcadeProject::CarRoot::current_car").to_string() == label; };
+        for (int i = 0; i < 80 && !there(); ++i) press({menu::Key::Right});
+        return there();
     }
     std::string text_of(const std::string& name) {
         std::function<std::string(const menu::LiveWidget&)> find = [&](const menu::LiveWidget& w) -> std::string {

@@ -3,6 +3,8 @@
 
 #include "gt4r/audio/mod_car_sound.h"
 #include "gt4r/disc/disc.h"
+#include "gt4r/formats/db/mod_car_parts.h"
+#include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/sim/car_spec.h"
 
 #include "base/file.h"

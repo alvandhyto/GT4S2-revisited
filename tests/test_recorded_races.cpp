@@ -10,6 +10,7 @@
 #include "gt4r/race/replay_file.h"
 #include "gt4r/save/codec.h"
 #include "gt4r/sim/ai/drivers.h"
+#include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/program.h"
 #include "gt4r/sim/record_image.h"
 

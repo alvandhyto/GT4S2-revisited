@@ -301,14 +301,14 @@ private:
     }
     void native_list(App& app, double dt, NativePage::Look& l, bool keys) {
         shown_.rows.clear();
-        const auto open = [this](int i) { return [this, i] { list_sel_ = i, choose_listed(); }; };
+        const auto open = [this](int i) { return [this, i] { slots_.selected = i, choose_listed(); }; };
         for (int i = 0; i < int(list_.size()); ++i) shown_.action(list_[size_t(i)].label, list_[size_t(i)].value, "open", open(i)).bad = !list_[size_t(i)].readable;
         shown_.action("Another save: a file", "", "choose the file", open(int(list_.size()))).help = "A memory card image (.ps2, .mcd) or a save's game data file.";
         shown_.action("Another save: its folder", "", "choose the folder", open(int(list_.size()) + 1));
         l.place = "save/list", l.side = app.disc() ? app.disc()->info().description : std::string(), l.window = "Choose the saved game to change";
-        shown_.selected = list_sel_;
+        shown_.selected = slots_.selected;
         const bool back = native_.update(app, dt, l, shown_, keys).back;
-        list_sel_ = std::clamp(shown_.selected, 0, int(list_.size()) + 1);
+        slots_.selected = std::clamp(shown_.selected, 0, int(list_.size()) + 1);
         if (back) app.pop();
     }
     void native_pages(App& app, double dt, NativePage::Look& l, bool keys) {
@@ -322,8 +322,8 @@ private:
             if (r.swatch) o.color = int(r.rgb[0]) | int(r.rgb[1]) << 8 | int(r.rgb[2]) << 16;
             // (each by its place: what it does may make the rows again)
             if (r.change) o.change = [this, f = r.change](int d) { f(d), touch(); };
-            if (r.choose) o.options = r.options, o.option = size_t(std::max(r.now, 0)), o.choose = [this, f = r.choose](size_t to) { f(int(to)), touch(); };
-            if (r.activate) o.press = [this, i] { activate(rows_[i]); }, o.press_hint = r.kind == Row::Kind::Number ? "type it" : r.cross_hint;
+            if (r.choose) o.options = r.options, o.current = size_t(std::max(r.current, 0)), o.choose = [this, f = r.choose](size_t to) { f(int(to)), touch(); };
+            if (r.activate) o.press = [this, f = r.activate] { f(), touch(); }, o.press_hint = r.kind == Row::Kind::Number ? "type it" : r.cross_hint;
             if (r.square) {
                 o.other = [this, f = r.square] { f(), touch(); };
                 constexpr std::string_view kSign = "{Square}: ";

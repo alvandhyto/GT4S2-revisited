@@ -63,7 +63,7 @@ void Creator::reload() {
     const auto it = std::find_if(installed_.begin(), installed_.end(), [this](const auto& m) { return m.root == draft_->manifest.root; });
     if (it == installed_.end() || it->id != draft_->manifest.id) {
         pages_.clear();
-        typed_ = {}, picked_ = {}, question_ = {};
+        typed_ = {}, picked_ = {}, question_.close();
         draft_.reset(), career_.reset();
         open(Page::List, "Campaign creator");
         return say("Campaign removed or replaced. Check Mods.", true);
@@ -200,7 +200,7 @@ void Creator::update(App& app, double dt) try {
     if (changed) {
         if (pages_.back().page == Page::Pick) back();
         pages_.back().rows.close_choices();
-        question_ = {};
+        question_.close();
     }
     if (std::exchange(returning_, false) || refresh_ || changed) reload();
     if (changed && source_ == Template::Campaign && std::none_of(installed_.begin(), installed_.end(), [this](const auto& m) {

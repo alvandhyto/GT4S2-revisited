@@ -97,7 +97,6 @@ int cmd_menu_run(Disc& disc, const std::vector<std::string>& a) {
     if (!languages.empty()) config.language = languages[0];
     if (const char* dir = std::getenv("GT4R_DATA_DIR")) config.data_dir = dir;
     menu::Runtime rt(disc_reader(disc), config);
-    rt.console_wide_mode = true; // Inspect the original script layout, including the Screen option.
     rt.trace_calls = std::getenv("GT4R_MENU_TRACE") != nullptr;
     size_t shown = 0;
     auto report = [&](const std::string& after) {

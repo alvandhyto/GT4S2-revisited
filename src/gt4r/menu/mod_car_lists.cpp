@@ -406,7 +406,6 @@ std::vector<std::string> refresh_mod_cars(Runtime& rt) {
     }
     std::vector<std::string> added = d.db->add_mod_cars();
     if (!added.empty()) garage_with(rt.game(), d);
-    for (GarageEntry& e : rt.game().garage) e.refresh_livery();
     if (added.empty()) return added;
     use_mod_makers(d); // (a mod's makers installed since)
     add_mod_makers_to_menus(*n);

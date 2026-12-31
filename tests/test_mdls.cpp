@@ -818,7 +818,7 @@ TEST(disc_tail_lamps_by_lamp_materials) {
                     const ByteSpan pat = c.body_paint && c.body_paint < f.size() ? ByteSpan(f).subspan(c.body_paint) : ByteSpan(pat_file);
                     Bytes painted;
                     ByteSpan body = ByteSpan(f).subspan(c.body);
-                    if (car::paint_count(pat)) painted = car::apply_paint(body, pat, 0), body = painted;
+                    if (car::paint_count(pat)) painted = c.painted(f, pat, 0), body = ByteSpan(painted).subspan(c.body);
                     const Count off = count(body, 0, 0), on = count(body, 1, 0), night = count(body, 0, 1);
                     const std::string name = e.path.substr(std::strlen(folder));
                     ++bodies;
@@ -1125,7 +1125,7 @@ TEST(disc_car_grille_holes_keep_all_or_nothing) {
         const ByteSpan pat = c.body_paint && c.body_paint < f.size() ? ByteSpan(f).subspan(c.body_paint) : ByteSpan(pat_file);
         Bytes painted;
         ByteSpan body = ByteSpan(f).subspan(c.body);
-        if (car::paint_count(pat)) painted = car::apply_paint(body, pat, 0), body = painted;
+        if (car::paint_count(pat)) painted = c.painted(f, pat, 0), body = ByteSpan(painted).subspan(c.body);
         size_t holes = 0;
         for (int lod = 0; lod < 3; ++lod) {
             gt3r::gtm1::Options o = car_options(); // (as the showroom builds its cars)

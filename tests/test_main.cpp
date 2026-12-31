@@ -12,6 +12,7 @@
 #include "gt4r/sim/program.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>

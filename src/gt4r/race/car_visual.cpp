@@ -202,7 +202,7 @@ const LeftOutShapes* left_out_shapes(const std::string& label, ByteSpan body) {
 }
 
 // Replaces the draws of `shapes` (0x04 / 0x05) on every path of model 0's program with no-ops of the same size.
-void drop_draws(Bytes& b, const std::array<u32, 8>& shapes) {
+void drop_draws(std::span<u8> b, const std::array<u32, 8>& shapes) {
     const mdls::Header h = mdls::read_header(b);
     if (!h.models || h.model_table + 0x1C > b.size()) return;
     const auto rel = [&](size_t at) { return size_t(s64(at) + s64(s16(rd16(b, at)))); };
@@ -779,16 +779,11 @@ std::vector<SpeedPose> speed_poses(ByteSpan glb, const gt3r::GlbOptions& options
     return poses;
 }
 
-scene::Model race_body_and_rim(ByteSpan file, u32 paint, int lod) {
-    if (!car::CarFile::is_car(file)) throw FormatError("not a Gran Turismo 4 car file");
-    const car::CarFile c = car::CarFile::parse(file);
-    ByteSpan pat = c.body_paint && c.body_paint < file.size() ? file.subspan(c.body_paint) : ByteSpan{};
-    Bytes painted;
-    ByteSpan body = file.subspan(c.body);
-    if (car::paint_count(pat)) {
-        painted = car::apply_paint(body, pat, std::min(paint, car::paint_count(pat) - 1));
-        body = painted;
-    }
+scene::Model race_body_and_rim(ByteSpan stored, u32 paint, int lod) {
+    if (!car::CarFile::is_car(stored)) throw FormatError("not a Gran Turismo 4 car file");
+    const car::CarFile c = car::CarFile::parse(stored);
+    const Bytes painted = car::painted_file(stored, {}, paint);
+    const ByteSpan file = painted, body = file.subspan(c.body);
     scene::Model out;
     gt3r::gtm1::Options o = car_options();
     o.node = 0;
@@ -872,30 +867,22 @@ gt3r::race::HoodCameraProfile hood_camera_profile(const scene::Model& body, floa
     return gt3r::race::make_hood_camera_profile(nearest, wheelbase);
 }
 
-CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const CarSpec& spec, const Options& opt, const std::string& name)
+CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan stored, ByteSpan pat, const CarSpec& spec, const Options& opt, const std::string& name)
     : spec_(spec), ctx_(&ctx) {
     const LiveryScope livery(opt.livery.get());
-    if (!car::CarFile::is_car(file) && is_gt3_car(file)) {
-        build_gt3(file, opt, name); // (Prologue's cars)
+    if (!car::CarFile::is_car(stored) && is_gt3_car(stored)) {
+        build_gt3(stored, opt, name); // (Prologue's cars)
         return;
     }
     reflection_by_draw_ = opt.reflection_by_draw, reflection_c0_ = opt.reflection_c0, reflection_c1_ = opt.reflection_c1;
     lamp_level_ = opt.lamp_level;
-    const car::CarFile c = car::CarFile::parse(file);
-    if (c.body_paint && c.body_paint < file.size()) pat = file.subspan(c.body_paint);
+    const car::CarFile c = car::CarFile::parse(stored);
+    pat = c.body_table(stored, pat);
     Bytes recoloured;
     if (opt.computed) recoloured = computed_pat(pat, *opt.computed), pat = recoloured;
-    Bytes painted;
-    ByteSpan body = file.subspan(c.body);
-    if (car::paint_count(pat)) {
-        painted = car::apply_paint(body, pat, std::min(opt.paint, car::paint_count(pat) - 1));
-        body = painted;
-    }
-    if (const LeftOutShapes* d = left_out_shapes(name, body)) {
-        if (painted.empty()) painted.assign(body.begin(), body.end());
-        drop_draws(painted, d->shapes);
-        body = painted;
-    }
+    Bytes painted = c.painted(stored, pat, opt.paint);
+    if (const LeftOutShapes* d = left_out_shapes(name, ByteSpan(painted).subspan(c.body))) drop_draws(std::span<u8>(painted).subspan(c.body), d->shapes);
+    const ByteSpan file = painted, body = file.subspan(c.body);
     const u32 body_models = mdls::read_header(body).models;
     gt3r::gtm1::SharedBuilds shared; // the small texture sets and cut-outs the car's sets have in common
 
@@ -1390,7 +1377,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                 LOG_WARN("Car %s: keeping the day body after failing to load night model %s (%s)", name.c_str(), opt.mod_night_path.c_str(), e.what());
             }
         } else if (opt.night_body && !opt.lamp_level && !own_body_ && !moving_) {
-            scene::Model lit = body_levels(brake, -1, turned, {}, true);
+            scene::Model lit = body_levels(brake, turned, {}, true);
             if (mod && mod->fit) gt3r::fit_body(lit, *mod->fit);
             if (!lit.meshes.empty()) to_gpu(night_body_[size_t(brake)], std::move(lit));
         }
@@ -1740,7 +1727,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
             if (mod->cameras[i]) put(p, *mod->cameras[i]);
             else if (camera("driver") && (p.place == 10 || p.place == 11)) put(p, {camera("driver")->pos, {}, {}, {}}); // (the driver's eye, looking aside)
         }
-        if (opt.spec_ii_places && camera("interior")) own_interior_eye_ = mounts_[size_t(DriveCamera::kSpecInterior)].pos;
+        if (opt.spec_ii_places && camera("interior")) own_interior_eye_ = mounts_[size_t(DriveCamera::kInterior)].pos;
     }
     if (own && !mod->exhausts.empty()) {
         const float ground = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + mod->lower;

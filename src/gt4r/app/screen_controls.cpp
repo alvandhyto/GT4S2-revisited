@@ -59,7 +59,7 @@ public:
             if (NativePage::on()) native_.update(app, dt, look(app), rows_, false);
             return;
         }
-        if (confirm_.open()) return confirm_.update(app);
+        if (confirm_.open()) return confirm_.update(app, dt);
         build(app);
         if (rows_.choosing()) {
             if (rows_.update(app).changed) changed_ = true;
@@ -78,7 +78,7 @@ public:
             const NativePage::Did did = native_.update(app, dt, look(app), rows_);
             if (NativePage::on()) {
                 if (did.back) return leave(app);
-                if (did.select && selected_binding()) clear_selected(in);
+                if (did.select && selected_binding()) clear_selected();
                 changed_ = changed_ || did.changed;
                 return build(app);
             }

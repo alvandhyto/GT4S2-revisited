@@ -12,11 +12,11 @@ using namespace gt4r;
 
 // The random number: always in [0, 1), spread over the range.
 TEST(exhaust_flame_random) {
-    u32 seed = 0x54321098;
+    ProgramRandom random{0x54321098};
     float lo = 1, hi = 0, sum = 0;
     const int n = 100000;
     for (int i = 0; i < n; ++i) {
-        const float r = race::flame_random(seed);
+        const float r = random.next01();
         CHECK(r >= 0 && r < 1);
         lo = std::min(lo, r), hi = std::max(hi, r), sum += r;
     }

@@ -156,13 +156,7 @@ int SaveEditor::bspec_class_level(int k) const {
     return most ? int((got * 100 + most / 2) / most) : 0;
 }
 
-void SaveEditor::set_bspec_class_level(int k, int percent) {
-    if (k < 0 || k >= kCarClasses) return;
-    percent = std::clamp(percent, 0, 100);
-    for (int t = 0; t < 3; ++t)
-        for (int r = 0; r < 8; ++r)
-            if (class_cell(t, r, k) && !(k == 0 && r == 7)) state().bspec_book[size_t(t * 64 + r * 8 + k)] = u16((cell_most(t) * percent + 50) / 100);
-}
+void SaveEditor::set_bspec_class_level(int k, int percent) { bspec::set_class_level(state().bspec_book, k, percent); }
 
 // The courses whose marks the B-spec driver keeps: the second character of the course's attribute text (save.md).
 static std::vector<std::string> marked_courses(Database& d) {

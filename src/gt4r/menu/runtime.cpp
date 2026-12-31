@@ -634,7 +634,6 @@ void Runtime::start_project(const std::string& asked, const std::string& languag
     project_name_ = name;
     root_widget_ = LiveWidget::build(project_->layout(), vm_->root(), this);
     note("project " + name + " (" + root_widget_->name + ")");
-    if (game_->quick_work) add_grid_rows(*root_widget_, *game_->quick_work); // (ours: more cars than a race's page has rows for)
     vm_->instructions = 0, vm_->budget = kCallBudget;
     vm_->require("/projects/" + name + "/" + name);
     // quick-championship attaches move actors only to occupied rows, but both

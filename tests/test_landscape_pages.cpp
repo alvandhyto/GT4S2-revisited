@@ -111,32 +111,3 @@ TEST(landscape_page_choices_and_secondary_actions) {
     page.rows.back().label = "Brake"; // a different binding now occupies the same slot
     CHECK(!page.update(press(PadButton::Cross), {}, step).changed && secondary == 1);
 }
-
-TEST(landscape_page_confirm_requires_a_new_action) {
-    Canvas canvas;
-    CHECK(canvas.renderer);
-    if (!canvas.renderer) return;
-    gt3r::Ui ui(canvas.renderer, gt3r::MenuTitle::GT4);
-    ui.landscape_layout(800, 360, 800, 360, {0, 0, 800, 360}, gt3r::MenuDevice::Touch, 1);
-    int deleted = 0, canceled = 0;
-    gt4r::PageQuestion question;
-    const auto ask = [&] {
-        question.ask("Delete setup?", {"Weekend"}, "Delete", "Cancel", [&] { ++deleted; }, [&] { ++canceled; });
-    };
-    const Action yes[]{{K::Click, 541, 222}};
-    ask();
-    question.update({}, yes, step); // no buttons before first draw
-    CHECK(question.open() && deleted == 0);
-    question.render(ui);
-    question.update(press(PadButton::Cross), {}, step);
-    CHECK(!question.open() && deleted == 0 && canceled == 1);
-    ask();
-    question.render(ui);
-    const Action swipe[]{{K::Press, 450, 173}, {K::Drag, 541, 222, 450, 173}, {K::DragEnd, 541, 222, 450, 173}};
-    question.update({}, swipe, step);
-    CHECK(question.open() && deleted == 0);
-    question.update({}, yes, step);
-    CHECK(!question.open() && deleted == 1);
-    question.update({}, yes, step);
-    CHECK(deleted == 1);
-}

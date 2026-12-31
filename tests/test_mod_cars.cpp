@@ -150,9 +150,9 @@ TEST(mod_car_file) {
     CHECK(!db::parse_mod_car(base + "[model]\nexhaust = 1 2\n", &error));
     CHECK(!db::parse_mod_car(base + "[model]\nwing = 0 1 -2 0\n", &error));
     // [model] driver = no: the driver figure left out (yes, or no line, keeps it).
-    CHECK(ext && ext->driver);
+    CHECK(ext && ext->show_driver);
     const auto nd = db::parse_mod_car(base + "[model]\ndriver = no\n", &error);
-    CHECK(nd && !nd->driver);
+    CHECK(nd && !nd->show_driver);
     // The driver's side: [model] driver, else [car] driver_side (the other game's key), any case; nothing else.
     {
         const auto side = [&](const std::string& text) {
@@ -171,7 +171,7 @@ TEST(mod_car_file) {
         // (the same key's yes and no, the figure shown or left out, name no side)
         CHECK(!side(base + "[model]\ndriver = no\n") && !side(base + "[model]\ndriver = yes\n"));
         const auto sided = db::parse_mod_car(base + "[model]\ndriver = left\n", &error);
-        CHECK(sided && sided->driver);
+        CHECK(sided && sided->show_driver);
         CHECK(!db::parse_mod_car(base + "driver_side = both\n", &error) && error.find("driver_side") != std::string::npos);
         std::vector<std::string> warnings;
         CHECK(db::parse_mod_car(base + "[model]\ndriver = left\n", &error, &warnings));
@@ -670,6 +670,9 @@ TEST(mod_car_dealer_pages) {
     if (!disc) SKIP("no Gran Turismo 4 disc");
     auto menus_list = std::make_shared<std::string>();
     std::unique_ptr<menu::Runtime> rt = menus_with(*disc, menus_list);
+    auto press = [&](std::initializer_list<menu::Key> keys) {
+        for (menu::Key k : keys) rt->key(k), rt->settle();
+    };
     rt->game().card.has_game_data = true, rt->game().username = "Player";
     rt->boot();
     rt->start_project(rt->first_project());
@@ -725,6 +728,9 @@ TEST(mod_car_tuner_dealer) {
     if (!disc) SKIP("no Gran Turismo 4 disc");
     auto menus_list = std::make_shared<std::string>();
     std::unique_ptr<menu::Runtime> rt = menus_with(*disc, menus_list);
+    auto press = [&](std::initializer_list<menu::Key> keys) {
+        for (menu::Key k : keys) rt->key(k), rt->settle();
+    };
     rt->game().card.has_game_data = true, rt->game().username = "Player";
     rt->boot();
     rt->start_project(rt->first_project());

@@ -6453,7 +6453,7 @@ diff --git a/src/render/view3d.h b/src/render/view3d.h
 index 2a7f9825..9589793d 100644
 --- a/src/render/view3d.h
 +++ b/src/render/view3d.h
-@@ -33,6 +33,17 @@ namespace gt3r::render {
+@@ -33,6 +33,18 @@ namespace gt3r::render {
  enum class WireMode : u8 { Off, Overlay, Only };
  
  struct DrawOptions {
@@ -6463,6 +6463,7 @@ index 2a7f9825..9589793d 100644
 +    struct Beam {
 +        Vec3 pos, fwd, up;
 +        float strength = 0;
++        bool operator==(const Beam&) const = default;
 +    };
 +    static constexpr int kMaxBeams = 8;
 +    std::vector<Beam> beams;
@@ -6471,7 +6472,7 @@ index 2a7f9825..9589793d 100644
      WireMode wire = WireMode::Off;
      int lod = 0;                       // draw only meshes of this LOD; -1 = all
      std::optional<CullMode> cull;      // override per-primitive culling (debugging decoders)
-@@ -367,6 +378,10 @@ struct DrawItem {
+@@ -367,6 +379,10 @@ struct DrawItem {
      // reflection_scale): GT3's car colour scale (fn_0024F580(0, s)), e.g. 0 for a black
      // silhouette.
      float tint = 1.0f;
@@ -6482,7 +6483,7 @@ index 2a7f9825..9589793d 100644
      // Prize scenes (.prm loaded with gtm1::Options::static_env_maps) and course environment
      // passes (chunk kind 2, gtm1::Options::course_env_maps): textured kEnvironmentMap
      // primitives sample their own texture as a sphere map with GT3's reflection kernel
-@@ -714,6 +729,7 @@ private:
+@@ -714,6 +730,7 @@ private:
          bool prepass = false;      // its opaque passes go into the depth pre-pass (DrawItem::depth_prepass)
          bool no_clip = false;      // wholly inside the guard band and before GT3's far plane (PipelineKey::no_discard)
          bool is_id = false;        // world == identity (skips transform_point & normal_matrix_3x3)

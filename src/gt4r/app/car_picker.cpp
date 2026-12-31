@@ -875,7 +875,9 @@ private:
         float x = 20;
         for (const Tab& t : tabs()) {
             const float w = ui.tab_width(t.label);
-            ui.tab(x, 24, 18, t.label, t.id == active, false);
+            const bool on = t.id == active;
+            if (on) ui.fill_round(x, 24, w, 18, 4, colors::kHighlight), ui.fill_round(x + 6, 39, w - 12, 2, 1, colors::kAccent);
+            ui.text_center_in(x, w, std::floor(24 + (18 - Ui::kChar) / 2), t.label, on ? colors::kAccent : colors::kDim);
             hits_.add({x, 24, w, 18}, 100, t.id);
             x += w + 4;
         }

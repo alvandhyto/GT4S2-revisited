@@ -1300,13 +1300,22 @@ static void language_from_game(Runtime& rt, const GameState& s) {
     if (std::find(have.begin(), have.end(), saved) != have.end()) rt.set_language(saved);
 }
 
+void GameNatives::game_loaded() {
+    GameState& s = state();
+    unreadable = false;
+    s.card.has_game_data = true, s.valid_game_data = true;
+    prologue_from_state(*this);
+    rt.options_changed();
+    saved_print = game_print(*this);
+    language_from_game(rt, s);
+}
+
 save::Result GameNatives::load_game() {
     GameState& s = state();
     const save::Result r = card().load(s);
     if (r == save::Result::Ok) {
         restore_saved_page(s);
-        s.card.has_game_data = true, s.valid_game_data = true, saved_print = 0, prologue_from_state(*this), rt.options_changed();
-        language_from_game(rt, s);
+        game_loaded();
     } else unreadable = true;
     return r;
 }

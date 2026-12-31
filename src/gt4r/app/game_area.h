@@ -8,6 +8,7 @@
 namespace gt4r::game_area {
 
 inline float g_width = 640.0f;
+inline float width() { return g_width; } // UI units, 360 tall
 inline void set_width(float units) {
     g_width = units;
     race::set_wide_push(race::anchor_push(race::canvas_side(units)));

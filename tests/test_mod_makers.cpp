@@ -232,7 +232,12 @@ TEST(disc_mod_maker_arcade) {
     };
     auto page = [&] { return rt->current_page() ? rt->current_page()->name : std::string(); };
     rt->game().card.has_game_data = true, rt->game().username = "Player";
-    saved_game_to_title(*rt);
+    rt->boot();
+    rt->start_project(rt->first_project());
+    rt->settle();
+    if (page() == "MovieRoot") press({menu::Key::Start});
+    CHECK(rt->finished() && rt->advance());
+    rt->settle();
     press({menu::Key::Accept}); // Arcade: single race
     press({menu::Key::Accept}); // a category
     press({menu::Key::Accept}); // its first course

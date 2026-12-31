@@ -1526,19 +1526,6 @@ TEST(race_picture_fades) {
     }
 }
 
-        // After Drivers Point the track stays put for half a second, through one fully black frame.
-        exit.begin();
-        CHECK(exit.points_cover() == 0);
-        for (int i = 0; i < hz / 2; ++i) {
-            const float before = exit.points_cover();
-            CHECK(!exit.advance(1.0 / hz));
-            CHECK(exit.points_cover() > before);
-        }
-        CHECK(exit.points_cover() == 1 && exit.advance(1.0 / hz));
-        CHECK(exit.points_cover() == 0);
-    }
-}
-
 // The start's middle message (0x39D390, 0x39E9B0) counted by the car's own release: the race's count and the car's own
 // start count together (a mission's car waiting on after the race's count).
 TEST(race_countdown_with_car_start_count) {

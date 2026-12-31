@@ -904,7 +904,7 @@ private:
                                                                 ? launch->save_card_id
                                                                 : (handle->save ? handle->save->card() : std::string());
                                 save::GameSave save(card_id, handle->codes, runtime_->reader(), app.disc()->info().product);
-                                if (race::suspend::career_unchanged(*launch, save, handle->codes)) {
+                                if (race::suspend::career_unchanged(*launch, save)) {
                                     pending_start_ = std::move(start);
                                     race_.reset();
                                     suspend_prompt_.open(sr);
