@@ -408,7 +408,7 @@ void fill_arcade_quick_tune(QuickWork& w, const RaceRequest& q, int kind) {
     w.set("IsQuickTuned", 0);
 }
 
-void start_quick_work(Runtime& rt, const RaceRequest& q) {
+void start_quick_work(Runtime& rt, const RaceRequest& q, QuickStart start) {
     GameState& s = rt.game();
     s.quick_work.reset();
     QuickWork& w = quick_work(s);
@@ -432,7 +432,9 @@ void start_quick_work(Runtime& rt, const RaceRequest& q) {
                 row = n->db().row("RACE", label);
                 if (!row.empty()) found = label;
             }
-        if (q.sequence == "championship" && (!s.suspended || s.series.label != found))
+        // A mid-race checkpoint has already restored the live field and points. The card's
+        // suspended flag only records a series left at the menus between races.
+        if (q.sequence == "championship" && (s.series.label != found || (start == QuickStart::NewSequence && !s.suspended)))
             s.series = {found, 0, series_race_count(found), {}};
         w.set("IsASpec", event_aspec_allowed(n->db(), s, r8(row, 0x45)) ? 1 : 0);
     }
