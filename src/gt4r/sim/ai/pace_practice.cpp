@@ -171,13 +171,14 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
         std::fill(st.seen.begin(), st.seen.end(), u8(0)), std::fill(st.used.begin(), st.used.end(), F()), std::fill(st.hit.begin(), st.hit.end(), s8(0));
     };
     const double a_step = session.step_seconds();
+    static const int trying = std::getenv("GT4R_PRACTICE_TRY") ? std::atoi(std::getenv("GT4R_PRACTICE_TRY")) : 0;
     // A first part learns the speeds; a second, from the best lap's plan, keeps the car off the kerbs and edges that lap met;
     // then the quickest plans, one eased a little and one running wide onto the long straights drive two laps each as they are,
     // and the best pair decides. On a long lap each part is shorter: about 20 minutes of driving in all.
     const double budget = 1200;
     const double lap_guess = double(path.lap.host()) / 35.0;
     const int whole = std::clamp(int(budget / lap_guess), 8, 28);
-    const int first = std::max(4, whole * 12 / 28), second = whole * 8 / 28, keep = whole >= 20 ? 2 : 1;
+    const int first = std::max(4, whole * 12 / 28), second = whole * 8 / 28, keep = whole >= 20 && !(trying & 8) ? 2 : 1;
     std::vector<std::pair<double, PaceProfile>> tops; // (the quickest first)
     std::vector<s8> best_hit;
     double best_score = 1e30;
@@ -239,7 +240,6 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
     s32 was_idx = -1;
     double t = 0;
     // TEMPORARY (experiments): 1 a trial dropped after a lap too slow to win, 2 the first part ended once it stops gaining, 4 told
-    static const int trying = std::getenv("GT4R_PRACTICE_TRY") ? std::atoi(std::getenv("GT4R_PRACTICE_TRY")) : 0;
     double gained_at = 1e30;
     int stale = 0, laps_one = 0, laps_two = 0;
     for (u64 k = 0; t < limit; ++k, t = double(k) * a_step) {
@@ -263,7 +263,7 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
             trial_score += seconds + 0.02 * (over + off);
             ++done, forget();
             ++trial_laps;
-            if (trial_laps < 2 && !((trying & 1) && trial_score > trial_best * 0.5 + 0.25)) continue;
+            if (trial_laps < 2 && !((trying & 1) && trial_score > trial_best * 0.5 + ((trying & 16) ? 0.05 : 0.25))) continue;
             if (trial_laps < 2) trial_score = 1e30;
             if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second, found = true, best_lap = seconds;
             if (++trial == trials) break;
