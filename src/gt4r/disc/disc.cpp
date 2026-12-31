@@ -246,7 +246,7 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
             alias(f, "sound_gt/sound/se.inf", "sound/gt4se.inf");
         }
         for (ImageFile& f : aliases)
-            if (seen.insert(f.path).second) files.push_back(std::move(f));
+            if (disc->by_path_.try_emplace(f.path, files.size()).second) files.push_back(std::move(f));
         LOG_INFO("Spec II audio: %zu GT4-compatible path aliases", aliases.size());
     }
     if ((!core && !info.specii) || disc->volumes_.empty()) {
