@@ -81,6 +81,7 @@ struct HudState {
     float replay_cover = 0, replay_shown = 1, mini_logo = 1; // a replay's opening: the black over the picture, the display after the card, the small logo after the caption
     bool replay_paused = false;       // a replay held still: "Press SELECT to resume" on a strip
     float opacity = 1;                // of the whole display
+    float position_opacity = 1, times_opacity = 1; // the place's and the times' own, called up alone with the option race_display_config
     // The panels' smaller parts.
     float lateral_g = 0;              // the G meter's value in g: the sideways push felt (+ right: the point to the right)
     float throttle = 0, brake = 0, clutch = 0; // the pedals, 0..1 (the clutch: how far it is pressed in)
@@ -90,7 +91,7 @@ struct HudState {
     bool shift_lamp = false;          // the engine past the gearbox's up-shift revolutions: the shift lamp blinks
     float trip_m = 0;                 // meters the car ran this race: the odometer's figure without one
     std::optional<u32> odometer_m;    // the car's odometer (meters, its condition block's)
-    float fuel = 1, tire_wear = 1;    // 0..1 left
+    float fuel = 1;                   // 0..1 left
     std::optional<float> nitrous;    // fraction left when the car has a kit
     // The boost gauge of the driver's panel: the car has a turbocharger (P +0x230, the boost's cap, not 0), and its intake
     // pressure (F +0x508: 1 at full throttle without boost, 1 + the boost under it).
@@ -104,21 +105,16 @@ struct HudState {
     float hybrid_store = 0, hybrid_mileage = 0, hybrid_fuel = 0;
     bool hybrid_brake = false;
     // The tire diagram, drawn only in a race that wears its tires (RaceTireWearDisplay's flag):
-    // each wheel's color by its wear level (front left, front right, rear left, rear right), and
-    // B-spec's pit command waiting ("P" lit, the box saying "Pit Stop").
+    // each wheel's color by its wear level (front left, front right, rear left, rear right).
     bool tires_on = false;
     u32 tire_rgb[4] = {0, 0, 0, 0}; // 0xBBGGRR
-    bool pit_command = false;
     // B-spec (the player directs, the computer drives his car): display mode 1's places (the total
     // time in place of the best and last laps), the commands' bar and the help strip.
     bool bspec = false;
-    int pace = 3;                     // 1 .. 5 (the words key_pace1 .. 5)
-    bool overtake = false;            // the overtake command is on
     s64 total_ms = -1;                // the race's time
     // The single race's display with the total time (race::total_time_display: 10 laps or more, a time limit): "Total Time" and
     // the race's time, "Best Lap" and the best lap in place of the best and the last laps.
     bool total_display = false;
-    bool help = true;                 // the help strip along the bottom
     std::string strip_name;           // Select Car: the followed car's name on the strip, over the help line
     float strip_name_opacity = 0;
     std::string car_name;             // a replay: the followed car's name on the text line, after the car changed
@@ -150,10 +146,13 @@ public:
     // False when the disc's program is not the one the places were read from, or a file is
     // missing: nothing is drawn.
     bool ready() const;
+    SDL_Texture* tire_diagram() const; // borrowed for the overlay renderer
     void draw(Ui& ui, const HudState& s);
     // The mod's HUD drawn while HudState::mod is on, its pictures read now; null: none. The one already in use (`generation`:
     // App::mods_generation, which counts the mods' changes) is kept as it is.
     void use_mod_hud(const race::ModHud* hud, u32 generation);
+    // Interactive pit prompts and the refuel bar when the live B-spec display is hidden.
+    void draw_pit_controls(const HudState& s);
     // Only a license test's three target times with their trophies (over its results page).
     void draw_license_targets(Ui& ui, const HudState& s);
     // The two-player halves' layouts are the program's (HudState::split).
@@ -180,6 +179,13 @@ public:
     // last external's place in the draw list: what the movie draws after it (its fade-out) is drawn over them.
     void draw_movie(const race::StrobeMovie& movie, const race::StrobePlayer& player, std::vector<MovieExternal>* externals = nullptr,
                     const std::function<void(std::span<const MovieExternal>)>& on_externals = {});
+    // Numbers in place of pictures of the movies' (ours: the results' places past the sixth, whose pictures are 1 to 6): asked
+    // with a picture's row ("R1.BAR.RANK"), the number to draw there (0: the picture) and whether it is lit as the player's.
+    struct MovieNumber {
+        int number = 0;
+        bool lit = false;
+    };
+    void number_movie(std::function<MovieNumber(const std::string&)> ask) { movie_number_ = std::move(ask); }
     // A movie's text field whose words are cut to its box's width with "..." (the Race Monitor's car names: 0x3DA668
     // fits them with 0x48F790 to the field's width).
     void fit_field(const race::StrobeMovie::TextField* field) { fitted_fields_.insert(field); }
@@ -187,8 +193,11 @@ public:
     // place (`lit` the one drawn orange): the Race Monitor's MAP_PANEL.
     struct Letter {
         float x = 0, z = 0;
-        char letter = 'A';
+        int grid = -1;
     };
+    // For a larger field, replace the movie's fixed 1 .. 6 column and A .. F sprites.
+    void draw_monitor_places(const race::MonitorRows& rows, std::span<const Letter> cars, size_t lit);
+    void draw_monitor_letter(float x, float y, int grid, bool lit, float opacity);
     // A paint's chip (its words' colors in bands, the gloss over them) at a place of the canvas.
     void draw_chip(float x, float y, float w, float h, const std::array<u32, 4>& words);
     // A plain box in a GS colour (R the low byte, alpha 0x80 full) on the canvas (640 x 480): the Race Monitor's sector bars.
@@ -225,8 +234,12 @@ public:
 
 private:
     std::set<const race::StrobeMovie::TextField*> fitted_fields_;
+    std::function<MovieNumber(const std::string&)> movie_number_;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// A text color: the GS color's RGB as it is, its alpha with 0x80 as opaque.
+race::Rgba8 text_color(u32 c, float opacity);
 
 } // namespace gt4r

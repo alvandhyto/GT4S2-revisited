@@ -17,7 +17,6 @@ struct Corner {
 struct Tri {
     std::array<Corner, 3> k;
     int texture;
-    int order; // its primitive's place in the model's drawing (drawn earlier: smaller)
     bool two_sided; // drawn from both sides (else only where its corners run counter-clockwise, as the renderer culls)
 };
 
@@ -28,14 +27,12 @@ constexpr u32 kOverlay = scene::kAdditive | scene::kMultiplyDest | scene::kCopla
 // The lit textured triangles of a model's color layers: not its reflection passes, nor the layers drawn over others (kOverlay).
 std::vector<Tri> lit_triangles(const scene::Model& m) {
     std::vector<Tri> out;
-    int order = 0;
     for (const scene::Mesh& mesh : m.meshes)
         for (const scene::Primitive& p : mesh.primitives) {
-            ++order;
             if (p.texture < 0 || size_t(p.texture) >= m.textures.size() || (p.flags & (scene::kEnvironmentMap | kOverlay))) continue;
             for (u32 i = 0; i + 2 < p.index_count; i += 3) {
                 Tri t;
-                t.texture = p.texture, t.order = order, t.two_sided = (p.flags & scene::kDoubleSided) != 0;
+                t.texture = p.texture, t.two_sided = (p.flags & scene::kDoubleSided) != 0;
                 for (u32 j = 0; j < 3; ++j) {
                     const scene::Vertex& v = mesh.vertices[mesh.indices[p.first_index + i + j]];
                     t.k[j] = {v.pos[0], v.pos[1], v.pos[2], v.uv[0], v.uv[1]};
@@ -121,10 +118,6 @@ u32 sample(const scene::Texture& t, float u, float v) {
     for (int c = 0; c < 3; ++c) out |= u32(std::clamp(std::lround(a > 0 ? weighted[c] / a : plain[c]), 0L, 255L)) << (8 * c);
     return out;
 }
-
-} // namespace
-
-namespace {
 
 // A picture's color at a point of a triangle (bilinear, weighted by alpha); 0 for an unusable picture.
 u32 color_at(const scene::Model& m, const Tri& t, const float b[3]) {

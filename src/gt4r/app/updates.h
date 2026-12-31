@@ -84,7 +84,7 @@ private:
     State state_ = State::Idle;
     bool startup_due_ = false;
     struct Dialog {
-        bool open = false, wait_release = false;
+        bool open = false, wait_release = false, ready = false;
         gt3r::net::UpdatePrompt kind = gt3r::net::UpdatePrompt::None;
     } dialog_;
     PageQuestion question_;

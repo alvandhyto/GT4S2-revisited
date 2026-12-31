@@ -46,6 +46,7 @@ std::array<std::string, 6> car_facts(const CarCatalog::Car& car, float ps, float
 
 LobbyCarPicker::LobbyCarPicker(App& app, std::shared_ptr<CarCatalog> cars, CarPickerOptions options, std::function<void(const PickedCar&)> chosen)
     : app_(app), cars_(std::move(cars)), o_(std::move(options)), chosen_(std::move(chosen)) {
+    by_place(cars_, o_, chosen_);
     gather();
     favorites_ = merged_favorites(app.config(), o_.favorites);
     garage_favorites_ = picker_config_list(app.config(), "favorite_garage");
@@ -418,7 +419,7 @@ const LobbyCarPicker::Car& LobbyCarPicker::car() {
     if (key == car_key_) return car_;
     car_key_ = key, car_ = {};
     if (!c) return car_;
-    car_.label = c->label, car_.name = c->name, car_.paint = paint;
+    car_.label = c->label, car_.name = c->name, car_.paint = garage >= 0 ? paint : cars_->pick(c->label, paint);
     CarCatalog::Stats stats = cars_->stats(c->label);
     float ps = cars_->display_ps(*c);
     if (garage >= 0) { // as built

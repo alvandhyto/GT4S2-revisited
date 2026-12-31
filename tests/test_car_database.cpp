@@ -6,6 +6,7 @@
 #include "gt4r/disc/disc.h"
 #include "gt4r/menu/car_database.h"
 #include "gt4r/menu/project.h"
+#include "gt4r/menu/save_editor.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -13,14 +14,6 @@
 using namespace gt4r;
 
 namespace {
-
-menu::FileReader reader(Disc& d) {
-    return [&d](const std::string& path) -> std::optional<Bytes> {
-        const gt3r::Volume::Entry* e = d.volume().find(path);
-        if (!e) return std::nullopt;
-        return d.volume().read(*e);
-    };
-}
 
 menu::RuntimeConfig config(Disc& d) {
     menu::RuntimeConfig c;
@@ -57,6 +50,26 @@ Disc* find_disc(bool prologue, const std::string& region = "us") {
     return nullptr;
 }
 
+// The Sunday Cup takes the Ka (its events `ka_events`); the FF Challenge does not take the front-engined rear-drive car `fr`
+// (its events `fr_events`), its drivetrain the rule broken.
+void check_sunday_and_ff(const Disc& d, const std::string& fr, const std::vector<menu::CarDatabase::Event>& ka_events,
+                         const std::vector<menu::CarDatabase::Event>& fr_events) {
+    auto find = [](const std::vector<menu::CarDatabase::Event>& events, const std::string& code) -> const menu::CarDatabase::Event* {
+        for (const menu::CarDatabase::Event& e : events)
+            if (e.code == code) return &e;
+        return nullptr;
+    };
+    const menu::CarDatabase::Event* sunday = find(ka_events, "am_sunday_0000");
+    CHECK(sunday && sunday->allowed);
+    const menu::CarDatabase::Event* ff = find(fr_events, "am_ff_0000");
+    CHECK(ff && !ff->allowed);
+    bool drivetrain = false;
+    if (ff)
+        for (const menu::CarDatabase::Row& r : ff->rules) drivetrain = drivetrain || (r.bad && r.label == "Drivetrain");
+    if (!drivetrain) std::printf("  %s: %s not refused for its drivetrain\n", d.info().serial.c_str(), fr.c_str());
+    CHECK(drivetrain);
+}
+
 } // namespace
 
 // The US disc: the dealers' spec sheet of the Daihatsu MOVE Custom RS Limited '02 and the Copen's strip as the original shows
@@ -64,7 +77,7 @@ Disc* find_disc(bool prologue, const std::string& region = "us") {
 TEST(disc_car_database_spec_sheet) {
     Disc* disc = find_disc(false);
     if (!disc) SKIP("no Gran Turismo 4 US disc");
-    menu::CarDatabase cdb(reader(*disc), config(*disc));
+    menu::CarDatabase cdb(test::reader(*disc), config(*disc));
     CHECK(cdb.error().empty());
     CHECK(cdb.cars().size() >= 700);
     CHECK(cdb.power_unit() == "HP" && cdb.torque_unit() == "ft.lb");
@@ -94,14 +107,41 @@ TEST(disc_car_database_spec_sheet) {
     // The curve: the showroom car's, its peak the catalog's power (within the unit's rounding).
     const auto cv = cdb.curve(move->label);
     CHECK(cv && cv->rpm.size() >= 6);
-    if (cv) CHECK(cv->peak_power > 55 && cv->peak_power < 70 && cv->rev_limit > 6400);
+    if (cv) {
+        CHECK(cv->peak_power > 55 && cv->peak_power < 70 && cv->rev_limit > 6400);
+        CHECK(cv->power_rpm > 0 && cv->power_rpm <= cv->rev_limit);
+        CHECK(cv->torque_rpm > 0 && cv->torque_rpm <= cv->rev_limit);
+    }
+}
+
+TEST(disc_creator_stock_car_figures) {
+    Disc* disc = find_disc(false);
+    if (!disc) SKIP("no Gran Turismo 4 US disc");
+    menu::SaveEditor editor(test::reader(*disc), config(*disc));
+    editor.start(menu::GameState{});
+    CHECK(std::string(editor.state().power_unit().name) == "HP");
+    bool move = false, copen = false;
+    for (const auto& car : editor.cars()) {
+        const auto s = menu::CarDatabase::stock(editor, car.label);
+        if (car.name == "Daihatsu MOVE Custom RS Limited '02") {
+            CHECK(s.country == "Japan" && s.drive == "4WD");
+            CHECK(s.power == 63 && s.weight == 920 && s.layout == "L3");
+            CHECK(s.year == car.year && s.price == car.price);
+            move = true;
+        }
+        if (car.name == "Daihatsu Copen Active Top '02") {
+            CHECK(s.country == "Japan" && s.drive == "FF");
+            copen = true;
+        }
+    }
+    CHECK(move && copen);
 }
 
 // The tune shop's parts and the events, by the game's scripts.
 TEST(disc_car_database_parts_and_events) {
     Disc* disc = find_disc(false);
     if (!disc) SKIP("no Gran Turismo 4 US disc");
-    menu::CarDatabase cdb(reader(*disc), config(*disc));
+    menu::CarDatabase cdb(test::reader(*disc), config(*disc));
     std::string ka, viper;
     for (const menu::CarDatabase::Car& c : cdb.cars()) {
         if (c.label == "ka_01") ka = c.label;
@@ -119,31 +159,16 @@ TEST(disc_car_database_parts_and_events) {
     }
     CHECK(exhaust && tires && refresh);
     CHECK(!cdb.upgrades(viper).empty());
-    // The Sunday Cup takes the Ka; the FF Challenge does not take an FR car, its drivetrain the rule broken.
-    auto find = [](const std::vector<menu::CarDatabase::Event>& events, const std::string& code) -> const menu::CarDatabase::Event* {
-        for (const menu::CarDatabase::Event& e : events)
-            if (e.code == code) return &e;
-        return nullptr;
-    };
     const auto ka_events = cdb.events(ka);
     CHECK(ka_events.size() > 50);
-    const menu::CarDatabase::Event* sunday = find(ka_events, "am_sunday_0000");
-    CHECK(sunday && sunday->allowed);
-    const auto fr_events = cdb.events(viper);
-    const menu::CarDatabase::Event* ff = find(fr_events, "am_ff_0000");
-    CHECK(ff && !ff->allowed);
-    if (ff) {
-        bool drivetrain = false;
-        for (const menu::CarDatabase::Row& r : ff->rules) drivetrain = drivetrain || (r.bad && r.label == "Drivetrain");
-        CHECK(drivetrain);
-    }
+    check_sunday_and_ff(*disc, viper, ka_events, cdb.events(viper));
 }
 
 // Prologue: the cars and their sheets from the database and the program alone; no tune shops, no events.
 TEST(disc_car_database_prologue) {
     Disc* disc = find_disc(true);
     if (!disc) SKIP("no Prologue disc");
-    menu::CarDatabase cdb(reader(*disc), config(*disc));
+    menu::CarDatabase cdb(test::reader(*disc), config(*disc));
     CHECK(cdb.prologue());
     CHECK(cdb.cars().size() >= 40);
     CHECK(cdb.power_unit() == "PS");
@@ -151,7 +176,16 @@ TEST(disc_car_database_prologue) {
     for (const menu::CarDatabase::Car& c : cdb.cars()) {
         CHECK(menu::CarDatabase::drawable(c.name));
         CHECK(row(cdb.specs(c.label), "Power") != "(none)");
-        curves += cdb.curve(c.label).has_value();
+        if (const auto cv = cdb.curve(c.label)) {
+            ++curves;
+            // Prologue uses the engine table's own points. A dealer's
+            // printed rpm can differ or be absent.
+            const auto at_peak = [&](const std::vector<float>& values) {
+                return cv->rpm.at(size_t(std::max_element(values.begin(), values.end()) - values.begin()));
+            };
+            if (cv->peak_power > 0) CHECK(cv->power_rpm == at_peak(cv->power));
+            if (cv->peak_torque > 0) CHECK(cv->torque_rpm == at_peak(cv->torque));
+        }
     }
     CHECK(curves >= cdb.cars().size() / 2);
     CHECK(cdb.upgrades(cdb.cars()[0].label).empty() && cdb.events(cdb.cars()[0].label).empty());
@@ -164,7 +198,7 @@ TEST(disc_car_database_each_release) {
     for (const std::unique_ptr<Disc>& d : test::discs()) {
         if (d->info().game == Game::Prologue) continue;
         ++seen;
-        menu::CarDatabase cdb(reader(*d), config(*d));
+        menu::CarDatabase cdb(test::reader(*d), config(*d));
         CHECK(cdb.error().empty());
         CHECK(cdb.cars().size() >= 700);
         for (const menu::CarDatabase::Car& c : cdb.cars()) {
@@ -173,7 +207,8 @@ TEST(disc_car_database_each_release) {
         }
         // The prices as the release's money text writes them: the Japanese disc's 100 times the database's (the Ford Ka '01's
         // 12,920 on every release).
-        if (const menu::CarDatabase::Car* ka = cdb.car("ka_01")) CHECK(cdb.credits(ka->price) == (d->info().region == "jp" ? "Cr. 1,292,000" : "Cr. 12,920"));
+        const menu::CarDatabase::Car* ka = cdb.car("ka_01");
+        CHECK(ka && cdb.credits(ka->price) == (d->info().region == "jp" ? "Cr. 1,292,000" : "Cr. 12,920"));
         const std::string label = cdb.cars()[size_t(cdb.cars().size() / 2)].label;
         const auto events = cdb.events(label);
         CHECK(events.size() > 100);

@@ -9,6 +9,7 @@
 #include "formats/model/gltf.h"
 #include "formats/png_reader.h"
 #include "net/protocol.h"
+#include "race/custom_paints.h"
 
 #include <algorithm>
 #include <array>
@@ -142,6 +143,23 @@ std::optional<Bytes> build_package(db::SpecDb& db, const std::string& label, std
     const std::string car = "cars/" + label + ".ini";
     if (!package_file(car, ini->size(), label, error)) return std::nullopt;
     p.files.push_back({car, *ini});
+    // The receiver has its own mod.ini: this car's swatches of the pack's [chips] go into its car file, never the rest of it.
+    if (!d->chips.empty()) {
+        const std::optional<db::ModCarDef> original = definition(p, error);
+        if (!original) return std::nullopt;
+        std::string extra;
+        for (const auto& paint : d->paints) {
+            const auto it = d->chips.find(gt3r::to_lower(paint.first));
+            if (it == d->chips.end() || original->chips.contains(it->first)) continue;
+            if (extra.empty()) extra = "\n[chips]\n";
+            extra += paint.first + " = ";
+            for (size_t i = 0; i < 4 && it->second[i]; ++i) extra += (i ? ", " : "") + gt3r::race::rgb_text(it->second[i]);
+            extra += "\n";
+        }
+        Bytes& own = p.files.front().data;
+        if (!package_file(car, own.size() + extra.size(), label, error)) return std::nullopt;
+        own.insert(own.end(), extra.begin(), extra.end());
+    }
     for (const std::string& f : named_files(*d)) {
         if (!gt3r::game::safe_package_path(f)) {
             fail(error, "the file '" + f + "' is not one a package can hold");
@@ -172,7 +190,7 @@ std::optional<Bytes> build_package(db::SpecDb& db, const std::string& label, std
         }
         p.files.push_back({f, std::move(*data)});
     }
-    Bytes blob = gt3r::game::serialize_mod_package(p);
+    Bytes blob = gt3r::game::serialize_mod_package(std::move(p));
     if (blob.size() > gt3r::game::kMaxPackageBytes) {
         fail(error, "the car's files are more than 80 MB");
         return std::nullopt;
@@ -217,7 +235,8 @@ std::string package_donor(const gt3r::game::ModPackage& p) {
     return d ? d->donor : std::string();
 }
 
-bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std::string& expected_label, std::string* error) {
+bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std::string& expected_label, std::string* error,
+                      std::string* name) {
     if (p.label != expected_label) return fail(error, "the package is " + p.label + "'s, not " + expected_label + "'s");
     const std::optional<db::ModCarDef> d = definition(p, error);
     if (!d) return false;
@@ -249,6 +268,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
         {d->materials.size() <= 64, "material settings"},
         {!d->wing || (near_car(d->wing->pos) && d->wing->width <= 5), "wing mount"},
         {std::all_of(d->exhausts.begin(), d->exhausts.end(), [&](const auto& e) { return near_car(e.pos); }), "exhaust"},
+        {std::all_of(d->cameras.begin(), d->cameras.end(), [&](const auto& c) { return !c || near_car(c->pos); }), "camera place"},
     };
     for (const auto& [ok, what] : ranges)
         if (!ok) return fail(error, std::string("its ") + what + " is not a car's");
@@ -301,6 +321,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
         held.insert(f.path);
     }
     if (held != named) return fail(error, "files it names are missing");
+    if (name) *name = d->name;
     return true;
 }
 

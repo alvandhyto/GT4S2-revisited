@@ -1,6 +1,7 @@
 #pragma once
 
-// Mod cars: new cars a mod defines in small text files, mods/<id>/cars/<label>.ini (docs/MODDING.md "Adding cars").
+// Mod cars: new cars a mod defines in small text files, mods/<id>/cars/<label>.ini (the engine's docs/MODDING.md "Adding
+// cars"; docs/PLAYING.md for this game's limits).
 //
 // A file names a donor, a car on the player's disc, and what is different: dimensions, weight, engine, gearing, drive,
 // tires, price, maker. The car is made of the donor's rows of Gran Turismo 4's own tables: every row its parts as sold and
@@ -12,6 +13,7 @@
 #include "formats/model/gltf.h"
 #include "race/car_lamp_list.h"
 #include "gt4r/formats/db/mod_car_parts.h"
+#include "gt4r/formats/db/mod_car_cameras.h"
 #include "gt4r/formats/db/specdb.h"
 #include "game/data/mod_car_dealer.h"
 
@@ -31,6 +33,9 @@ namespace gt4r::db {
 // starts, and whether it is in the mod's folder `sub` ("cars", "makers").
 size_t mod_file_name_at(std::string_view file);
 bool mod_file_in(std::string_view file, std::string_view sub);
+// A mod file's value without a trailing " ; comment" / " # comment" (a ; or # after a space or tab), trimmed; a # that
+// starts it stays (a paint's "#RRGGBB").
+std::string value_text(std::string_view v);
 // The mod's folder of a file in its folder `sub`, with its separator ("" none: the file's own folder).
 std::string mod_folder_of(const std::string& file, std::string_view sub);
 
@@ -57,6 +62,11 @@ struct ModCarDef {
     std::optional<u8> front_weight_pct;
     std::optional<float> cd, frontal_area_m2;
     bool scale_suspension = true, scale_brakes = true;
+    enum class YawInertia { Legacy, Estimated, Donor, Fixed };
+    YawInertia yaw_inertia = YawInertia::Legacy;
+    u8 fixed_yaw_inertia = 0; // CHASSIS +0x1D, in hundreds of kg m²
+    // No override leaves the cloned chassis byte untouched.
+    std::optional<u8> yaw_inertia_override(u8 donor_byte, u16 donor_weight, u16 donor_length, float donor_width) const;
 
     // [powertrain]
     bool electric = false;
@@ -65,6 +75,10 @@ struct ModCarDef {
     std::optional<u8> output_pct;
     std::optional<u16> sound_id;
     std::string layout_text, aspiration_text, displacement_text;
+    // [powertrain] aspiration = na, turbo or supercharger: how the car breathes as sold (any other text is only shown).
+    enum class Aspiration : u8 { Na, Turbo, Supercharger };
+    std::optional<Aspiration> aspiration;
+    std::optional<float> boost_bar, boost_rpm; // a turbo's greatest boost and the engine speed it is reached at
 
     // [drivetrain]
     std::optional<u8> drive; // DRIVETRAIN +0x10: 0 FR, 1 FF, 2 4WD, 3 MR, 4 RR
@@ -110,15 +124,23 @@ struct ModCarDef {
     };
     std::optional<ExhaustSmokeSpec> exhaust_smoke;
     std::optional<WingSpec> wing;      // [model] wing: fitted wing mount and width in glTF frame
-    bool driver = true;                // [model] driver = no: no driver figure (a donor's sits wrong in some bodies)
+    ModCarCameras cameras; // [model] camera_<name>: camera places of a body of its own
+    bool show_driver = true; // [model] driver = no: no driver figure (a donor's sits wrong in some bodies), on a borrowed body too
     // Where the driver borrowed from the body car sits in a body of the mod's own (-1 left, 0 the middle, 1 right): [model]
     // driver, else [car] driver_side (the other game's key, which this game reads the same way); unset: the body car's side.
     std::optional<int> model_driver_side, car_driver_side;
     std::optional<int> driver_side() const { return model_driver_side ? model_driver_side : car_driver_side; }
+    // [model] cockpit: a disc car whose driver (his figure, seat, steering wheel and pedals) sits in a body of the mod's own, in
+    // every race; driver_seat, steering_wheel: where (glTF frame: m, origin on the ground, front +z; else as in that car).
+    std::string cockpit;
+    std::optional<std::array<float, 3>> driver_seat, steering_wheel;
+    std::optional<float> steering_wheel_radius, steering_wheel_tilt; // m; degrees from upright (0) to flat (90)
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)
     // [material.<name>]: a body of its own's lighting and reflections per material by name (the engine's formats/model/gltf.h)
     std::vector<gt3r::GlbMaterialSettings> materials;
     std::vector<std::pair<std::string, std::array<u8, 3>>> paints; // [paints] name = #RRGGBB, in order (a body of its own)
+    using Chip = std::array<u32, 4>; // GT4 swatch words. Independent of the body's tint.
+    std::map<std::string, Chip> chips;
     // The mod's folder (the one cars/ is in), with its slash: the files the car names are under it.
     std::string folder() const;
     // The body of its own for the menus (`menu`) or a race at a time of day (0 day, 1 evening, 2 night): its host path, "" none.
@@ -149,6 +171,10 @@ struct ModCarDef {
     };
     Sounds sounds;
 
+    // [car] tuners: the tune shops besides its maker's that take it (TUNER_LIST; names of the game's tuners); unset: the donor's
+    // when it is of the donor's brand.
+    std::optional<std::vector<std::string>> tuners;
+
     // [raw.<TABLE>] bytes of the car's own rows of a table (its clones of the donor's).
     // [raw.<TABLE>.all] writes every cloned row of that table; [raw.<TABLE>.<n>] writes the n-th cloned row (0 = stock).
     struct Poke {
@@ -160,6 +186,8 @@ struct ModCarDef {
     };
     std::vector<Poke> pokes;
 };
+
+std::optional<ModCarDef::Chip> parse_chip(std::string_view text);
 
 // "255/35R21" as TIRESIZE keeps it; none when it is not a size the table can hold (width and aspect in fives).
 std::optional<ModCarDef::TireSize> parse_tire_size(std::string_view s);
@@ -234,9 +262,7 @@ public:
     // folder (in the same form), for its size and as the picture where the mod brings none (for car_logo/car_logo2 pack paths
     // without a PNG, the mod's own label so pack lookup falls back to its VFS .img, never the donor's); `png`: the mod's own
     // picture ([dealer] thumb, picture, logo), a host path. None for any other path.
-    struct Picture {
-        std::string disc, png;
-    };
+    using Picture = ModPicture;
     std::optional<Picture> picture(std::string_view path) const;
     // A still or turning tire picture, shared by host path until the next scan. Null for a failed read. Safe on any thread.
     std::shared_ptr<const gt3r::scene::Texture> tire_picture(const std::string& path) const;
@@ -251,12 +277,8 @@ private:
         u32 from = 0, to = 0;              // the donor's (or body car's) paint group and the car's
         float scale_box[4] = {1, 1, 1, 1}; // VARIATION +0x10 height, +0x14 width, +0x18 ahead, +0x1C behind
         std::optional<float> frontal_area; // +0x20, m2 (else the donor's x the width and height scales)
-        std::vector<std::array<u8, 3>> rgb; // [paints]: a row each in place of the body car's
+        std::vector<ModCarDef::Chip> chips; // [paints]: a row each in place of the body car's
         std::map<std::string, std::vector<u32>> names; // their names' texts by VARIATION<language> table
-    };
-    struct Names {
-        u32 car_id = 0;
-        std::string name;
     };
     struct TirePictures;
     std::shared_ptr<TirePictures> tires_;
@@ -267,7 +289,6 @@ private:
     std::map<std::string, std::vector<std::string>> strings_;                      // by pool
     std::map<std::string, size_t> pool_sizes_;                                     // the pools' own sizes (where the added strings start)
     std::vector<PaintGroup> paint_groups_;                                         // VARIATION<language>
-    std::vector<Names> names_;                                                     // CAR_NAME_<language>, CAR_VARIATION_<language>
     std::map<u64, Bytes> car_files_;
     std::map<u32, ModCarExtraParts> extra_parts_; // by GENERIC_CAR row
     std::map<u32, Bytes> race_files_; // by RACE row
@@ -277,7 +298,6 @@ private:
         std::map<std::string, std::vector<std::string>> labels;
         std::vector<u32> paint_ids;
         std::vector<u64> car_files;
-        std::vector<u32> enemies;
     };
     std::map<std::string, Owned> owned_;
     friend struct ModCarBuilder;

@@ -8,6 +8,7 @@
 #include "gt4r/sim/pit_tires.h"
 #include "gt4r/sim/program.h"
 
+#include "game/wheel_offer.h"
 #include "net/protocol.h"
 
 #include <memory>
@@ -34,10 +35,22 @@ struct CarChoice {
     // A machine that lacks the car and has the donor fetches the package from its owner (net/mod_car_package.h).
     std::string package, donor;
     u32 package_size = 0;
+    // A fitted mod rim can fall back to stock even when it cannot be shared. With no fitted rim, the car's own file can name
+    // different mod wheels for each axle.
+    std::string wheel;
+    gt3r::game::WheelOffers wheels;
+    // The livery it wears (race/car_liveries.h): its package's SHA-256 (lower-case hex) and size (the engine's
+    // game/livery_package.h); `paint` is then the livery's paint, what a machine without the livery shows. It travels in the
+    // lobby's record (net/lobby.h), not in write_choice's.
+    std::string livery;
+    u32 livery_size = 0;
+    // A colour of a mod's it wears, or under its livery's pictures, bytes R, G, B: `paint` is then the colour's finish. In the
+    // lobby's record too.
+    std::optional<u32> colour;
 
     bool operator==(const CarChoice& o) const;
 };
-void write_choice(gt3r::net::Writer& w, const CarChoice& c);
+bool write_choice(gt3r::net::Writer& w, const CarChoice& c);
 // `next`: a byte after the record that is no section of it, read past (the tag of the next section; 0: none).
 bool read_choice(gt3r::net::Reader& r, CarChoice& c, u8* next = nullptr);
 

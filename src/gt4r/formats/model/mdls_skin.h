@@ -55,13 +55,15 @@ struct SkinVertex {
     bool packed = false;
     s32 ipos[3] = {0, 0, 0}, inormal[3] = {0, 0, 0}, iweight[4] = {0, 0, 0, 0};
     float scale = 1.0f;
+    u32 weight_unit = 0x3C010204u; // what an integer weight is multiplied by, a float's bits: 1/127, the unpacks' layout 1/128
 };
 struct SkinBlock {
     u32 dest = 0; // where the normals go in VU memory: 0x80 (lit), 0x40 (reflection pass), 0 none
     std::vector<SkinVertex> vertices;
     size_t end = 0; // the byte after the block
 };
-// The block at `at` (a packet's offset + its quadwords x 16). Throws FormatError.
+// The block at `at` (a packet's offset + its quadwords x 16). A packed block is stored as groups of vertices, or (the online
+// public test's disc) as VIF unpacks; its bytes say which. Throws FormatError.
 SkinBlock read_skin_block(ByteSpan mdls, size_t at, bool packed);
 
 // Every skinned vertex of a set by its stored position and normal (the floats to_gtm1 writes), so
@@ -94,9 +96,9 @@ using Palette = std::vector<gt3r::render::Mat4>;
 // micro-routine 0x2E8 does (blend() below); the others are left at their place (by their mesh's
 // transform). Returns how many vertices were moved.
 // One vertex blended in the program's order and arithmetic (VU0 0x2E8 / 0x308; the PS2's floats,
-// ee::F): weights = int x (1/127) (a multiply by 0x3C010204, never renormalized), the position =
-// int x scale, each input component multiplied by the weight first, then one multiply-add chain
-// over the bones 0..3 (rows x, y, z, then the translation row x the weight), the normal the same
+// ee::F): weights = int x the vertex's weight_unit (1/127, the unpacks' 1/128; never
+// renormalized), the position = int x scale, each input component multiplied by the weight first,
+// then one multiply-add chain over the bones 0..3 (rows x, y, z, then the translation row x the weight), the normal the same
 // chain without translations, renormalized by 1/sqrt((x*x + y*y) + z*z). A bone past the palette
 // draws with the identity.
 void blend(const SkinVertex& v, const Palette& palette, float pos[3], float normal[3]);
@@ -111,21 +113,37 @@ size_t pose(const std::vector<gt3r::scene::Mesh>& bind, const SkinTable& table, 
 // arithmetic per vertex.
 class BoundSkin {
 public:
+    struct Bounds {
+        gt3r::render::Vec3 center{0, 0, 0};
+        float radius = 0;
+    };
+
     BoundSkin() = default;
     BoundSkin(const std::vector<gt3r::scene::Mesh>& bind, const SkinTable& table);
     // `out` the bound meshes moved by the palette (each transform the identity). `out` as a
     // previous call left it: only the positions and normals are written.
     void pose(const Palette& palette, std::vector<gt3r::scene::Mesh>& out) const;
+    // Poses directly into a flattened vertex buffer matching GpuModel::update_vertices() order,
+    // avoiding per-frame mesh vector copies and flattening passes. When `mesh_bounds` is non-null,
+    // computes a bounding sphere per mesh for frustum/far culling.
+    void pose_flat(const Palette& palette, std::vector<gt3r::scene::Vertex>& out,
+                   std::vector<Bounds>* mesh_bounds = nullptr) const;
+    bool empty() const { return meshes_.empty(); }
     size_t skinned() const { return skinned_.size(); }
+    size_t vertex_count() const { return flat_vertices_.size(); }
 
 private:
     struct Skinned {
         std::array<u32, 4> bones{};
         float w[4] = {0, 0, 0, 0}, p[3] = {0, 0, 0}, n[3] = {0, 0, 0};
         float bind_normal[3] = {0, 0, 0}; // kept when the blended normal has no length
+        u8 active = 0;                    // number of non-zero bone weights packed at front (0..4)
     };
-    std::vector<gt3r::scene::Mesh> meshes_; // the posed meshes' start: fixed vertices placed
-    std::vector<std::pair<u32, u32>> where_; // per skinned vertex: its mesh and vertex
+    std::vector<gt3r::scene::Mesh> meshes_;          // the posed meshes' start: fixed vertices placed
+    std::vector<std::pair<u32, u32>> where_;         // per skinned vertex: its mesh and vertex
+    std::vector<gt3r::scene::Vertex> flat_vertices_; // flattened bind vertices (fixed verts transformed)
+    std::vector<u32> flat_index_;                    // per skinned vertex: index into flat_vertices_
+    std::vector<std::pair<u32, u32>> mesh_ranges_;   // per mesh: (first_vertex, count) in flat_vertices_
     std::vector<Skinned> skinned_;
 };
 

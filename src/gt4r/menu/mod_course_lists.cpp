@@ -7,11 +7,16 @@
 // course and the original courses' ("road") for any other. A mod course r_<label> beside a mod course <label> is its reverse:
 // the pages then ask for the direction, as for the disc's.
 //
+// A course with a week (`[menu] week`) is opened on that week of the calendar as the disc's are, with the map's notice
+// (GTmodeProject::PresentTimeData).
+//
 // CourseData's all_crslist is left as it is: the game's completion and its record pages count its courses.
 
 #include "gt4r/menu/course_art.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/runtime_internal.h"
+
+#include "base/config.h"
 
 #include <algorithm>
 
@@ -26,13 +31,13 @@ namespace {
 using ModCourse = db::SpecDb::ModCourse;
 
 struct Page {
-    const char *category, *arcade, *hall; // `category` of a mod course; CourseData's list; EventData's
+    const char *category, *arcade, *hall, *notice; // `category` of a mod course; CourseData's list; EventData's; the map's notice
 };
 constexpr Page kPages[] = {
-    {"circuit", "real_crslist", "RealCircuitList"},
-    {"city", "city_crslist", "CityCourseList"},
-    {"road", "road_crslist", "RoadTrackList"},
-    {"dirt", "dirt_crslist", "DirtAndSnowList"},
+    {"circuit", "real_crslist", "RealCircuitList", "real"},
+    {"city", "city_crslist", "CityCourseList", "city"},
+    {"road", "road_crslist", "RoadTrackList", "road"},
+    {"dirt", "dirt_crslist", "DirtAndSnowList", "dirt"},
 };
 
 std::vector<Value>* list_of(const std::shared_ptr<Module>& m, const char* name) {
@@ -66,7 +71,12 @@ Value course_entry(GameNatives& n, const ModCourse& c, const std::string& key, b
     auto o = std::make_shared<Object>("ArcadeCourse");
     Runtime* rt = &n.rt;
     o->set("code", Value::string(key));
-    o->property("length", [rt, label = c.label] { return Value::number(course_road(*rt, label).length); });
+    // (the small .ad first: a course file can have hundreds of megabytes)
+    if (c.menu.length > 0) o->set("length", Value::number(c.menu.length));
+    else o->property("length", [rt, label = c.label, open = c.no_lap] {
+        const float line = db::mod_course_line_length(label, open, rt->reader());
+        return Value::number(line > 0 ? line : course_road(*rt, label).length);
+    });
     if (c.height > 0) o->set("height", Value::number(c.height));
     else o->property("height", [rt, label = c.label] { return Value::number(course_road(*rt, label).height); });
     o->set("has_reverse", Value::integer(has_reverse));
@@ -109,9 +119,41 @@ void add_left_out_courses(GameNatives& n) {
     }
 }
 
+// The mods' courses with a week on PresentTimeData's lists, after the disc's.
+void add_course_weeks(GameNatives& n) {
+    Database& d = n.db();
+    script::Vm& vm = n.rt.vm();
+    const std::shared_ptr<Module> courses = vm.lookup("GTmodeProject::CourseData").as<Module>(), events = vm.lookup("GTmodeProject::EventData").as<Module>();
+    const auto presents = vm.lookup("GTmodeProject::PresentTimeData").as<Module>();
+    std::vector<Value>*condition = list_of(presents, "condition_carlist"), *detail = list_of(presents, "detail_carlist"), *type = list_of(presents, "type_carlist"),
+                       *content = list_of(presents, "content_carlist"), *content2 = list_of(presents, "content2_carlist");
+    if (!condition || !detail || !type || !content || !content2 || content2->size() != condition->size()) return;
+    if (!n.mod_time_presents.empty() && condition->size() == n.disc_time_presents + n.mod_time_presents.size()) return; // (on them already)
+    n.disc_time_presents = condition->size(), n.mod_time_presents.clear();
+    for (const ModCourse& c : d.db->mod_courses()) {
+        if (!c.loaded() || c.menu.week <= 0 || (c.label.starts_with("r_") && d.db->mod_course(c.label.substr(2)))) continue;
+        condition->push_back(Value::string("weeks")), detail->push_back(Value::string(std::to_string(c.menu.week))), type->push_back(Value::string("course"));
+        content->push_back(Value::string(c.label)), content2->push_back(Value::string(page_of(vm, c, courses, events).notice));
+        n.mod_time_presents.push_back(mod_course_mark(c.label));
+    }
+    for (const char* count : {"condition_carnum", "detail_carnum", "type_carnum", "content_carnum", "content2_carnum"})
+        if (const auto v = presents->find(count)) v->value = Value::integer(s32(condition->size()));
+}
+
 } // namespace
 
-void add_mod_courses_to_lists(GameNatives& n, const std::shared_ptr<Module>&) {
+const ModCourse* mod_course(Database& d, const std::string& label) { return d.db ? d.db->mod_course(label) : nullptr; }
+
+std::string mod_course_mark(const std::string& label) { return "course:" + label; }
+
+bool mod_course_open(Database& d, const GameState& s, const std::string& label) {
+    const ModCourse* c = mod_course(d, label);
+    if (!c) return false;
+    if (const ModCourse* forward = label.starts_with("r_") ? mod_course(d, label.substr(2)) : nullptr) c = forward;
+    return c->menu.week <= 0 || s.mod_race_units.count(mod_course_mark(c->label)) != 0;
+}
+
+void add_mod_courses_to_lists(GameNatives& n) {
     Database& d = n.db();
     if (!d.db || d.db->prologue()) return;
     script::Vm& vm = n.rt.vm();
@@ -148,15 +190,18 @@ void add_mod_courses_to_lists(GameNatives& n, const std::shared_ptr<Module>&) {
             }
         }
     }
+    add_course_weeks(n);
 }
 
-void add_mod_course_texts(Runtime& rt, const ModCourse& c, const std::string& name) {
+void add_mod_course_texts(Runtime& rt, const ModCourse& c, const std::string& name, const std::string& short_name) {
     for (const char* page : {"CourseName", "CourseNameTitle", "CourseNameCaption"}) rt.add_text(page, c.label, name);
     // Under the thumbnails of Arcade's course strip, a card 80 wide.
     constexpr size_t kShort = 16;
-    rt.add_text("CourseNameShort", c.label, !c.short_name.empty() ? c.short_name : name.size() > kShort ? cut_name(name, kShort - 2) + "..." : name);
-    // Gran Turismo mode's course page asks for its text as one key (translate(ROOT, "CRSINFO|<label>")).
-    rt.add_text({}, "CRSINFO|" + c.label, c.description);
+    rt.add_text("CourseNameShort", c.label, !short_name.empty() ? short_name : name.size() > kShort ? cut_name(name, kShort - 2) + "..." : name);
+    // Gran Turismo mode's course page asks for its text as one key (translate(ROOT, "CRSINFO|<label>")), any project's page.
+    const std::string key = "CRSINFO|" + c.label;
+    rt.add_text({}, key, c.description);
+    for (const auto& [lang, text] : c.menu.descriptions) rt.add_localized_text({}, key, lang, text);
 }
 
 } // namespace gt4r::menu

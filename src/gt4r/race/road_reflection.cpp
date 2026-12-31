@@ -16,12 +16,7 @@ namespace scene = gt3r::scene;
 
 namespace {
 
-float rdf(ByteSpan d, size_t o) {
-    u32 v = rd32(d, o);
-    float f;
-    std::memcpy(&f, &v, 4);
-    return f;
-}
+float rdf(ByteSpan d, size_t o) { return gt3r::read_le<float>(d, o); }
 
 constexpr u32 kQuadFlags = scene::kUnlit | scene::kNoDepthWrite | scene::kDoubleSided;
 
@@ -29,7 +24,6 @@ std::unique_ptr<render::GpuModel> make_quad(render::GpuContext& ctx, const std::
                                             const std::array<std::array<float, 2>, 4>& uv, u32 color, u32 flags) {
     scene::Model m;
     scene::Mesh mesh;
-    mesh.name = "quad";
     for (int i = 0; i < 4; ++i) {
         scene::Vertex v;
         v.pos[0] = pos[size_t(i)].x, v.pos[1] = pos[size_t(i)].y, v.pos[2] = pos[size_t(i)].z;
@@ -41,11 +35,9 @@ std::unique_ptr<render::GpuModel> make_quad(render::GpuContext& ctx, const std::
     mesh.indices = {0, 1, 2, 0, 2, 3};
     scene::Primitive p;
     p.index_count = 6;
-    p.texture = -1;
     p.flags = flags;
     mesh.primitives.push_back(p);
     m.meshes.push_back(std::move(mesh));
-    m.compute_bounds();
     return std::make_unique<render::GpuModel>(ctx, m);
 }
 
@@ -67,12 +59,38 @@ std::array<u8, 3> road_reflection_color(ByteSpan env0) {
     return c;
 }
 
+bool has_road_reflection(const course::CourseFile& file, ByteSpan data) {
+    return mdls::is_mdls(file.section(data, course::kSlotReflection)) || mdls::is_mdls(file.section(data, course::kSlotSkyReflection));
+}
+
+Bytes road_reflection_course(const course::CourseFile& file, ByteSpan data, const mdls::Scene& scene) {
+    Bytes out(48 * 4, 0);
+    auto put = [&](int slot, ByteSpan bytes) {
+        if (bytes.empty()) return;
+        while (out.size() & 15) out.push_back(0);
+        const u32 at = u32(out.size());
+        std::memcpy(out.data() + size_t(slot) * 4, &at, 4);
+        out.insert(out.end(), bytes.begin(), bytes.end());
+    };
+    if (mdls::is_mdls(file.section(data, course::kSlotReflection))) {
+        put(course::kSlotReflection, mdls::to_gtm1(file.section(data, course::kSlotReflection), nullptr, scene));
+        put(course::kSlotReflection + 1, file.section(data, course::kSlotReflection + 1));
+    } else {
+        put(course::kSlotReflection, mdls::to_gtm1(file.section(data, course::kSlotSkyReflection), nullptr, scene));
+    }
+    if (mdls::is_mdls(file.section(data, course::kSlotReflectionMask))) {
+        put(course::kSlotReflectionMask, mdls::to_gtm1(file.section(data, course::kSlotReflectionMask), nullptr, scene));
+        put(course::kSlotReflectionMask + 1, file.section(data, course::kSlotReflectionMask + 1));
+    }
+    return out;
+}
+
 RoadReflection::RoadReflection() = default;
 RoadReflection::~RoadReflection() = default;
 
-bool RoadReflection::load(render::GpuContext& ctx, const gt3r::Vfs& vfs, ByteSpan course, ByteSpan env0, bool gt4) {
+bool RoadReflection::load(render::GpuContext& ctx, const gt3r::Vfs& vfs, ByteSpan course, ByteSpan env0, bool gt4, bool scenery) {
     ctx_ = &ctx;
-    gt4_ = gt4;
+    gt4_ = gt4, scenery_ = scenery;
     blur_ = 0;
     blur_quad_.reset();
     for (Composite& c : composites_) c = Composite{};
@@ -101,9 +119,6 @@ SDL_GPUTexture* RoadReflection::render(render::View3D& v, const render::Mat4& vi
     if (!t || !blur_quad_) return t;
     render::DrawOptions bo;
     for (float& c : bo.clear) c = 0;
-    bo.fog = false;
-    bo.frustum_cull = false;
-    bo.sort_blended = false;
     for (int k = 0; k < blur_; ++k) { // (the engine's picture is its slot 0; the passes take 1 and 2 by turns)
         render::DrawItem it{blur_quad_.get(), {}, 0};
         it.texture = t;

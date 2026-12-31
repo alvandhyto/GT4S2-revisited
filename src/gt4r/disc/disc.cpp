@@ -211,6 +211,7 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
             disc->volumes_.push_back(std::move(v));
         }
     info.specii = elf_program && std::any_of(files.begin(), files.end(), [](const ImageFile& f) { return f.path.starts_with("carsound/exh0/"); });
+    if (info.specii) info.mod = DiscMod::SpecII;
     // (the patch by a car of its own, the Veyron's model)
     info.psp_cars = info.specii && std::any_of(files.begin(), files.end(), [](const ImageFile& f) { return f.path == "car/lod/buga0002"; });
     if (online && !info.specii) throw DiscMessage(kOnlineBeta);

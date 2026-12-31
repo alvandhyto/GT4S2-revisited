@@ -91,6 +91,7 @@ class PitStops {
 public:
     PitStops(const Field& field, const Program& program, size_t cars, PitHooks hooks = {}, PitRace race = {});
 
+    bool available() const { return race_.pits && !line_.dist.empty(); }
     // B-spec's pit command (0x3F19E0 command 6) or any request: the car goes in at the pit lane's entry.
     void request(size_t car) { if (car < cars_.size()) cars_[car].flags |= 8; }
     // The pit command as the program takes it (0x3F19E0 command 6): not before the car's first crossing nor once its laps are run
@@ -131,10 +132,11 @@ public:
     const PitCar& car(size_t i) const { return cars_[i]; }
     PitCar& car(size_t i) { return cars_[i]; }
     // The pit message (F +0x5FA) for the race display: 0x35ACD8's codes.
-    int message(size_t i) const { return cars_[i].status; }
+    int message(size_t i) const { return flow_.shown(cars_[i]); }
     // The stops each car made (0x35AD10: cond + 0xD9E4 + 2 i) and the record of its last four, newest first (cond + 0xD9F0 +
     // 8 i: the lap of the stop, 0x343B50; + 0xDA20 + 8 i: the tires fitted, front and rear, -1 none).
     int stops(size_t i) const { return stops_[i]; }
+    void set_refuel_rate(u8 rate) { if (rate) race_.refuel_rate = rate; }
     struct StopRecord {
         int lap = 0;
         int front = -1, rear = -1;
@@ -151,6 +153,7 @@ private:
     PitRace race_;
     StepRate rate_ = StepRate::current(); // (the race's, as it was set up)
     bool japan_ = false; // SCPS-17001 v1.05's program
+    bool online_test_ = false; // SCUS-97436 v1.00's (its lines' count, 0x20F188, answers 0 in a race without pit stops)
     std::vector<PitCar> cars_;
     std::vector<F> last_d_;
     std::vector<int> last_lap_, stops_, lap_state_;

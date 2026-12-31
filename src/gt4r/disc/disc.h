@@ -21,6 +21,12 @@ enum class Game : u8 {
 };
 const char* game_name(Game g);
 
+// A mod made into a disc image of its own that the game knows by its program.
+enum class DiscMod : u8 {
+    None,
+    SpecII, // Gran Turismo 4 Spec II, with or without more cars (DiscInfo::specii)
+};
+
 struct DiscInfo {
     std::string serial;   // "SCUS_973.28" from SYSTEM.CNF BOOT2
     std::string version;  // SYSTEM.CNF VER
@@ -28,6 +34,7 @@ struct DiscInfo {
     std::string volume_id;
     Game game = Game::GT4;
     bool specii = false; // Spec II, with or without more cars: its ELF (GT4 Online's), GT4 assets and v7 scripts
+    DiscMod mod = DiscMod::None; // the same, for the code shared with GT4 Revisited: SpecII exactly when `specii`
     bool psp_cars = false; // Spec II with the "PSP cars" patch
     bool lm_restoration = false; // Spec II with the "LM Restoration" patch, whatever other patch is with it
     bool verified = false; // a release in the tested list with that release's files

@@ -3,6 +3,8 @@
 // docs/formats/save.md ("The car record") and docs/formats/menu.md ("A car") say what each does.
 
 #include "gt4r/formats/db/mod_car_parts.h"
+#include "gt4r/formats/db/shop_parts.h"
+#include "gt4r/menu/campaign_menus.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/faces_car.h"
 #include "gt4r/menu/runtime.h"
@@ -33,8 +35,6 @@ using script::Vm;
 
 namespace {
 
-u16 r16(ByteSpan r, size_t o) { return r.size() >= o + 2 ? u16(r[o] | r[o + 1] << 8) : 0; }
-u32 r32(ByteSpan r, size_t o) { return r.size() >= o + 4 ? u32(r[o]) | u32(r[o + 1]) << 8 | u32(r[o + 2]) << 16 | u32(r[o + 3]) << 24 : 0; }
 u64 r64(const u8* p) {
     u64 v;
     std::memcpy(&v, p, 8);
@@ -42,52 +42,8 @@ u64 r64(const u8* p) {
 }
 void w64(u8* p, u64 v) { std::memcpy(p, &v, 8); }
 
-// The parts types (the database's table ids) as the program's tables have them (0x6A7C28
-// categories, 0x6A7C08 the stock part is a row, 0x44A218 reversible, 0x44A250 removable,
-// 0x43F270 the first owned bit, the row's category byte, 0x44A2E0 the price column).
-struct PartsType {
-    int categories;
-    bool stock_row, reversible, removable;
-    int owned_from;   // -1: none
-    int category_at;  // the row's byte; -1: none
-    int price_at;     // -1: none
-    int price_bytes;
-    u32 slot;         // the equipment record's place of the part
-};
-const PartsType kTypes[32] = {
-    {0, false, false, false, -1, -1, -1, 0, 0x00},   // 0 the car
-    {2, true, true, false, 0, 0x02, 0x00, 2, 0x20},  // 1 BRAKE
-    {2, true, true, false, 2, 0x02, 0x00, 2, 0x28},  // 2 BRAKECONTROLLER
-    {5, true, true, false, 4, 0x0E, 0x0C, 2, 0x50},  // 3 SUSPENSION
-    {2, true, true, false, 9, 0x02, 0x00, 2, 0xE0},  // 4 ASCC
-    {2, true, true, false, 11, 0x02, 0x00, 2, 0xE8}, // 5 TCSC
-    {0, true, false, false, -1, -1, -1, 0, 0x30},    // 6 CHASSIS
-    {0, true, false, false, -1, 0x0A, -1, 0, 0x80},  // 7 RACINGMODIFY
-    {4, false, false, false, 13, 0x04, 0x02, 2, 0x78}, // 8 LIGHTWEIGHT
-    {0, true, false, false, -1, -1, -1, 0, 0x70},    // 9 STEER
-    {2, true, true, false, 17, 0x0E, 0x0C, 2, 0x40}, // 10 DRIVETRAIN
-    {4, true, true, false, 19, 0x22, 0x20, 2, 0x48}, // 11 GEAR
-    {0, true, false, false, -1, -1, -1, 0, 0x38},    // 12 ENGINE
-    {4, false, true, true, 23, 0x08, 0x00, 4, 0xA8}, // 13 NATUNE
-    {6, true, true, false, 27, 0x08, 0x00, 4, 0xB0}, // 14 TURBINEKIT
-    {2, false, false, false, 33, 0x06, 0x04, 2, 0x88}, // 15 PORTPOLISH
-    {2, false, false, false, 35, 0x06, 0x04, 2, 0x90}, // 16 ENGINEBALANCE
-    {2, false, false, false, 37, 0x06, 0x04, 2, 0x98}, // 17 DISPLACEMENT
-    {2, false, true, true, 39, 0x06, 0x04, 2, 0xA0},   // 18 COMPUTER
-    {3, false, true, true, 41, 0x06, 0x04, 2, 0xD8},   // 19 INTERCOOLER
-    {4, false, true, true, 44, 0x06, 0x04, 2, 0xD0},   // 20 MUFFLER
-    {4, true, true, false, 48, 0x02, 0x00, 2, 0xC0},   // 21 CLUTCH
-    {4, false, true, true, 52, 0x02, 0x00, 2, 0xB8},   // 22 FLYWHEEL
-    {2, false, true, true, 56, 0x02, 0x00, 2, 0xC8},   // 23 PROPELLERSHAFT
-    {6, true, true, false, 58, 0x02, 0x00, 2, 0x58},   // 24 LSD
-    {13, true, true, false, 64, 0x3A, 0x38, 2, 0x60},  // 25 FRONTTIRE
-    {13, true, true, false, 77, 0x38, -1, 0, 0x68},    // 26 REARTIRE
-    {2, false, true, true, 90, 0x04, 0x02, 2, 0xF8},   // 27 NOS
-    {2, false, true, true, 92, 0x06, 0x04, 2, 0x108},  // 28 SUPERCHARGER
-    {0, false, false, false, -1, -1, -1, 0, 0xF0},     // 29 WHEEL
-    {0, false, false, false, -1, -1, -1, 0, 0x100},    // 30 WING
-    {2, false, false, false, 94, -1, -1, 0, 0x168},    // 31 the body's stiffness work
-};
+using db::PartsType;
+using db::kTypes;
 constexpr u64 kStiffness = make_code(31, 0); // the stiffness "part"
 constexpr u32 kStiffnessPrice = 30000;       // 0x44A458
 
@@ -269,7 +225,9 @@ bool set_car(Database& d, CarRecord& r, const std::string& label, int paint) {
     const ByteSpan car = d.car_row(label);
     const bool strange = car.size() > 0x11 && car[0x11] >= 100;
     const int paints = int(d.spec(label).paints.size());
-    eq.bytes[0x18] = u8(paint >= 0 && paint < std::max(paints, 1) ? paint : 0);
+    // (a livery's paint choice too, past the car's own paints: race/car_liveries.h; the byte is read signed)
+    const bool livery = paint >= paints && paint <= 0x7F && race::livery_of_pick(*d.db, label, paint);
+    eq.bytes[0x18] = u8(livery || (paint >= 0 && paint < std::max(paints, 1)) ? paint : 0);
     eq.bytes[0x166] = strange;
     for (int s = 0; s < 3; ++s) std::memcpy(r.sheet(s), eq.bytes.data(), CarRecord::kSheet);
     for (int c = 0; c < 4; ++c) r.set_wheel(c, -1);
@@ -482,6 +440,9 @@ void add_car_members(GameNatives& n, CarObject* car) {
     car->method("getColorName", [c, np, spec](Vm&, const Value&, Args a) {
         const std::vector<Database::Paint>& paints = spec().paints;
         const s32 i = a.empty() ? c->paint_choice() : dealer_paint_choice(*np, c->label, arg_int(a, 0));
+        // (the car's own paint, as the garage's pages ask for it: a livery's name)
+        if (a.empty() && db().db)
+            if (const gt3r::race::CustomPaint* l = race::livery_of_pick(*db().db, c->label, i)) return text(l->name.empty() ? std::string("Livery") : l->name);
         if (const gt3r::race::CustomPaint* l = gt3r::race::custom_paints()->at(gt3r::to_lower(c->label), i)) return text(l->name);
         return text(i >= 0 && size_t(i) < paints.size() ? paints[size_t(i)].name : std::string());
     });
@@ -492,6 +453,8 @@ void add_car_members(GameNatives& n, CarObject* car) {
         return number(page && page->name == "CarPaintRoot" ? -1 : pick);
     });
 
+    // The drivetrain of the car's current sheet (getDTrain / getDTrainType, 0x12C680 / 0x12C818 on the online public test).
+    auto train_name = [c, db] { return drivetrain_name(db(), *c); };
     // The catalog's figures (the car as sold).
     auto train_name = [c, db] { return drivetrain_name(db(), *c); };
     car->method("getDTrainType", [train_name](Vm&, const Value&, Args) { return text(train_name()); });
@@ -583,7 +546,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
     car->method("getGarageIndex", [c](Vm&, const Value&, Args) { return number(c->garage_slot); });
     car->property("rideHistory", [c] { return number(c->ride_history); });
     car->method("dump", [](Vm&, const Value&, Args) { return Value{}; });
-    car->method("copyFrom", [c, np](Vm& vm, const Value&, Args a) {
+    car->method("copyFrom", [c](Vm&, const Value&, Args a) {
         if (a.empty()) return Value{};
         if (const std::shared_ptr<CarObject> o = std::dynamic_pointer_cast<CarObject>(a[0].p)) {
             const CarHandle& from = *o->car;
@@ -593,7 +556,6 @@ void add_car_members(GameNatives& n, CarObject* car) {
             c->ride_history = from.ride_history, c->garage_slot = from.garage_slot;
             c->own_livery = o->car->livery();
         }
-        (void)vm, (void)np;
         return Value{};
     });
 
@@ -718,7 +680,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
     // removable type (0x44A250: 13, 18, 19, 20, 22, 23, 27, 28) that has none takes it off the sheet in use (0x446AE0).
     // The parts that cannot be undone (8, 15, 16, 17), the wheel and the wing go on all three sheets, the others on the sheet
     // in use with their settings' defaults from the part's row.
-    auto set_parts = [rec, parts, db, update](Vm&, const Value&, Args a) {
+    auto set_parts = [rec, parts, db](Vm&, const Value&, Args a) {
         const int t = arg_int(a, 0), cat = arg_int(a, 1);
         const PartsType* p = type_of(t);
         if (!p) return Value{};
@@ -884,16 +846,20 @@ void add_car_members(GameNatives& n, CarObject* car) {
 
     // ---- Used cars: makeUsed(seed, [paint = -1], [meters = -1]) (0x440FB8). The arguments as the program
     // takes them (their toInt: the lots pass their paints as text, "3").
-    car->method("makeUsed", [c, rec, db](Vm&, const Value&, Args a) {
+    // A campaign can list the same model several times with different prices.
+    // Keep the offer with this showroom object. A garage car always has its own resale value.
+    auto asking = n.config.campaign ? std::make_shared<std::optional<int>>() : nullptr;
+    car->method("makeUsed", [c, rec, db, np, asking](Vm&, const Value&, Args a) {
         auto whole = [&a](size_t i, s32 otherwise) {
             if (i < a.size() && a[i].kind == script::Kind::String) return s32(std::strtol(a[i].as_string().c_str(), nullptr, 10));
             return arg_int(a, i, otherwise);
         };
         using gt3r::ee::F;
-        ProgramRandom random{u32(whole(0, 0))};
+        s32 seed = whole(0, 0), paint = whole(1, -1), meters = whole(2, -1);
+        if (asking) *asking = campaign_make_used(*np, seed, paint, meters);
+        ProgramRandom random{u32(seed)};
         // 0x5792F0: lo + (hi - lo) x a draw.
         auto between = [&random](F lo, F hi) { return (hi - lo) * F(random.next01()) + lo; };
-        s32 paint = whole(1, -1), meters = whole(2, -1);
         CarRecord& r = rec();
         Database& d = db();
         if (paint < 0) paint = gt3r::ee::to_int(between(F::raw(0), gt3r::ee::int_to_f(s32(d.spec(c->label).paints.size()))));
@@ -930,7 +896,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
         const s32 price = s32(r32(d.car_row(c->label), 0x08));
         return gt3r::ee::to_int(gt3r::ee::int_to_f(price) * factor);
     };
-    car->method("getUsedPrice", [used_price](Vm&, const Value&, Args) { return number(used_price()); });
+    car->method("getUsedPrice", [used_price, asking](Vm&, const Value&, Args) { return number(asking && *asking ? **asking : used_price()); });
     // getUsedSellPrice (0x4411F0): a quarter of it.
     car->method("getUsedSellPrice", [used_price](Vm&, const Value&, Args) {
         return number(gt3r::ee::to_int(gt3r::ee::int_to_f(used_price()) * gt3r::ee::F::raw(0x3E800000)));
@@ -941,25 +907,28 @@ void add_car_members(GameNatives& n, CarObject* car) {
     auto row_of = [rec, db](int type) { return sheet_row(db(), rec(), type); };
     auto get_byte = [rec](u32 at) { return number(rec().active()[at]); };
     auto put_byte = [rec](u32 at, s32 v) { rec().active()[at] = u8(v); };
+    // get<name>Setting(index) and set<name>Setting(index, value) on `count` bytes from `at` (another index: -1, nothing set).
+    auto byte_settings = [&](const std::string& name, u32 at, s32 count) {
+        car->method("get" + name + "Setting", [get_byte, at, count](Vm&, const Value&, Args a) {
+            const s32 i = arg_int(a, 0);
+            return i >= 0 && i < count ? get_byte(at + u32(i)) : number(-1);
+        });
+        car->method("set" + name + "Setting", [put_byte, at, count](Vm&, const Value&, Args a) {
+            if (const s32 i = arg_int(a, 0); i >= 0 && i < count) put_byte(at + u32(i), arg_int(a, 1));
+            return Value{};
+        });
+    };
     car->method("getBrakeControllerRange", [row_of](Vm&, const Value&, Args) {
         const ByteSpan r = row_of(2);
         auto b = [&](size_t o) { return s32(o < r.size() ? r[o] : 0); };
         return int_array({b(3), b(4), b(5), b(7), b(8), b(9)});
     });
-    car->method("getBrakeControllerSetting", [get_byte](Vm&, const Value&, Args a) { return arg_int(a, 0) == 1 ? get_byte(0x130) : arg_int(a, 0) == 0 ? get_byte(0x12F) : number(-1); });
-    car->method("setBrakeControllerSetting", [put_byte](Vm&, const Value&, Args a) {
-        if (arg_int(a, 0) == 0 || arg_int(a, 0) == 1) put_byte(arg_int(a, 0) ? 0x130 : 0x12F, arg_int(a, 1));
-        return Value{};
-    });
+    byte_settings("BrakeController", 0x12F, 2);
     car->method("getDriveTrainRange", [row_of](Vm&, const Value&, Args) {
         const ByteSpan r = row_of(10);
         return int_array({s32(r.size() > 0x12 ? r[0x12] : 0), s32(r.size() > 0x13 ? r[0x13] : 0)});
     });
-    car->method("getDriveTrainSetting", [get_byte](Vm&, const Value&, Args a) { return arg_int(a, 0) == 0 ? get_byte(0x12E) : number(-1); });
-    car->method("setDriveTrainSetting", [put_byte](Vm&, const Value&, Args a) {
-        if (arg_int(a, 0) == 0) put_byte(0x12E, arg_int(a, 1));
-        return Value{};
-    });
+    byte_settings("DriveTrain", 0x12E, 1);
     car->method("getRacingModifyRange", [row_of, rec, db](Vm&, const Value&, Args) {
         const ByteSpan r = row_of(7);
         auto b = [&](size_t o) { return s32(o < r.size() ? r[o] : 0); };
@@ -971,11 +940,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
         }
         return int_array({v[0], v[1], v[2], v[3]});
     });
-    car->method("getRacingModifySetting", [get_byte](Vm&, const Value&, Args a) { return arg_int(a, 0) == 1 ? get_byte(0x132) : arg_int(a, 0) == 0 ? get_byte(0x131) : number(-1); });
-    car->method("setRacingModifySetting", [put_byte](Vm&, const Value&, Args a) {
-        if (arg_int(a, 0) == 0 || arg_int(a, 0) == 1) put_byte(arg_int(a, 0) ? 0x132 : 0x131, arg_int(a, 1));
-        return Value{};
-    });
+    byte_settings("RacingModify", 0x131, 2);
     car->method("getLSDRange", [row_of](Vm&, const Value&, Args) {
         const ByteSpan r = row_of(24);
         std::vector<Value> out;
@@ -1029,11 +994,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
         auto b = [&](size_t o) { return s32(o < r.size() ? r[o] : 0); };
         return int_array({b(6), b(7), b(8)});
     });
-    car->method("getTCSCSetting", [get_byte](Vm&, const Value&, Args a) { return arg_int(a, 0) == 0 ? get_byte(0x156) : number(-1); });
-    car->method("setTCSCSetting", [put_byte](Vm&, const Value&, Args a) {
-        if (arg_int(a, 0) == 0) put_byte(0x156, arg_int(a, 1));
-        return Value{};
-    });
+    byte_settings("TCSC", 0x156, 1);
     car->method("getASCCRange", [row_of](Vm&, const Value&, Args) {
         const ByteSpan r = row_of(4);
         std::vector<Value> out;
@@ -1060,11 +1021,7 @@ void add_car_members(GameNatives& n, CarObject* car) {
         auto b = [&](size_t o) { return s32(o < r.size() ? r[o] : 0); };
         return int_array({b(5), b(6), b(7)});
     });
-    car->method("getNOSSetting", [get_byte](Vm&, const Value&, Args a) { return arg_int(a, 0) == 0 ? get_byte(0x167) : number(-1); });
-    car->method("setNOSSetting", [put_byte](Vm&, const Value&, Args a) {
-        if (arg_int(a, 0) == 0) put_byte(0x167, arg_int(a, 1));
-        return Value{};
-    });
+    byte_settings("NOS", 0x167, 1);
     // Gears: 0 reverse, 1 .. 7 the gears, 8 the final drive (x 1000, u16), 9 the slider (u8),
     // 10 the final drive the slider's set was made with.
     auto gear_at = [](s32 i) -> u32 { return i == 0 ? 0x110 : i >= 1 && i <= 7 ? 0x110 + 2 * u32(i) : i == 8 ? 0x128 : i == 9 ? 0x12A : i == 10 ? 0x12C : 0; };
@@ -1198,10 +1155,13 @@ void add_car_members(GameNatives& n, CarObject* car) {
     car->method("getRedLine", engine_speed(0x110));
 }
 
-// The catalog's drivetrain (the car as sold).
+// The sheet's DRIVETRAIN row, +0x0F 1 and +0x10 the kind, as the catalog's (a drivetrain part fitted, Spec II's VCD controller,
+// makes it that row's); a sheet without one, the catalog's.
 std::string drivetrain_name(Database& d, const CarHandle& c) {
     static const char* const kinds[] = {"FR", "FF", "4WD", "MR", "RR"};
-    const int t = d.spec(c.label).drivetrain;
+    int t = d.spec(c.label).drivetrain;
+    if (const u64 code = sheet_part(c.record().active(), 10); code != kNoCode && d.db)
+        if (const ByteSpan r = db::part_row(*d.db, db::PartId(code)); r.size() > 0x10) t = r[0x0F] == 1 ? r[0x10] : -1;
     return t >= 0 && t < 5 ? kinds[t] : "--";
 }
 

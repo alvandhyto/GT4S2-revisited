@@ -233,7 +233,7 @@ LobbyRow native_row(const PageRow& r) {
     o.arrows = bool(r.change), o.opens = bool(r.press), o.mark = bool(r.other);
     o.part = int(std::clamp(r.fraction, 0.0f, 1.0f) * 1000.0f + 0.5f);
     if (r.color >= 0) o.color = r.color, o.extra = "swatch";
-    if (r.change) o.choices = r.options, o.choice = r.options.empty() ? -1 : int(r.option);
+    if (r.change) o.choices = r.options, o.choice = r.options.empty() ? -1 : int(r.current);
     // The line of help: what is said of it, or all of a text its row may have cut.
     if (!r.help.empty()) o.note = r.help;
     else if (r.kind == Kind::Info) o.note = r.value.empty() ? r.label : r.label.empty() ? r.value : r.label + ": " + r.value;

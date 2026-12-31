@@ -167,14 +167,8 @@ void sweep_segment(Body& b, const Walls& walls, int P, const EndPoints& ends) {
         const F c1 = (m1x * ey) - (m1y * ex);
         const F a1 = (m1x * ry) - (m1y * rx);
         const F a2 = (m2x * (ay - p2.sy)) - (m2y * (ax - p2.sx));
-        if (c1 < kZero) {
-            if (kZero < a1) continue;
-            if (kZero < a2) continue;
-        }
-        if ((m2x * ey) - (m2y * ex) < kZero) {
-            if (a1 < kZero) continue;
-            if (a2 < kZero) continue;
-        }
+        if (c1 < kZero && kZero < a1) continue;
+        if ((m2x * ey) - (m2y * ex) < kZero && a2 < kZero) continue;
         if (a1 < kZero) continue;
         if (kZero < a2) continue;
         const F den = e0 - e1;
@@ -397,6 +391,35 @@ F pair_r2(const Body& a, int io, const Body& o) {
     return sum * sum;
 }
 
+// At pit exit, restore contact only when the two collision outlines are disjoint. Each
+// convex outline runs counterclockwise. An edge with all of the other car to its right
+// separates them, even for cars merging at different headings.
+bool separates(const Body& a, const Body& b) {
+    for (size_t i = 0; i < a.p.size(); ++i) {
+        const Point& p = a.p[i];
+        const Point& q = a.p[(i + 1) % a.p.size()];
+        const F dx = q.sx - p.sx, dy = q.sy - p.sy;
+        bool outside = true;
+        for (const Point& r : b.p)
+            if (dy * (r.sx - p.sx) < dx * (r.sy - p.sy)) {
+                outside = false;
+                break;
+            }
+        if (outside) return true;
+    }
+    return false;
+}
+
+bool overlaps_another(const Body& a, const std::vector<Body>& bodies) {
+    for (const Body& b : bodies) {
+        if (&a == &b || !same_level(a, b)) continue;
+        const F x = a.sx - b.sx, y = a.sy - b.sy, r = a.radius + b.radius;
+        if (r * r < x * x + y * y) continue;
+        if (!separates(a, b) && !separates(b, a)) return true;
+    }
+    return false;
+}
+
 // 0x45FAD0: the start points of o inside t's outline: the deepest along the line of the centres moves both bodies
 // half that each.
 void separate(std::vector<Body>& bd, int it, int io) {
@@ -453,6 +476,10 @@ void persist(std::vector<Body>& bd, int i) {
     for (Point& q : me.p) {
         if (!(q.flags & 2)) continue;
         Body& o = bd[size_t(q.other)];
+        if (o.pit_ghost) { // the other car entered the pits while this point was held on it
+            q.flags &= ~2u;
+            continue;
+        }
         const Point& p = o.p[size_t(q.edge)];
         const Point& n = o.p[size_t((q.edge + 1) & 7)];
         const F wx = q.sx - p.sx, wy = q.sy - p.sy, ex = n.sx - p.sx, ey = n.sy - p.sy;
@@ -555,8 +582,8 @@ void reset_hit(Body& b) {
     b.sensor = 0;
 }
 
-// 0x45D8E0: the walls of the box of the body's start and end points, then its earliest point or corner crossing (a
-// point first on a tie).
+// 0x45D8E0: the walls of the box of the body's start and end points, then its earliest point or corner crossing (on a
+// tie the first in the scan: point k, edge k, then point k + 1).
 bool wall_sweep(Body& b, const Walls& walls) {
     F xmin = b.p[0].sx, xmax = xmin, ymin = b.p[0].sy, ymax = ymin;
     for (size_t k = 0; k < 8; ++k) {
@@ -720,13 +747,15 @@ void point_response(Body& b, const Walls& walls, std::vector<Hit>* hits) {
     // 0x45E288
     const F nx = -b.uy, ny = b.ux;
     const F lnx = (r[0] * nx) + (r[2] * ny), lny = (r[1] * nx) + (r[3] * ny);
-    const F rwy = (r[0] * e.sy) + (r[1] * nlx), nrwx = (r[2] * e.sy) + (r[3] * nlx);
-    const F k = b.im + (((rwy * nx) + (nrwx * ny)) * ((-((e.sx * lny) - (e.sy * lnx))) * b.ii));
+    const F k = b.im + (((rpy * nx) + (nrx * ny)) * ((-((e.sx * lny) - (e.sy * lnx))) * b.ii));
     F j = kZero;
     if (!(k == kZero)) j = (-(kWallBounce + kOne) * ((vpx * nx) + (vpy * ny))) / k;
     const F jx = j * nx, jy = j * ny;
     b.strength = b.strength + (neg_if_negative(j) / kWallStrength);
-    if (hits) hits->push_back({b.car, 0, b.wk, neg_if_negative(j)});
+    if (hits) {
+        const Point& q = b.p[size_t(b.wk)];
+        hits->push_back({b.car, 0, b.wk, neg_if_negative(j), -1, q.sx, q.sy, jx, jy});
+    }
     record_hit(b, 0, neg_if_negative(j), -1);
     F fx, fy, fz;
     friction(b, jx, jy, vpx, vpy, fx, fy, fz);
@@ -755,7 +784,7 @@ void corner_response(Body& b, const Walls& walls, std::vector<Hit>* hits) {
     if (!(k == kZero)) j = (-(kWallBounce + kOne) * ((vpx * nx) + (vpy * ny))) / k;
     const F jx = j * nx, jy = j * ny;
     b.strength = b.strength + (neg_if_negative(j) / kWallStrength);
-    if (hits) hits->push_back({b.car, 0, b.we + 8, neg_if_negative(j)});
+    if (hits) hits->push_back({b.car, 0, b.we + 8, neg_if_negative(j), -1, W.x, -W.z, jx, jy});
     record_hit(b, 0, neg_if_negative(j), -1);
     F fx, fy, fz;
     friction(b, jx, jy, vpx, vpy, fx, fy, fz);
@@ -947,10 +976,7 @@ void build(Body& b, int car, F front, F rear, F width, F mass, F iz) {
         const F l = ee::sqrt((q.lx * q.lx) + (q.ly * q.ly));
         q.ux = q.lx / l;
         q.uy = q.ly / l;
-        q.flags = 0;
-        q.hit = 0;
         Edge& e = b.e[k];
-        e.x1c = 0;
         e.sx = q.lx, e.sy = q.ly, e.ex = n.lx, e.ey = n.ly;
         const F ex = n.lx - q.lx, ey = n.ly - q.ly, nex = -ex;
         const F len = ee::sqrt((ey * ey) + (nex * nex));
@@ -962,11 +988,6 @@ void build(Body& b, int car, F front, F rear, F width, F mass, F iz) {
     }
     b.radius = ee::sqrt(r2);
     b.enabled = 1;
-    b.sound_level = kZero;
-    b.have_points = 0;
-    b.rumble_steps = 0;
-    b.rumble_level = kZero;
-    b.sound_steps = 0;
 }
 
 void pair_tables(std::vector<Body>& bodies) {
@@ -979,9 +1000,12 @@ void pair_tables(std::vector<Body>& bodies) {
 
 void step_all(std::vector<Body>& bd, const std::vector<CarIn>& cars, const Walls& walls, std::vector<Hit>* hits) {
     const int n = int(bd.size());
-    for (int i = 0; i < n; ++i) {
-        init(bd[size_t(i)], cars[size_t(i)].dt);
-        enable(bd[size_t(i)], !cars[size_t(i)].ghost);
+    // All start points must be current before checking a car leaving the pit lane.
+    for (size_t i = 0; i < bd.size(); ++i) init(bd[i], cars[i].dt);
+    for (size_t i = 0; i < bd.size(); ++i) {
+        Body& b = bd[i];
+        b.pit_ghost = cars[i].pit_lane || (b.pit_ghost && overlaps_another(b, bd));
+        enable(b, !cars[i].ghost && !b.pit_ghost);
     }
     F last = kOne;
     for (int round = 0; round < 2;) {

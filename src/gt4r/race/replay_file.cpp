@@ -17,12 +17,6 @@ struct Writer {
     void u32v(u32 v) {
         for (int i = 0; i < 4; ++i) b.push_back(u8(v >> (8 * i)));
     }
-    void f(float v) {
-        u32 x;
-        std::memcpy(&x, &v, 4);
-        u32v(x);
-    }
-    void vec(const Vec3& v) { f(v.x), f(v.y), f(v.z); }
     void str(const std::string& s) {
         u32v(u32(s.size()));
         b.insert(b.end(), s.begin(), s.end());
@@ -45,17 +39,6 @@ struct Reader {
         at += 4;
         return v;
     }
-    float f() {
-        const u32 x = u32v();
-        float v;
-        std::memcpy(&v, &x, 4);
-        return v;
-    }
-    Vec3 vec() {
-        Vec3 v;
-        v.x = f(), v.y = f(), v.z = f();
-        return v;
-    }
     std::string str() {
         const u32 n = u32v();
         if (n > 4096) throw FormatError("replay: a bad text");
@@ -66,9 +49,6 @@ struct Reader {
     }
 };
 
-} // namespace
-
-namespace {
 constexpr u32 tag_of(const char (&t)[5]) { return u32(u8(t[0])) | u32(u8(t[1])) << 8 | u32(u8(t[2])) << 16 | u32(u8(t[3])) << 24; }
 constexpr u32 kInfo = tag_of("INFO"), kPicture = tag_of("PICT"), kGame = tag_of("GAME"), kLiveries = tag_of("LIVR");
 constexpr char kMagic[] = "GT4RRPL2", kMagicStates[] = "GT4RRPL1", kMagicShown[] = "GT4RRPL3";

@@ -14,6 +14,7 @@
 #include "render/view3d.h"
 
 #include <array>
+#include <bitset>
 #include <functional>
 #include <map>
 #include <memory>
@@ -53,7 +54,18 @@ public:
         bool known = false;     // a car file was read
     };
 
-    // The filler and the flags of a car file (car/lod); the rest as given. Throws FormatError.
+    // Cars turning into, standing in or pulling out of a box. The view keeps the watched car
+    // visible when several cars are served in the same place.
+    struct Visit {
+        size_t car;
+        int box;
+        u16 hold;
+        bool leaving = false;
+    };
+    static std::bitset<kMaxRaceCars> hidden_at_boxes(std::span<const Visit> visits, std::span<const CarState> cars,
+                                                    std::span<const CarSizes> sizes, size_t focus);
+
+    // The filler and its axis, the seat and the flags of a car file (car/lod), and `known`; the rest as given. Throws FormatError.
     static void read_car_file(ByteSpan car_file, CarSizes& s);
     // A car's frame and hubs as it stands (the body as drawn).
     static void place_car(Car& out, const CarVisual& visual, const CarState& s);

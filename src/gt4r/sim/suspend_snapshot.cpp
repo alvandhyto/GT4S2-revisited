@@ -281,7 +281,8 @@ void write_body(xs::Writer& w, const collide::Body& b) {
     fw(w, b.t), w.u32v(b.sensor), fw(w, b.sensor_t);
     w.s32v(b.hit_edge), w.s32v(b.other), w.s32v(b.vertex);
     fw(w, b.cpx), fw(w, b.cpy), w.s32v(b.wk), fw(w, b.ux), fw(w, b.uy), w.s32v(b.wseg), w.s32v(b.we);
-    w.u32v(b.enabled), w.u32v(b.front), w.u32v(b.rear), w.u32v(b.wall_hit), w.u32v(b.car_hit), w.u32v(b.sensor_hit);
+    // Contact state 2 preserves the overlap check across a save at pit exit.
+    w.u32v(b.pit_ghost ? 2 : b.enabled), w.u32v(b.front), w.u32v(b.rear), w.u32v(b.wall_hit), w.u32v(b.car_hit), w.u32v(b.sensor_hit);
     fw(w, b.strength), w.s32v(b.car);
     fw(w, b.cx), fw(w, b.cy), fw(w, b.cz), fw(w, b.cvx), fw(w, b.cvy), fw(w, b.cvz);
     fw(w, b.pitch), fw(w, b.roll), fw(w, b.heading), fw(w, b.pitch_rate), fw(w, b.roll_rate), fw(w, b.yaw_rate);
@@ -306,7 +307,10 @@ collide::Body read_body(xs::Reader& r) {
     b.t = fr(r), b.sensor = r.u32v(), b.sensor_t = fr(r);
     b.hit_edge = r.s32v(), b.other = r.s32v(), b.vertex = r.s32v();
     b.cpx = fr(r), b.cpy = fr(r), b.wk = r.s32v(), b.ux = fr(r), b.uy = fr(r), b.wseg = r.s32v(), b.we = r.s32v();
-    b.enabled = r.u32v(), b.front = r.u32v(), b.rear = r.u32v(), b.wall_hit = r.u32v(), b.car_hit = r.u32v(), b.sensor_hit = r.u32v();
+    const u32 contact = r.u32v();
+    need(contact <= 2, "unknown car contact state");
+    b.pit_ghost = contact == 2, b.enabled = contact == 1;
+    b.front = r.u32v(), b.rear = r.u32v(), b.wall_hit = r.u32v(), b.car_hit = r.u32v(), b.sensor_hit = r.u32v();
     b.strength = fr(r), b.car = r.s32v();
     b.cx = fr(r), b.cy = fr(r), b.cz = fr(r), b.cvx = fr(r), b.cvy = fr(r), b.cvz = fr(r);
     b.pitch = fr(r), b.roll = fr(r), b.heading = fr(r), b.pitch_rate = fr(r), b.roll_rate = fr(r), b.yaw_rate = fr(r);
@@ -354,6 +358,9 @@ void write_params(xs::Writer& w, const ai::Params& p) {
     boolean(w, p.straight_bonus);
     fw(w, p.bonus_angle), fw(w, p.bonus_speed);
     for (F v : p.grip) fw(w, v);
+    boolean(w, p.along_line);
+    w.u8v(p.look_by_speed);
+    for (F v : p.look_curve) fw(w, v);
     write_aids(w, p.aids);
 }
 ai::Params read_params(xs::Reader& r) {
@@ -366,6 +373,9 @@ ai::Params read_params(xs::Reader& r) {
     p.straight_bonus = boolean(r);
     p.bonus_angle = fr(r), p.bonus_speed = fr(r);
     for (F& v : p.grip) v = fr(r);
+    p.along_line = boolean(r);
+    p.look_by_speed = r.u8v();
+    for (F& v : p.look_curve) v = fr(r);
     p.aids = read_aids(r);
     return p;
 }
@@ -452,6 +462,8 @@ void write_sglb(xs::Writer& w, const SessionGlobalState& g) {
     flw(w, g.pending);
     w.u8v(g.course_kind), w.u8v(g.course_road), w.u8v(g.loose);
     w.u8v(g.gt4_rules), w.u8v(g.japan), w.u8v(g.simplified_chinese), w.u8v(g.step_rate_fifty);
+    boolean(w, g.online_test);
+    w.u8v(g.rule_kind);
     w.u8v(g.hit_pylons), w.u8v(g.hit_car_limit), w.u8v(g.hit_wall_limit), w.u8v(g.hit_penalty);
     w.u8v(g.aid_course_kind);
     w.u8v(g.aid_speed_cap[0]), w.u8v(g.aid_speed_cap[1]);
@@ -472,6 +484,8 @@ SessionGlobalState read_sglb(xs::Reader& r) {
     g.course_kind = r.u8v(), g.course_road = r.u8v(), g.loose = r.u8v();
     need(g.loose <= 1, "loose out of range");
     g.gt4_rules = r.u8v(), g.japan = r.u8v(), g.simplified_chinese = r.u8v(), g.step_rate_fifty = r.u8v();
+    g.online_test = boolean(r);
+    g.rule_kind = r.u8v();
     need(g.gt4_rules == 1, "not a Gran Turismo 4 session");
     need(g.japan <= 1 && g.simplified_chinese <= 1 && g.step_rate_fifty <= 1, "release or step rate flag out of range");
     g.hit_pylons = r.u8v(), g.hit_car_limit = r.u8v(), g.hit_wall_limit = r.u8v(), g.hit_penalty = r.u8v();
@@ -511,6 +525,7 @@ void write_driver(xs::Writer& w, const DriverSnapshot& d) {
     w.u32v(d.eps_bits), w.u32v(d.aim_x_bits), w.u32v(d.aim_y_bits);
     flw(w, d.brake_dist), flw(w, d.brake_to);
     w.s32v(d.kind), w.u8v(d.event_done);
+    boolean(w, d.ended);
 }
 DriverSnapshot read_driver(xs::Reader& r) {
     DriverSnapshot d;
@@ -547,6 +562,7 @@ DriverSnapshot read_driver(xs::Reader& r) {
     d.eps_bits = r.u32v(), d.aim_x_bits = r.u32v(), d.aim_y_bits = r.u32v();
     d.brake_dist = flr(r), d.brake_to = flr(r);
     d.kind = r.s32v(), d.event_done = r.u8v();
+    d.ended = boolean(r);
     need(d.event_done <= 1, "event_done out of range");
     return d;
 }
@@ -716,6 +732,15 @@ void write_flow(xs::Writer& w, const FlowSnapshot& f) {
     w.s32v(f.finishers);
     w.u8v(f.step_rate_fifty);
     w.s32v(f.player_finish_steps), w.s32v(f.started_steps);
+    if (std::any_of(f.cars.begin(), f.cars.end(), [](const auto& c) { return bool(c.steward); })) {
+        w.u32v(0x31545645); // EVT1. Absent on ordinary races.
+        for (const auto& c : f.cars) {
+            need(c.steward.has_value(), "missing event state");
+            const auto& a = *c.steward;
+            w.s32v(a.stops), w.s32v(a.penalties), w.s32v(a.contact_until_ms);
+            boolean(w, a.off), boolean(w, a.touching), boolean(w, a.finished);
+        }
+    }
 }
 FlowSnapshot read_flow(xs::Reader& r) {
     FlowSnapshot f;
@@ -744,6 +769,17 @@ FlowSnapshot read_flow(xs::Reader& r) {
     f.finishers = r.s32v();
     f.step_rate_fifty = r.u8v();
     f.player_finish_steps = r.s32v(), f.started_steps = r.s32v();
+    if (r.remaining()) {
+        need(r.u32v() == 0x31545645, "unknown event state");
+        for (auto& c : f.cars) {
+            auto& a = c.steward.emplace();
+            a.stops = r.s32v(), a.penalties = r.s32v(), a.contact_until_ms = r.s32v();
+            need(a.stops >= 0 && a.stops <= 1000000 && a.penalties >= 0 && a.penalties <= 86400 &&
+                 a.contact_until_ms >= -1, "invalid event state");
+            a.off = boolean(r), a.touching = boolean(r), a.finished = boolean(r);
+            need(a.finished == c.finished, "inconsistent event finish");
+        }
+    }
     return f;
 }
 
@@ -845,9 +881,14 @@ WorldSnapshot read_world(xs::Reader& r) {
 constexpr std::array<xs::ChunkTag, 8> kSectionTags = {xs::tag("SGLB"), xs::tag("SCAR"), xs::tag("SPRM"), xs::tag("SBOD"),
                                                       xs::tag("SAID"), xs::tag("SPIT"), xs::tag("SFLW"), xs::tag("SWLD")};
 
+// Version 1 lacked the Online driver settings and the release flag. A default here silently changes the next step.
+constexpr u32 section_schema(xs::ChunkTag tag) {
+    return tag == xs::tag("SGLB") || tag == xs::tag("SAID") ? 2 : 1;
+}
+
 void write_section(xs::Writer& w, xs::ChunkTag tag, const Bytes& payload) {
     w.bytes(ByteSpan(reinterpret_cast<const u8*>(tag.data()), 4));
-    w.u32v(1);    // the section's schema
+    w.u32v(section_schema(tag));
     w.u32v(0);    // reserved
     w.u64v(payload.size());
     w.bytes(ByteSpan(payload.data(), payload.size()));
@@ -908,7 +949,6 @@ std::array<Bytes, 8> encode_sections(const RaceSnapshot& s) {
 
 Bytes encode_snapshot(const RaceSnapshot& state, u64 checkpoint_tick, u64 race_hash, u32 feature_flags) {
     const std::array<Bytes, 8> payloads = encode_sections(state);
-    for (size_t k : {size_t(0), size_t(1), size_t(2), size_t(3), size_t(6), size_t(7)}) need(!payloads[k].empty(), "empty mandatory snapshot section");
     xs::Writer out;
     out.bytes(ByteSpan(reinterpret_cast<const u8*>("GT4ESNAP"), 8));
     out.u32v(1), out.u32v(8), out.u64v(checkpoint_tick), out.u64v(race_hash), out.u32v(u32(state.cars.size())), out.u32v(feature_flags);
@@ -929,7 +969,7 @@ SnapshotPackage parse_snapshot(ByteSpan bytes) {
     for (size_t k = 0; k < 8; ++k) {
         const Bytes tag_bytes = r.bytes(4);
         need(std::equal(tag_bytes.begin(), tag_bytes.end(), kSectionTags[k].data()), "exact snapshot section order mismatch");
-        need(r.u32v() == 1, "unsupported snapshot section schema");
+        need(r.u32v() == section_schema(kSectionTags[k]), "unsupported snapshot section schema");
         need(r.u32v() == 0, "snapshot section reserved word nonzero");
         const u64 n = r.u64v();
         need(n <= r.remaining(), "snapshot section beyond end");
@@ -1027,8 +1067,6 @@ template <class T> void sized(const std::vector<T>& v, size_t n, const char* wha
     need(v.size() == n, what);
 }
 
-gt3r::ee::F bits_to_f(u32 b) { return gt3r::ee::F::raw(b); }
-
 } // namespace
 
 struct SessionAccess {
@@ -1056,6 +1094,8 @@ struct SessionAccess {
         g.japan = s.japan_ ? 1 : 0;
         g.simplified_chinese = s.simplified_chinese_ ? 1 : 0;
         g.step_rate_fifty = s.rate_.fifty() ? 1 : 0;
+        g.online_test = s.online_test_;
+        g.rule_kind = s.rule_kind_;
         g.hit_pylons = s.hit_rules_.pylons, g.hit_car_limit = s.hit_rules_.car_limit;
         g.hit_wall_limit = s.hit_rules_.wall_limit, g.hit_penalty = s.hit_rules_.penalty;
         g.aid_course_kind = s.aid_race_.course_kind;
@@ -1111,8 +1151,10 @@ struct SessionAccess {
         s.pending_ = g.pending;
         need(s.course_kind_ == g.course_kind && s.course_road_ == g.course_road, "course kind mismatch against the rebuilt race");
         need(s.loose_ == (g.loose != 0), "course surface mismatch against the rebuilt race");
-        need(s.gt4_rules_ == (g.gt4_rules != 0) && s.japan_ == (g.japan != 0) && s.simplified_chinese_ == (g.simplified_chinese != 0),
+        need(s.gt4_rules_ == (g.gt4_rules != 0) && s.japan_ == (g.japan != 0) && s.simplified_chinese_ == (g.simplified_chinese != 0) &&
+                 s.online_test_ == g.online_test,
              "release mismatch against the rebuilt race");
+        need(s.rule_kind_ == g.rule_kind, "rule kind mismatch against the rebuilt race");
         need(s.rate_.fifty() == (g.step_rate_fifty != 0), "step rate mismatch against the rebuilt race");
         s.hit_rules_.pylons = g.hit_pylons, s.hit_rules_.car_limit = g.hit_car_limit;
         s.hit_rules_.wall_limit = g.hit_wall_limit, s.hit_rules_.penalty = g.hit_penalty;
@@ -1203,7 +1245,7 @@ struct PitsAccess {
         for (size_t i = 0; i < in.cars.size(); ++i) {
             const PitCarSnapshot& c = in.cars[i];
             p.cars_[i] = c.car;
-            p.last_d_[i] = bits_to_f(c.last_d_bits);
+            p.last_d_[i] = F::raw(c.last_d_bits);
             p.last_lap_[i] = c.last_lap, p.stops_[i] = c.stops, p.lap_state_[i] = c.lap_state;
             p.records_[i] = c.records;
             p.default_choice_[i] = c.default_choice != 0;
@@ -1259,18 +1301,6 @@ struct FlowAccess {
 
 void capture_session(const sim::Session& session, SessionGlobalState& global, std::vector<CarSnapshot>& cars) {
     SessionAccess::capture(session, global, cars);
-}
-SessionGlobalState capture_session_global(const sim::Session& session) {
-    SessionGlobalState g;
-    std::vector<CarSnapshot> ignored;
-    SessionAccess::capture(session, g, ignored);
-    return g;
-}
-std::vector<CarSnapshot> capture_session_cars(const sim::Session& session) {
-    SessionGlobalState g;
-    std::vector<CarSnapshot> cars;
-    SessionAccess::capture(session, g, cars);
-    return cars;
 }
 FieldSnapshot capture_field(const sim::ai::Field& field) { return FieldAccess::capture(field); } // (sim/ai/drivers.cpp)
 PitSnapshot capture_pits(const sim::ai::PitStops& pits) { return PitsAccess::capture(pits); }

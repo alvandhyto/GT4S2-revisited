@@ -21,6 +21,22 @@
 
 namespace gt4r::race {
 
+MonitorRows monitor_rows(std::span<const size_t> order, size_t followed) {
+    constexpr size_t count = MonitorRows::kCount;
+    if (order.size() <= count) return {0, order, order.size()};
+    const auto at = std::find(order.begin(), order.end(), followed);
+    const size_t index = at == order.end() ? 0 : size_t(at - order.begin());
+    constexpr size_t ahead = (count - 1) / 2;
+    const size_t first = std::min(index > ahead ? index - ahead : 0, order.size() - count);
+    return {first, order.subspan(first, count), order.size()};
+}
+
+std::string monitor_letter(int grid) {
+    if (grid < 0 || grid >= kMaxRaceCars) return {};
+    if (grid < 26) return std::string(1, char('A' + grid));
+    return {'A', char('A' + grid - 26)};
+}
+
 u32 tire_color(int t) {
     int r = 0, g = 0, b = 0;
     const int hi = 0xFC; // (the program's -4, a byte)
@@ -65,8 +81,36 @@ constexpr DisplaySites kDisplaySites[] = {
     {kSpeedFacesMph, {{{0x9949648d5737e39cull, 16, 4}}}},
 };
 
+bool online_test(ByteSpan program, u32 load_address) { return sim::release_of(program, load_address) == sim::Release::OnlineTest; }
+// Its display object's members as v1.01 names them: below 0x2600 each 0x40 lower there, a few later ones moved; the element it
+// adds (0x28DC, 320, 100) has none.
+u32 online_test_member(u32 m) {
+    switch (m) {
+    case 0x2A2C: return 0x291C;
+    case 0x2B7C: return 0x2A6C;
+    case 0x2CCC: return 0x2BBC;
+    case 0x4300: return 0x2D78;
+    default: return m < 0x2600 ? m + 0x40 : 0xFFFF0000u | m;
+    }
+}
+
 // v1.01's and Europe's programs have the tables at v1.01's places; any other build's are looked for once per program.
+// The online public test's are at its own places.
 u32 table_at(ByteSpan program, u32 load_address, u32 address) {
+    if (online_test(program, load_address)) {
+        switch (address) {
+        case kRevFaces: return 0x6EEDE0; // the rev counter's faces (its 0x1FE0A0)
+        case kSpeedFacesKmh: return 0x6F1BB8; // the speedometer's in km/h, in mph (its 0x2976B0, 0x297644)
+        case kSpeedFacesMph: return 0x6F1B80;
+        case kTableCommon: return 0x6EC988;
+        case kTableTimes: return 0x6EC818;
+        case kTableTotal: return 0x6EC8D0;
+        case kTableMode1: return 0x6ECBA8;
+        case kTableStacked: return 0x6ECDE8;
+        case kTableSide: return 0x6ECFE0;
+        default: return address;
+        }
+    }
     const std::optional<sim::Release> release = sim::release_of(program, load_address);
     if (release == sim::Release::Us || release == sim::Release::Europe) return address;
     struct Found {
@@ -98,6 +142,7 @@ u32 table_at(ByteSpan program, u32 load_address, u32 address) {
 bool read_table(ByteSpan program, u32 load_address, u32 address, std::vector<DisplayPlace>& out) {
     // (Japan's display object has its members 4 bytes before v1.01's: its rows name them so, 0x1395 for v1.01's 0x1399)
     const u32 member_shift = sim::release_of(program, load_address) == sim::Release::Japan ? 4 : 0;
+    const bool online = online_test(program, load_address);
     address = table_at(program, load_address, address);
     if (address < load_address) return false;
     size_t at = address - load_address;
@@ -107,7 +152,7 @@ bool read_table(ByteSpan program, u32 load_address, u32 address, std::vector<Dis
         const u32 member = rd32(program, at);
         if (member == 0) break;
         DisplayPlace p;
-        p.member = member - 1 + member_shift;
+        p.member = online ? online_test_member(member - 1) : member - 1 + member_shift;
         p.x = s32(rd32(program, at + 8)), p.y = s32(rd32(program, at + 12));
         p.w = s32(rd32(program, at + 16)), p.h = s32(rd32(program, at + 20));
         const u32 ax = rd32(program, at + 0x18), ay = rd32(program, at + 0x1C);
@@ -233,13 +278,12 @@ namespace ee = gt3r::ee;
 // VU0's products and sums: each rounded toward zero.
 u32 vu_mul(u32 a, u32 b) { return ee::from_double(ee::to_double(a) * ee::to_double(b), ee::Round::Chop); }
 u32 vu_add(u32 a, u32 b) { return ee::add(a, b, ee::Round::Chop); }
-float host(u32 b) { return ee::to_host(b); }
 // The canvas' edges as the program passes them: 0, 640, and with the wide flag -106.66666 (0xC2D55554) and 746.66666
 // (0x443AAAAA); other sides of ours as they are.
 constexpr u32 kWideLeft = 0xC2D55554u, kWideRight = 0x443AAAAAu;
 bool is_wide(float side) { return std::fabs(side - 320.0f / 3) < 0.01f; }
-float side_left(float side) { return side <= 0.001f ? 0.0f : is_wide(side) ? host(kWideLeft) : -side; }
-float side_right(float side) { return side <= 0.001f ? 640.0f : is_wide(side) ? host(kWideRight) : 640 + side; }
+float side_left(float side) { return side <= 0.001f ? 0.0f : is_wide(side) ? ee::to_host(kWideLeft) : -side; }
+float side_right(float side) { return side <= 0.001f ? 640.0f : is_wide(side) ? ee::to_host(kWideRight) : 640 + side; }
 
 } // namespace
 
@@ -250,8 +294,7 @@ DisplayFrame single_frame(float side) {
 }
 
 DisplayFrame stacked_frame(int half, float side) {
-    DisplayFrame f;
-    f.left = side_left(side), f.right = side_right(side);
+    DisplayFrame f = single_frame(side);
     f.top = half == 0 ? -10.0f : 0.0f, f.bottom = f.top + 240, f.height = 224;
     return f;
 }
@@ -275,8 +318,8 @@ FramePlace frame_place(const DisplayFrame& f, float x, float y) {
     const u32 nx = vu_add(vu_mul(ee::from_host(x), m00), m30), ny = vu_add(vu_mul(ee::from_host(y), m11), m31);
     const u32 one = ee::from_host(1.0f), half = ee::from_host(0.5f);
     FramePlace p;
-    p.x = host(ee::mul(ee::mul(ee::add(nx, one), ee::from_int(f.width)), half));
-    p.y = host(ee::mul(ee::mul(ee::sub(one, ny), ee::from_int(f.height)), half));
+    p.x = ee::to_host(ee::mul(ee::mul(ee::add(nx, one), ee::from_int(f.width)), half));
+    p.y = ee::to_host(ee::mul(ee::mul(ee::sub(one, ny), ee::from_int(f.height)), half));
     return p;
 }
 
@@ -286,8 +329,8 @@ TextStart text_start(const DisplayFrame& f, float x, float y, int flags, float w
     TextStart s;
     const u32 w = ee::from_host(width);
     switch (flags & 3) {
-    case 2: s.x = host(ee::sub(ee::from_int(ix), w)); break; // (the box 0 .. ix, the line at its right)
-    case 3: s.x = host(ee::add(ee::from_int(ix - 320), ee::mul(ee::sub(ee::from_int(640), w), ee::from_host(0.5f)))); break; // (ix - 320 .. ix + 320, centered)
+    case 2: s.x = ee::to_host(ee::sub(ee::from_int(ix), w)); break; // (the box 0 .. ix, the line at its right)
+    case 3: s.x = ee::to_host(ee::add(ee::from_int(ix - 320), ee::mul(ee::sub(ee::from_int(640), w), ee::from_host(0.5f)))); break; // (ix - 320 .. ix + 320, centered)
     case 1: s.x = 0; break;
     default: s.x = float(ix); break;
     }
@@ -362,11 +405,7 @@ std::string format_total_time(s64 ms) {
 
 namespace {
 
-float f32_at(ByteSpan d, size_t o) {
-    float f;
-    std::memcpy(&f, d.data() + o, 4);
-    return f;
-}
+float f32_at(ByteSpan d, size_t o) { return gt3r::read_le<float>(d, o); }
 // A picture's name at an address of the program: letters, digits and underscores.
 std::string name_at(ByteSpan program, u32 load_address, u32 address) {
     std::string s;
@@ -391,11 +430,13 @@ std::vector<DialFace> read_faces(ByteSpan program, u32 load_address, u32 address
         f.max = f32_at(program, at + 4);
         f.min = with_min ? f32_at(program, at + 8) : 0.0f;
         // A speedometer's row names its picture ("speed_240km"); a rev counter's the number in
-        // its picture's name ("8000": rev_8000).
+        // its picture's name ("8000": rev_8000), or in the online public test's program that name itself.
         f.picture = name_at(program, load_address, rd32(program, at + row - 4));
         if (f.picture.empty() || !(f.max > f.min) || f.max > 1e6f) return {};
-        if (with_min) f.picture = prefix + f.picture;
-        else if (f.picture.rfind(prefix, 0) != 0) return {};
+        if (f.picture.rfind(prefix, 0) != 0) {
+            if (!with_min) return {};
+            f.picture = prefix + f.picture;
+        }
         out.push_back(std::move(f));
         if (last) return out;
     }
@@ -463,6 +504,8 @@ std::string format_lap_time(s64 ms) {
     return buf;
 }
 
+std::string format_gap(s64 ms) { return (ms < 0 ? "\x7F " : "+ ") + format_lap_time(ms < 0 ? -ms : ms); }
+
 float rev_bar_fraction(float rpm, float red_line) {
     if (red_line <= 0) return 0;
     return std::floor(40.0f * std::clamp(0.7f * rpm / red_line, 0.0f, 1.0f)) / 40.0f;
@@ -484,16 +527,42 @@ void Blinker::step(float dt) {
     level = std::clamp(level + (lit ? rise : -fall) * dt, 0.0f, 1.0f);
 }
 
+float called_up_opacity(int steps, int hold, float from) {
+    if (steps <= 0) return from;
+    constexpr float kRate = 6.66666698f * 0.0166666660f; // (the fades' rate, 1 / 0.15 as the program holds it, times its step 0x3C888888)
+    float a = std::max(0.0f, from - kRate);
+    if (steps == 1) return a;
+    a = std::min(1.0f, a + kRate * float(std::min(steps, hold) - 1));
+    if (steps > hold) a = std::max(0.0f, a - kRate * float(steps - hold));
+    return a;
+}
+
+CalledUp called_up(int since_start, int since_lap, int since_section) {
+    CalledUp c;
+    if (since_start < 0) return c;
+    const auto later = [](int a, int b) { return b >= 0 && b <= a; };
+    c.times = c.place = called_up_opacity(since_start, kTimesHold);
+    if (later(since_start, since_lap)) c.times = called_up_opacity(since_lap, kTimesHold, called_up_opacity(since_start - since_lap, kTimesHold));
+    const int line = since_section >= 0 && (since_lap < 0 || since_section < since_lap) ? since_section : since_lap;
+    if (later(since_start, line)) c.place = called_up_opacity(line, kPlaceHold, called_up_opacity(since_start - line, kTimesHold));
+    return c;
+}
+
 Blinker suggested_gear_blinker() { return Blinker(0.15f, 0.33f, 0.02f, 0.06f); }
 Blinker shift_lamp_blinker() { return Blinker(0.15f, 0.2f, 0.02f, 0.15f); }
 Blinker hybrid_lamp_blinker() { return Blinker(0.2f, 0.5f, 1e-6f, 0.07f); }
 Blinker wrong_way_blinker() { return Blinker(0.2f, 0.3f, 0.05f, 0.1f); }
 
+bool went_back(float was, float now, float lap_length) {
+    const float half = lap_length * 0.5f;
+    return was <= now ? now - was > half : was - now < half;
+}
+
 void step_wrong_way(bool& active, float& prev_v, float cur_v, float lap_length, float speed_mps, u8 contact_kind, bool holding, bool blocked) {
-    const float half = lap_length * 0.5f, was = prev_v;
+    const float was = prev_v;
     prev_v = cur_v;
     if (was < 0 || holding) return;
-    const bool back = was <= cur_v ? cur_v - was > half : was - cur_v < half;
+    const bool back = went_back(was, cur_v, lap_length);
     if (!back || speed_mps < 0.8333333f) active = false;
     else if (speed_mps > 1.3888888f && contact_kind == 0 && !blocked) active = true;
 }
@@ -517,6 +586,14 @@ void CourseMap::map(float x, float z, float& px, float& py) const {
     py = float(image.height) * 0.5f + scale * (dx * std::sin(r) + dz * std::cos(r));
 }
 
+CourseMap::Fit CourseMap::fit(float w, float h) const {
+    const bool own = middle_x && middle_y;
+    const float cx = own ? float(middle_x) : float(image.width / 2), cy = own ? float(middle_y) : float(image.height / 2);
+    w = std::trunc(w), h = std::trunc(h);
+    if (!(cx > 0) || !(cy > 0)) return {w / 2, h / 2, 1};
+    return {w - cx, h - cy, std::min({w / (2 * cx), h / (2 * cy), 1.0f})};
+}
+
 CourseMap CourseMap::parse(ByteSpan d) {
     CourseMap m;
     if (d.size() < 0x30 || !gt3r::has_magic(d, "GTCM")) return m;
@@ -524,6 +601,7 @@ CourseMap CourseMap::parse(ByteSpan d) {
     std::memcpy(&m.center_z, d.data() + 0x1C, 4);
     std::memcpy(&m.scale, d.data() + 0x20, 4);
     std::memcpy(&m.rotation, d.data() + 0x24, 4);
+    if (d.size() >= 0x38) std::memcpy(&m.middle_x, d.data() + 0x34, 2), std::memcpy(&m.middle_y, d.data() + 0x36, 2);
     const u32 tex = rd32(d, 0x28);
     if (tex < 0x30 || tex + 0x40 > d.size() || !gt3r::has_magic(d.subspan(tex), "Tex1") || !(m.scale > 0)) return m;
     try {

@@ -54,6 +54,47 @@ TEST(gt4_display_text_starts) {
     CHECK(std::fabs(race::frame_place(side, 320, 0).x - 320) < 0.01f && std::fabs(race::frame_place(side, -320.0f / 3, 0).x) < 0.01f);
 }
 
+// The panel's lift (the display + 0x6C): in display mode 1 (B-spec) the panel, the steering picture and the status line are
+// drawn 30 higher, the help strip's 42 less min(0.3 x 42, 12). ✔ The original's B-spec race at Autumn Ring Mini Reverse: the
+// status line's baseline at about 372 of the canvas (400 less 30), the speed's plate above the strip.
+TEST(gt4_display_panel_lift_in_bspec) {
+    CHECK(race::panel_lift(true) == 30.0f);
+    CHECK(race::panel_lift(false) == 0.0f);
+}
+
+TEST(bspec_monitor_follows_the_car_in_race_order) {
+    CHECK(race::monitor_rows({}, 0).cars.empty());
+    std::vector<size_t> order;
+    for (size_t n = 1; n <= kMaxRaceCars; ++n) {
+        order.insert(order.begin(), n - 1); // car zero starts last
+        for (size_t at = 0; at < n; ++at) {
+            const auto rows = race::monitor_rows(order, order[at]);
+            CHECK(rows.total == n && rows.large() == (n > 6));
+            CHECK(rows.cars.size() == std::min<size_t>(n, 6));
+            CHECK(rows.first <= at && at < rows.first + rows.cars.size());
+            CHECK(rows.cars.data() == order.data() + rows.first);
+            if (at == 0) CHECK(rows.first == 0);
+            if (at == n - 1) CHECK(rows.first + rows.cars.size() == n);
+        }
+    }
+    // The player in 32nd, then up to seventh. Its neighbors move into the same rows on a pass.
+    CHECK(race::monitor_rows(order, 0).first == 26);
+    std::swap(order[6], order.back());
+    const auto seventh = race::monitor_rows(order, 0);
+    CHECK(seventh.first == 4 && seventh.cars[2] == 0);
+    CHECK(seventh.cars.front() == 27 && seventh.cars.back() == 22);
+    std::swap(order[5], order[6]);
+    const auto sixth = race::monitor_rows(order, 0);
+    CHECK(sixth.first == 3 && sixth.cars[2] == 0 && sixth.cars[3] == 26);
+}
+
+TEST(bspec_monitor_grid_letters) {
+    CHECK(race::monitor_letter(0) == "A" && race::monitor_letter(5) == "F");
+    CHECK(race::monitor_letter(6) == "G" && race::monitor_letter(25) == "Z");
+    CHECK(race::monitor_letter(26) == "AA" && race::monitor_letter(31) == "AF");
+    CHECK(race::monitor_letter(-1).empty() && race::monitor_letter(kMaxRaceCars).empty());
+}
+
 // The whole line as the race display draws it: GT4's own text layout (menu::layout_menu_text, one line, the pen's whole as the
 // width) placed by race::text_start, as race_hud's draw_text does. ✔ Every glyph of the original's race display in a GS dump of
 // the Tsukuba race (03-race, the first corner; frame pixels, lines of 448): the lap time "0'30.900" (RaceTimeDisplay: the element

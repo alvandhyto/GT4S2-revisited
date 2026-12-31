@@ -17,15 +17,10 @@ namespace rules = sim::rules;
 
 constexpr u32 kPhase = 0x3F7EA8, kPhaseEnd = 0x3F8460;
 
-u32 car_a0(Ee& e) { return u32(e.a(0)); }
 // A routine the phase calls: its car is the phase's ($s4), for the calls from the phase only.
 u32 phase_car(Ee& e) {
     const u32 ra = e.g32(31);
     return ra >= kPhase && ra < kPhaseEnd ? e.g32(20) : 0;
-}
-
-rules::SteerTables steer_tables(Ee& ee) {
-    return rules::steer_tables([&](u32 a) { return ee.r32(a); }, [&](u32 a) { return ee.r8(a); });
 }
 
 F f(Ee& ee, int r) { return F::raw(ee.fpr[r]); }
@@ -51,32 +46,38 @@ void check_tables(Ee& ee) {
 // car's age F + 0x5E8 from 0 to 4,000,000 over the run; 64: the compliance's limit and dead band small (0x620B04, the
 // dead band's y), the offset's limits small (0x845BF8).
 u32 vary(Ee& ee, u32 mask) {
-    const u32 car = u32(ee.a(0)), P = ee.r32(car + 0x10), F_ = car + kF;
+    const u32 car = u32(ee.a(0)), P = ee.r32(car + 0x10);
+    const auto fo = [car](u32 o) { return car + car_off(kF + o); }; // (a place of the car's state)
+    const auto po = [P](u32 o) { return P + block_off(o); };         // (of its parameter block)
     static std::map<u32, int> calls;
     const int n = calls[car]++;
-    if (mask & 1) ee.w32(rules::kSteerSettings, 2);
-    if (mask & 2) ee.w32(rules::kSteerSettings + 4, u32(1 + n % 3));
+    if (mask & 1) ee.w32(da(rules::kSteerSettings), 2);
+    if (mask & 2) ee.w32(da(rules::kSteerSettings + 4), u32(1 + n % 3));
     if (mask & 4)
-        for (u32 s = 0; s < 4; ++s) ee.w8(rules::kFixedAim + s, n >= 300 && n < 700 ? 1 : 0);
-    if (mask & 8) ee.w8(P + 0x10D0, 1), ee.wf(P + 0x10CC, 0.3f);
-    if (mask & 16) ee.w8(P + 0x30, 1), ee.w8(P + 0x33, u8(n % 4));
-    if (mask & 32) ee.wf(F_ + 0x5E8, 4000000.0f * float(n) / 1200.0f);
+        for (u32 s = 0; s < 4; ++s) ee.w8(da(rules::kFixedAim + s), n >= 300 && n < 700 ? 1 : 0);
+    if (mask & 8) ee.w8(po(0x10D0), 1), ee.wf(po(0x10CC), 0.3f);
+    if (mask & 16) ee.w8(po(0x30), 1), ee.w8(po(0x33), u8(n % 4));
+    if (mask & 32) ee.wf(fo(0x5E8), 4000000.0f * float(n) / 1200.0f);
     if (mask & 64) {
-        ee.wf(rules::kCompliance + 4, 0.002f);
-        ee.wf(ee.r32(rules::kCompliance + 0x40 + 8), 50.0f), ee.wf(ee.r32(rules::kCompliance + 0x40 + 8) + 4, 300.0f);
-        ee.wf(rules::kSteerSettings + 8, 0.0005f), ee.wf(rules::kSteerSettings + 12, 0.0002f);
+        ee.wf(da(rules::kCompliance + 4), 0.002f);
+        ee.wf(ee.r32(da(rules::kCompliance + 0x40 + 8)), 50.0f), ee.wf(ee.r32(da(rules::kCompliance + 0x40 + 8)) + 4, 300.0f);
+        ee.wf(da(rules::kSteerSettings + 8), 0.0005f), ee.wf(da(rules::kSteerSettings + 12), 0.0002f);
     }
     return 0; // (no comparison of its own)
 }
 
 // The layout row put back (the cars run here have row 0) at phase 8 (slip ratios, 0x351778) after GT4R_STEER_VARY's 16.
 u32 unvary(Ee& ee) {
-    const u32 car = u32(ee.a(0)), P = ee.r32(car + 0x10);
-    if (ee.r8(P + 0x30) == 1) ee.w8(P + 0x30, 0), ee.w8(P + 0x33, 0);
+    const u32 P = ee.r32(u32(ee.a(0)) + 0x10);
+    if (ee.r8(P + block_off(0x30)) == 1) ee.w8(P + block_off(0x30), 0), ee.w8(P + block_off(0x33), 0);
     return 0;
 }
 
 } // namespace
+
+sim::rules::SteerTables steer_tables(Ee& ee) {
+    return with_tables(ee, [](auto w, auto b) { return sim::rules::steer_tables(w, b); });
+}
 
 void add_taps_steer(Taps& taps) {
     if (const char* v = std::getenv("GT4R_STEER_VARY")) {

@@ -36,6 +36,13 @@ Tables Tables::load(const Program& program) {
     }
     t.known = true;
     t.japan = program.release() == Release::Japan;
+    t.online_test = program.release() == Release::OnlineTest;
+    if (t.online_test) {
+        constexpr u32 kLookDefault = 0x664048;
+        const ByteSpan im = program.image();
+        if (kLookDefault >= program.base() && kLookDefault - program.base() + 3 <= im.size())
+            for (u32 k = 0; k < 3; ++k) t.tuning.look_default[k] = im[kLookDefault - program.base() + k];
+    }
     const auto S = [&](u32 i) { return program.b(kTuningBytes + i); };
     // 0x468EE8 (and 0x469468 for the spreads' switches), in the program's arithmetic.
     const F tenth = F::raw(0x3DCCCCCC), hundredth = F::raw(0x3C23D70A), hundred = F::raw(0x42C80000);
@@ -66,6 +73,14 @@ Tables Tables::load(const Program& program) {
     for (u32 c = 0; c < 4; ++c) u.class_bonus[c] = S(0x20 + c);
     for (u32 s = 0; s < 2; ++s)
         for (u32 i = 0; i < 0x40; ++i) t.builtin[s][i] = program.b(kBuiltinSets + 0x40 * s + i);
+    if (t.online_test) {
+        // (its own at 0x663FC8, read from its image: v1.01's but for the look ahead by speed's bytes 0x27 .. 0x29)
+        constexpr u32 kOnlineTestBuiltin = 0x663FC8;
+        const ByteSpan im = program.image();
+        if (kOnlineTestBuiltin >= program.base() && kOnlineTestBuiltin - program.base() + 0x80 <= im.size())
+            for (u32 s = 0; s < 2; ++s)
+                for (u32 i = 0; i < 0x40; ++i) t.builtin[s][i] = im[kOnlineTestBuiltin - program.base() + 0x40 * s + i];
+    }
     for (u32 r = 0; r < 8; ++r)
         for (u32 k = 0; k < 6; ++k) t.fallback[r][k] = s8(program.b(kFallback + 6 * r + k));
     for (u32 i = 0; i < 8; ++i) t.order[i] = std::min<u8>(program.b(kOrder + i), 7);
@@ -75,7 +90,6 @@ Tables Tables::load(const Program& program) {
         l.shift = u8((s32(s8(program.b(0x622088 + i))) * 128 + 0x3200) / 100);
         l.brake = gt3r::ee::int_to_f(program.b(0x622090 + i)) / hundred;
         l.corner = gt3r::ee::int_to_f(program.b(0x622098 + i)) / hundred;
-        l.x20E0 = gt3r::ee::int_to_f(s32(s8(program.b(0x6220A0 + i))) + 100) / hundred;
     }
     t.pace_start = {std::min<u8>(program.b(0x622080), 4), std::min<u8>(program.b(0x622081), 4)};
     t.driver_spread = program.b(kDriverSpread);

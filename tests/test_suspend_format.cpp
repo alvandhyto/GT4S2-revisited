@@ -5,6 +5,7 @@
 
 #include "net_machines.h"
 
+#include "gt4r/app/world_record.h"
 #include "gt4r/race/suspend_checkpoint.h"
 #include "gt4r/race/gadget_bodies.h"
 #include "gt4r/sim/suspend_snapshot.h"
@@ -141,7 +142,28 @@ TEST(suspend_snapshot_roundtrip) {
     const sim::suspend::RaceSnapshot s = synthetic_snapshot();
     check_roundtrip(s);
     sim::suspend::RaceSnapshot changed = s;
+    changed.cars[0].body.pit_ghost = true;
+    check_roundtrip(changed);
+    CHECK(sim::suspend::snapshot_hash(changed) != sim::suspend::snapshot_hash(s));
+    changed = s;
     changed.cars[0].published.course_v += 1.0f;
+    CHECK(sim::suspend::snapshot_hash(changed) != sim::suspend::snapshot_hash(s));
+
+    // Offline event state survives once per entry, including a contact in
+    // progress. A missing first entry must not drop the rest of the field.
+    changed = s;
+    auto& second = changed.flow.cars[1].steward.emplace();
+    second.stops = 1, second.penalties = 12, second.contact_until_ms = 12500;
+    second.touching = true, second.off = true;
+    bool rejected = false;
+    try {
+        sim::suspend::encode_snapshot(changed, 1234, 0, 0);
+    } catch (const gt3r::FormatError&) {
+        rejected = true;
+    }
+    CHECK(rejected);
+    changed.flow.cars[0].steward.emplace();
+    check_roundtrip(changed);
     CHECK(sim::suspend::snapshot_hash(changed) != sim::suspend::snapshot_hash(s));
 }
 
@@ -270,6 +292,80 @@ TEST(suspend_launch_shell_roundtrip) {
     }
 }
 
+// The collision bodies and stored car poses can agree while the race has forgotten what the player did.
+TEST(suspend_license_judging) {
+    race::LicenseRules rules;
+    rules.pylons = 6, rules.time_limit = 10;
+    rules.wrong_way_steps = 300, rules.lasting_contact = true, rules.wall_limit = 255;
+    race::LicenseJudge live(rules);
+    race::LicenseStep contact;
+    contact.backward = true;
+    for (int i = 0; i < 280; ++i) CHECK(live.step(contact) == race::LicenseFail::None);
+    contact.wall_hit = 0.5f;
+    for (int i = 0; i < 19; ++i) {
+        live.count_time(true);
+        CHECK(live.step(contact) == race::LicenseFail::None);
+    }
+    race::LicenseStep cones;
+    cones.cones = 5;
+    CHECK(live.step(cones) == race::LicenseFail::None);
+    sim::suspend::LaunchShell shell;
+    shell.sequence = "license";
+    shell.entries = {"griffith_500_94"};
+    shell.judge = {1, 0x42A00000, 0x42A00001, 0x42A00002, 1, 1, live.progress()};
+    const auto saved = sim::suspend::parse_launch_shell(sim::suspend::encode_launch_shell(shell));
+    CHECK(saved.judge == shell.judge);
+    CHECK(saved.judge.progress.cones == 5 && saved.judge.progress.wrong_steps == 299);
+    CHECK(saved.judge.progress.contact_steps == 19 && saved.judge.progress.contact_timer == 11);
+    CHECK(saved.judge.progress.frames == 19);
+
+    // Fresh judge, then the pending cone from the previous step. Restoring again
+    // on the same judge must replace a completed count or failure as well.
+    race::LicenseJudge resumed(rules);
+    CHECK(resumed.resume(saved.judge.progress));
+    cones.cones = int(saved.judge.pending_cones);
+    CHECK(resumed.step(cones) == race::LicenseFail::None && resumed.cones_done());
+    CHECK(resumed.resume(saved.judge.progress) && !resumed.cones_done());
+    CHECK(resumed.step(contact) == race::LicenseFail::WrongWay);
+    CHECK(resumed.resume(saved.judge.progress) && !resumed.failed());
+    contact.backward = false;
+    CHECK(resumed.step(contact) == race::LicenseFail::Hit);
+    CHECK(live.step(contact) == race::LicenseFail::Hit);
+
+    race::LicenseProgress invalid = saved.judge.progress;
+    invalid.cones = rules.pylons;
+    CHECK(!resumed.resume(invalid));
+    invalid = saved.judge.progress;
+    invalid.wrong_steps = rules.wrong_way_steps;
+    CHECK(!resumed.resume(invalid));
+    invalid = saved.judge.progress;
+    ++invalid.contact_steps;
+    CHECK(!resumed.resume(invalid));
+    CHECK(!race::LicenseJudge().resume(saved.judge.progress));
+}
+
+TEST(suspend_world_record) {
+    race::LogWriter writer;
+    race::CarInput input;
+    for (int i = 0; i < 200; ++i) {
+        input.steer = float(i % 11) / 10.0f;
+        writer.step({&input, 1}, false, false, 0);
+    }
+    WorldRecord header;
+    header.setup.course = "test";
+    header.steps = writer.steps();
+    for (int hz : {50, 60}) {
+        header.setup.rate.hz = hz;
+        WorldRecord retained = header;
+        retained.log = writer.bytes();
+        const Bytes encoded = header.encode_with_log(writer.bytes());
+        CHECK(encoded == retained.encode());
+        const WorldRecord back = WorldRecord::decode(encoded);
+        CHECK(back.steps == writer.steps() && back.log == writer.bytes() && back.setup.rate.hz == hz);
+        CHECK(back.setup.course == header.setup.course && header.log.empty());
+    }
+}
+
 TEST(suspend_checkpoint_container) {
     const sim::suspend::RaceSnapshot s = synthetic_snapshot();
     race::suspend::WriteMetadata meta;
@@ -284,6 +380,7 @@ TEST(suspend_checkpoint_container) {
     const Bytes record(200, 0x5A);
     const Bytes file = race::suspend::write_checkpoint(s, 1234, ByteSpan(record.data(), record.size()), meta, 3,
                                                        gt3r::sim::exact::suspend::Compression::Zstd);
+    CHECK(file == race::suspend::write_checkpoint(s, 1234, Bytes(record), meta, 3, gt3r::sim::exact::suspend::Compression::Zstd));
     race::suspend::Checkpoint parsed = race::suspend::parse_checkpoint(ByteSpan(file.data(), file.size()));
     CHECK(parsed.run_id == "0123456789abcdef");
     CHECK(parsed.display == "Tsukuba - lap 2");
@@ -563,4 +660,20 @@ TEST(suspend_live_capture_install) {
     // The re-captured hash after the run is the uninterrupted race's: every deterministic byte installed.
     const sim::suspend::RaceSnapshot again = sim::suspend::capture_snapshot(*s, field.get(), nullptr, flow);
     CHECK(sim::suspend::snapshot_hash(again) == sim::suspend::snapshot_hash(reference));
+}
+
+TEST(suspend_launch_shell_32_entries) {
+    sim::suspend::LaunchShell shell;
+    shell.sequence = "single_race";
+    shell.course = "tsukuba", shell.car = "ka_01";
+    for (int i = 0; i < 32; ++i) {
+        shell.entries.push_back("ka_01");
+        shell.entry_paints.push_back(i % 4);
+        shell.grid_slots.push_back(i);
+    }
+    shell.player_slot = 31;
+    const Bytes encoded = sim::suspend::encode_launch_shell(shell);
+    const sim::suspend::LaunchShell parsed = sim::suspend::parse_launch_shell(ByteSpan(encoded.data(), encoded.size()));
+    CHECK(parsed.entries.size() == 32 && parsed.grid_slots.size() == 32);
+    CHECK(parsed.entries == shell.entries && parsed.grid_slots == shell.grid_slots && parsed.player_slot == 31);
 }

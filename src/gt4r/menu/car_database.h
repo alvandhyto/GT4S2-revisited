@@ -44,6 +44,14 @@ public:
         int weight = 0;          // kg (getCatMs), 0: none
         std::string drivetrain;  // "FR", "FF", "4WD", "MR", "RR", "--"
     };
+    // Reuse the creator's running editor and its cached default parts.
+    struct Stock {
+        std::string country, drive, layout, aspiration;
+        int power = 0, weight = 0, year = 0;
+        u32 price = 0;
+    };
+    static Stock stock(SaveEditor& editor, const std::string& label);
+
     const std::vector<Car>& cars() const { return cars_; }
     const Car* car(const std::string& label) const;
 
@@ -63,7 +71,7 @@ public:
         std::vector<int> rpm;
         std::vector<float> power, torque;  // in power_unit / torque_unit
         float peak_power = 0, peak_torque = 0;
-        int power_rpm = 0, torque_rpm = 0; // the catalog's speeds of the peaks (0: none)
+        int power_rpm = 0, torque_rpm = 0; // rpm at the chart's peaks, zero if unavailable
         int rev_limit = 0;
         std::string power_unit, torque_unit;
     };
@@ -114,6 +122,7 @@ private:
     std::string text(const std::string& page, const std::string& group, const std::string& key);
     static std::string country_name(const std::string& code); // "JP" -> "Japan"
     std::map<std::string, std::string> names_; // car label -> its name to show
+    static Stock stock(Database& db, const std::string& label, ByteSpan row, float power_factor);
     void read_cars();
 };
 

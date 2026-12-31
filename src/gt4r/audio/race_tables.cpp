@@ -149,7 +149,7 @@ bool find_mics(ByteSpan d, RaceSoundTables& t) {
 // starting with an input's number and three counts of four points).
 constexpr size_t kRecord = 0x28, kBlock = 0x2A;
 
-bool curve_record(ByteSpan d, size_t at) { return at + kRecord <= d.size() && d[at] <= 1 && d[at + 1] == 4 && d[at + 2] == 4 && d[at + 3] == 4; }
+bool curve_record(ByteSpan d, size_t at) { return at + kRecord <= d.size() && (rd32(d, at) & ~1u) == 0x04040400; }
 
 // Where the block keeps its parts. Spec II's program (0x663AF8) has the same numbers with the parts padded apart, a byte
 // for the wake between the wind's and the cabin's, and a second wind and cabin set nothing selects (0x21CFC0 gives 0).

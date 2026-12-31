@@ -28,10 +28,7 @@ struct Builder {
     sim::Program program;
     net::CarBuilder builder;
     explicit Builder(Disc& d)
-        : db(sim::ai::open_specdb(d)), program(sim::Program::load(d)), builder(db, program, [&d](const std::string& path) -> std::optional<Bytes> {
-              const gt3r::Volume::Entry* e = d.volume().find(path);
-              return e ? std::optional<Bytes>(d.volume().read(*e)) : std::nullopt;
-          }) {}
+        : db(sim::ai::open_specdb(d)), program(sim::Program::load(d)), builder(db, program, test::reader(d)) {}
     void give(net::Lobby& l) {
         l.digest_car = [this](const net::CarChoice& c) { return builder.digest(c); };
         l.check_car = [this](const net::CarChoice& c, const net::LobbyLimits& limits) { return net::limits_problem(builder, c, limits); };
@@ -69,7 +66,6 @@ void announce(net::Lobby& l, net::CarChoice c, bool ready, const net::RaceRules*
 TEST(disc_net_online_lobby_garage_car) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
-    if (disc->info().game != Game::GT4) SKIP("Prologue has no online races");
     Builder cars(*disc);
     if (!cars.program.known()) SKIP("the disc's program is not known");
     // A saved game with garage cars, and its cars as the lobby takes them.
@@ -121,6 +117,7 @@ TEST(disc_net_online_lobby_garage_car) {
         if (!ob) ob = two.lobby.take_race();
         return oa && ob;
     }));
+    CHECK(oa && ob && oa->cars.size() == 2 && ob->cars.size() == 2);
     if (oa && ob && oa->cars.size() == 2 && ob->cars.size() == 2) {
         CHECK(oa->course == "tsukuba" && ob->course == "tsukuba" && ob->rules.laps == 1);
         CHECK(ob->cars[0].label == mine.label && ob->cars[0].condition && *ob->cars[0].condition == mine.condition && ob->cars[0].digest);
@@ -153,7 +150,6 @@ TEST(disc_net_online_lobby_garage_car) {
 TEST(disc_net_online_lobby_tire_rule) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
-    if (disc->info().game != Game::GT4) SKIP("Prologue has no online races");
     Builder cars(*disc);
     if (!cars.program.known()) SKIP("the disc's program is not known");
     int tried = 0, changed = 0;
@@ -199,5 +195,5 @@ TEST(disc_net_online_lobby_tire_rule) {
         CHECK(cars.builder.tire_choices(g) == mine);
     }
     std::printf("  %d cars, %d on another kind of tires\n", tried, changed);
-    CHECK(tried > 0 && changed > 0);
+    CHECK(changed > 0);
 }

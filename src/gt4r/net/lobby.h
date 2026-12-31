@@ -82,6 +82,16 @@ struct ChatMessage {
 // trimmed, at most kChatMaxText bytes (never cutting a UTF-8 sequence). "" : nothing to send.
 std::string clean_chat_text(const std::string& text);
 
+// The host's order of the starting grid (the complete one, CPU cars' ids included, pole first): as the players joined, by hand,
+// drawn anew each round, the last race's finishing order, or that turned round.
+enum class GridOrder : u8 { Joined, Manual, Random, Results, Reversed };
+constexpr int kGridOrders = 5;
+struct GridRule {
+    GridOrder by = GridOrder::Joined;
+    std::vector<u8> order;
+    bool operator==(const GridRule&) const = default;
+};
+
 // A machine's record. Names as the program's natives have them.
 struct Member {
     SpecIIDisc disc = SpecIIDisc::None;
@@ -109,6 +119,7 @@ struct Member {
     std::string course_digest, course_name;
     u32 course_size = 0;         // host: its files' bytes together
     std::string course_package;  // host: its package's SHA-256 (net/mod_course_package.h); "" : it is not sent (32 MB or more)
+    GridRule grid;                       // host: the starting grid's order ('G')
     std::string lobby_name;              // host: the lobby's name ('L', after the chat; "": the host's name)
     bool operator==(const Member& o) const;
 };
@@ -131,6 +142,8 @@ public:
 
     // After host(...) / join(...) of the session: our record from its start.
     void begin(const std::string& account);
+    // Counts begin()'s calls: a package offered to the session is offered again when it changes (closing one forgets its offers).
+    u32 sessions() const { return sessions_; }
     // Leaves: the session closed, the records gone.
     void end();
     // Receives and sends; the session's events, as far as the lobby deals with them. Not while a race owns the session.
@@ -210,7 +223,7 @@ public:
     // A guest without the host's mod course gets it from the host before the race: `wants_course` whether it is one to fetch,
     // `on_course` takes the package that came (the host's record, its name) and returns "" when the course is installed, else why not.
     std::function<bool(const std::string& label)> wants_course;
-    std::function<std::string(const std::string& hash, Bytes blob, const Member& host, const std::string& from)> on_course;
+    std::function<std::string(const std::string& hash, const Bytes& blob, const Member& host, const std::string& from)> on_course;
     // Why a player cannot race on the host's course ("" : it can): it lacks the mod course, or has another make of it.
     std::string course_problem(int index) const;
     std::string cpu_problem() const; // the same of the host's CPU cars: the first that may not, named
@@ -227,13 +240,31 @@ public:
     std::string server;
     std::function<void(CarChoice&)> describe_car;
     std::function<bool(const CarChoice&)> wants_package;
-    std::function<std::string(const std::string& hash, Bytes blob, const CarChoice&, const std::string& from)> on_package;
+    std::function<std::string(const std::string& hash, const Bytes& blob, const CarChoice&, const std::string& from)> on_package;
+    // Mod wheels (net/wheel_package.h): `describe_wheels` fills our car's fitted rim and the rims it offers as our record
+    // changes; `wants_wheel` says whether this disc lacks a rim; `on_wheel` takes one fetched. Until it comes the car has its
+    // own wheels; nothing waits for one.
+    std::function<void(CarChoice&)> describe_wheels;
+    std::function<bool(const std::string&)> wants_wheel;
+    std::function<std::string(const gt3r::game::WheelOffer&, const Bytes&, const std::string& from)> on_wheel;
+    // Liveries (race/car_liveries.h, the engine's game/livery_package.h): `wants_livery` says whether another player's car
+    // wears one to fetch (the car is here and the livery is not, and others' liveries are shown); `on_livery` takes a
+    // livery's package fetched as on_package does; `local_paint` is a car's paint choice on this machine (the livery's place
+    // in the car's paints when it is here; none: the paint sent). A car whose livery is not here shows the livery's paint.
+    std::function<bool(const CarChoice&)> wants_livery;
+    std::function<std::string(const std::string& hash, const Bytes& blob, const CarChoice&, const std::string& from)> on_livery;
+    std::function<u8(const CarChoice&)> local_paint;
+    u8 paint_here(const CarChoice& c) const { return local_paint ? local_paint(c) : c.paint; }
     // Each event of the session the lobby read, after the lobby dealt with it (the app's lobby page shows them).
     std::function<void(const gt3r::net::Event&)> observe;
     // The race the host loaded, once: every machine's car by its record. The race owns the session from here; end_race
     // after it.
     std::optional<OnlineRace> take_race();
     bool race_waiting() const { return race_.has_value(); } // (one is loaded and not taken yet)
+    // The host records the classified finishers, CPU cars included, for the next round's grid.
+    void note_result(std::vector<u8> ids) { last_result_ = std::move(ids); }
+    // The starting grid as the race will have it (the lobby's preview and the race alike), car ids pole first.
+    std::vector<u8> grid_for_race() const;
     // The race is over: the host takes everyone back (Session::lobby), a new round.
     void end_race();
     bool racing() const { return racing_; }
@@ -272,7 +303,13 @@ private:
     void fetch_course();
     std::string offered_course_; // the package offered to this session
     void take_from_server();
-    void package_came(const std::string& hash, Bytes blob);
+    void package_came(const std::string& hash, const Bytes& blob);
+    void fetch_looks(u8 id, const CarChoice& c); // a car's livery and rims this machine lacks
+    void ask(const std::string& hash, u8 owner, u32 size);
+    std::vector<u8> default_grid() const;
+    void update_grid();
+    std::vector<u8> last_result_;
+    u32 sessions_ = 0;
     LobbyLimits problems_for_;
     u64 version_ = 0, version_seen_ = 0;
     u16 next_round_ = 0; // after a race: the round it leads to (the host's word of it may still be on its way)

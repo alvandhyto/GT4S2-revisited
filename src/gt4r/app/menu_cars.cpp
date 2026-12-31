@@ -1048,7 +1048,6 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
     for (float& k : o.clear) k = 0;
     o.composite_alpha = std::clamp(m.cur_alpha * opacity, 0.0f, 1.0f);
     o.sort_blended = true;
-    o.gt3_lighting = true;
     if (app_.db() && !app_.db()->prologue()) race::use_gt4_light_model(o); // (the cars' glints seen from the camera)
     // The stage's lights from light.mot at its time (CustumLightPosition 0x1D6C98): each one's place
     // as the direction toward it, in the world, with its ambient, diffuse and specular; the global
@@ -1108,7 +1107,7 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
     if (stage_lights) sh = stage_shadow;
     // (set_shadow makes the shadows' models anew: only when the look changes; the light's
     // direction is set apart, every picture.)
-    if (std::memcmp(&sh, &c->shadow, sizeof sh) != 0 || !c->shadow_set) c->visual->set_shadow(sh), c->shadow = sh, c->shadow_set = true;
+    if (!c->shadow_set || sh != c->shadow) c->visual->set_shadow(sh), c->shadow = sh, c->shadow_set = true;
     c->visual->set_shadow_shear(shear);
     items_.clear();
     // The backdrops' picture stands under the car's, whose own alpha fades only the car and its shadow (0x1D6378).
@@ -1210,7 +1209,6 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
         // only from the top surface over each point. The layers go into shadow_items_.
         shadow_items_.clear();
         std::vector<render::DrawItem> thrown;
-        c->visual->set_shadow_shear(shear);
         c->visual->add_shadow_items(thrown, state);
         if (thrown.size() < 2) {
             shadow_items_.insert(shadow_items_.end(), thrown.begin(), thrown.end());
@@ -1334,8 +1332,6 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
         } else {
             items_.insert(items_.end(), shadow_items_.begin(), shadow_items_.end());
         }
-        if (stage_cmd) SDL_SubmitGPUCommandBuffer(stage_cmd), stage_cmd = nullptr;
-        if (backdrop_pending) composite_backdrops(page_rect, opacity);
     }
     if (stage_cmd) {
         SDL_SubmitGPUCommandBuffer(stage_cmd);

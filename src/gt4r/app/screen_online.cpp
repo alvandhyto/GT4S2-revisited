@@ -151,6 +151,7 @@ bool online_setup(App& app) {
     l.top_speed_of = [b](const net::CarChoice& c) { return b->top_speed(c); };
     online_mod_courses(app, l);
     online_mod_cars(app, l);
+    online_liveries(app, l);
     return true;
 }
 
@@ -222,6 +223,7 @@ public:
             return;
         }
         net::Lobby& l = net::lobby();
+        if (const std::string why = online_livery(app, c); !why.empty()) LOG_WARN("Online script: %s", why.c_str());
         c.digest = l.digest_car(c);
         if (!c.digest) {
             status_ = "this disc has no car " + c.label;
@@ -274,6 +276,7 @@ public:
         if (!entered_) l.enter_sync(), entered_ = true;
         if (l.synced() && !told_) {
             told_ = true;
+            online_offer_livery(l, choice_);
             l.change([&](net::Member& m) { m.choice = choice_, m.sequence = 8, m.rules = rules_; });
         }
         if (host_ && l.count() >= players_) l.want_race(course_);

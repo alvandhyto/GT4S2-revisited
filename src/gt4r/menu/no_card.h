@@ -46,6 +46,6 @@ struct ActiveSaveHandle {
     save::Codes codes;
     std::string card_id;
 };
-std::optional<ActiveSaveHandle> active_save_handle(Runtime& rt);
+std::optional<ActiveSaveHandle> active_save_handle(Runtime& rt, const std::string& card_id = {});
 
 } // namespace gt4r::menu

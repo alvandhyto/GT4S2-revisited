@@ -16,6 +16,7 @@
 #include "gt4r/app/race_common.h"
 #include "gt4r/app/track_preview.h"
 
+#include "app/landscape.h"
 #include "app/online_lobby.h"
 #include "app/text_keyboard.h"
 #include "base/config.h"
@@ -31,6 +32,7 @@
 #include "gt4r/net/relay_directory.h"
 #include "gt4r/app/presence.h"
 #include "gt4r/net/presence_text.h"
+#include "gt4r/race/car_liveries.h"
 #include "gt4r/race/replay_file.h"
 #include "gt4r/race/time_of_day.h"
 #include "gt4r/net/mod_server.h"
@@ -41,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <deque>
 #include <map>
 #include <cstdlib>
 #include <set>
@@ -89,6 +92,7 @@ public:
         rules_.boost = std::clamp(number("boost", 0), 0, 2);
         rules_.day_time = u8(race::TimeOfDay::time_index(cfg.get("online", "time").value_or("")));
         rules_.day_speed = u8(race::TimeOfDay::speed_index(number("time_speed", 0)));
+        grid_ = net::GridOrder(std::clamp(number("grid_order", 0), 0, net::kGridOrders - 1));
         lobby_name_ = cfg.get("online", "lobby_name").value_or("");
         lobby_private_ = number("lobby_private", 0) != 0;
         spectators_ = number("spectators", 1) != 0;
@@ -96,7 +100,7 @@ public:
         player_limit_ = std::clamp(number("player_limit", net::kMaxLobbyPlayers), 2, net::kMaxLobbyPlayers);
         cpu_count_ = std::clamp(number("cpu_count", 0), 0, gt3r::net::kMaxCpuCars);
         choice_.label = cfg.get("online", "car").value_or(cars_ && !cars_->cars().empty() ? cars_->cars().front().label : std::string());
-        choice_.paint = u8(std::clamp(number("paint", 0), 0, 127));
+        choice_.paint = u8(std::clamp(number("paint", 0), 0, 255));
         choice_.automatic = cfg.get("online", "gearbox").value_or("at") != "mt";
         choice_.asm_on = number("asm", 1) != 0, choice_.tcs_on = number("tcs", 1) != 0;
         choice_.tire = std::clamp(number("tire", -1), -1, net::kTireKinds - 1);
@@ -106,7 +110,7 @@ public:
         for (int i = 0; i < gt3r::net::kMaxCpuCars; ++i) {
             net::CarChoice cpu;
             cpu.label = cfg.get("online", "cpu_car_" + std::to_string(i + 1)).value_or(choice_.label);
-            cpu.paint = u8(std::clamp(number(("cpu_paint_" + std::to_string(i + 1)).c_str(), 0), 0, 127));
+            cpu.paint = u8(std::clamp(number(("cpu_paint_" + std::to_string(i + 1)).c_str(), 0), 0, 255));
             if (!cars_ || !cars_->find(cpu.label)) cpu.label = choice_.label, cpu.paint = 0;
             cpu_choices_.push_back(std::move(cpu));
         }
@@ -154,7 +158,10 @@ public:
         if (face_) return face_render(app, ui);
         // (Drawn once before the first update, which reads the menu pages: what is drawn here stays while they are read.)
         if (available_ && !face_tried_ && LobbyFace::wanted(app)) return ui.fill(0, 0, ui.width(), Ui::kHeight, {0, 0, 0});
-        lobby_render(ui);
+        if (available_ && page() == kPageLobby && chat_open_) { // (its page, over the room it belongs to)
+            ui.clear();
+            themed_header(ui, "CHAT", shown_lobby_name(), kBlue);
+        } else lobby_render(ui);
         if (page() == kPageLobby) draw_chat(ui);
         if (chat_keys_.is_open()) chat_keys_.draw(ui, chat_input_);
         if (name_typing_) {
@@ -175,6 +182,8 @@ public:
     }
     // The menu pages are the game's own pictures: they take the picture's shape, as its menus do.
     bool follows_aspect() const override { return face_ != nullptr; }
+    // Without the menu pages: the engine's own pages on their landscape layout, ours (the chat too) on the plain one.
+    bool landscape_ui() const override { return !face_ && page() < kFirstSidePage && !chat_open_; }
     bool takes_dropped_mod() const override { return !follows_aspect(); }
     bool holds_dynamic_resolution() const override { return face_ != nullptr; }
     bool presence(App&, net::PresenceText& t) override {
@@ -204,16 +213,88 @@ public:
 
 private:
     struct Page {
-        enum : int { Courses = kFirstSidePage, CarRules, Tires, InternetLobbies, CpuCars, ViewCars, ViewTrack };
+        enum : int { Courses = kFirstSidePage, CarRules, Tires, InternetLobbies, CpuCars, ViewCars, ViewTrack, Grid };
     };
     // Our rows of the lobby page.
-    enum Row { kLobby, kWear, kBoost, kPlayerLimit, kCpuCars, kViewCars, kCarRules, kAllowedTires, kCar, kColor, kTires, kGearbox, kAsm, kTcs, kReplay, kSpectators };
+    enum Row { kLobby, kWear, kBoost, kPlayerLimit, kCpuCars, kViewCars, kCarRules, kAllowedTires, kCar, kColor, kTires, kGearbox, kAsm, kTcs, kReplay, kSpectators, kGridOrder };
     // The car rules' page.
     enum RulesRow { kRPower, kRMinWeight, kRMaxWeight, kRDrive, kRFront, kRRear, kRGarage, kRNitrous, kRAnyCar, kRCpuTires, kRBack, kRRows };
     // The allowed tires' page: a row per kind, then these.
     enum TiresRow { kTAll = net::kTireKinds, kTBack, kTRows };
     // Garage cars on the Change car row: their place in garage_, or -1 for the disc car.
     static constexpr int kDiscCar = -1;
+
+    // ---- The plain pages' rows, for discs without the lobby's menu pages.
+
+    struct Tint {
+        Color fill, edge;
+    };
+    static constexpr Tint kBlue{{24, 65, 119}, {94, 163, 242}}, kRed{{105, 34, 46}, {241, 112, 125}}, kGreen{{23, 76, 57}, {101, 211, 151}},
+                          kMuted{{32, 43, 61}, {94, 117, 150}};
+    enum RowHit { kHitRowArea = 200, kHitLeft, kHitRight, kHitFooter };
+
+    static void themed_header(Ui& ui, std::string_view title, std::string_view hint, const Tint& tint) {
+        ui.header(title, hint);
+        ui.fill(0, 19, ui.width(), 1, tint.edge);
+    }
+    // `label`, then `value` (with "<" ">" around it when `arrows`) and a dim `hint` after it.
+    void draw_row(Ui& ui, int r, float y, bool focused, const std::string& label, const std::string& value, bool enabled, bool arrows, float vx, float right,
+                  const std::string& hint = {}, const Tint& tint = kRed) {
+        constexpr float left = 20;
+        if (focused) {
+            ui.fill_round(left, y - 3, right - left, 14, 3, tint.fill);
+            ui.fill(left + 2, y - 1, 2, 10, tint.edge);
+        }
+        hits_.add({left, y - 3, right - left, 14}, kHitRowArea, r);
+        ui.text(left + 16, y, Ui::clip(label, vx - left - 20), !enabled ? colors::kDim : focused ? colors::kAccent : colors::kText);
+        const Color vc = enabled ? colors::kText : colors::kDim;
+        float x = vx;
+        const auto arrow = [&](float ax, const char* glyph, int id) {
+            const gt3r::UiRect a{ax - 4, y - 3, 14, 14};
+            const bool hot = gt3r::hovering(pointer_, a);
+            ui.fill_round(a.x, a.y + 1, a.w - 3, a.h - 2, 3, hot ? tint.fill : kMuted.fill);
+            ui.frame_round(a.x, a.y + 1, a.w - 3, a.h - 2, 3, 1, hot ? tint.edge : Color{55, 81, 117});
+            ui.text(ax, y, glyph, hot ? colors::kAccent : vc);
+            hits_.add(a, id, r);
+        };
+        if (arrows) arrow(x, "<", kHitLeft), x += 12;
+        const std::string v = Ui::clip(value, right - x - (arrows ? 20 : 6));
+        ui.text(x, y, v, vc);
+        x += Ui::text_width(v) + 6;
+        if (arrows) arrow(x, ">", kHitRight), x += 16;
+        if (!hint.empty() && x < right - 20) ui.text(x, y, Ui::clip(hint, right - x - 6), colors::kDim);
+    }
+    // Hover focuses a row; a click on an arrow steps its value, on the row confirms it (a finger's first tap only focuses).
+    // `act(row, h, cross)` does it (a footer action: row -1 - its arg); false: the page changed.
+    template <class Act> void row_pointer(int& sel, Act&& act, int rows, bool* back = nullptr, float* scroll = nullptr, float wheel_step = 42) {
+        using K = gt3r::PointerInput::Action::Kind;
+        for (const gt3r::PointerInput::Action& a : pointer_.take()) {
+            if (a.kind == K::Back && back) *back = true;
+            if (scroll) { // (a page whose rows scroll: a drag or the wheel moves them)
+                if (a.kind == K::DragEnd) row_drag_ = -1;
+                else if (a.kind == K::Drag) {
+                    if (row_drag_ < 0) row_drag_ = *scroll;
+                    *scroll = std::max(0.0f, row_drag_ - (a.y - a.sy));
+                } else if (a.kind == K::Wheel) *scroll = std::max(0.0f, *scroll - a.wheel * wheel_step);
+            }
+            if (a.kind != K::Hover && a.kind != K::Click) continue;
+            const gt3r::HitArea* h = hits_.at(a.x, a.y);
+            if (!h) continue;
+            if (h->id == kHitFooter) {
+                if (a.kind == K::Click && !act(-1 - h->arg, 0, true)) return;
+                continue;
+            }
+            if ((h->id != kHitRowArea && h->id != kHitLeft && h->id != kHitRight) || h->arg < 0 || h->arg >= rows) continue;
+            const bool focused = std::exchange(sel, h->arg) == h->arg;
+            if (a.kind == K::Hover) continue;
+            if (h->id != kHitRowArea) {
+                if (!act(h->arg, h->id == kHitLeft ? -1 : 1, false)) return;
+            } else if (focused || !a.finger) {
+                if (!act(h->arg, 0, true)) return;
+            }
+        }
+    }
+    float row_drag_ = -1; // where a drag began (-1 none)
 
     // ---- The disc and the saved game.
 
@@ -328,7 +409,6 @@ private:
     u16 default_port() const override { return net::kLanPort; }
     std::string default_server() const override { return online_server(app_.config()); }
     std::string suggested_server() const override { return kOfferedServer; }
-    bool has_lobby_browser() const override { return true; }
     std::string lobby_browser_value() const override {
         const std::string& error = net::relay_directory().error();
         if (!error.empty()) return "Refresh public lobby list";
@@ -472,6 +552,7 @@ private:
         if (l.host()) {
             cpu_count_ = std::min(cpu_count_, cpu_limit());
             std::vector<net::CarChoice> lineup(cpu_choices_.begin(), cpu_choices_.begin() + std::min(cpu_count_, int(cpu_choices_.size())));
+            for (net::CarChoice& cpu : lineup) cpu = as_sent(cpu), online_offer_livery(l, cpu);
             // The CPU tires rule: each CPU car on that kind where its car can have it, else on its own.
             for (net::CarChoice& cpu : lineup) {
                 cpu.tire = -1;
@@ -483,6 +564,7 @@ private:
             if (l.digest_car)
                 for (net::CarChoice& cpu : lineup) cpu.digest = l.digest_car(cpu);
             l.set_cpu_cars(std::move(lineup));
+            if (rv::Settings s = l.session().settings(); s.hud_overlays != hud_overlays_) s.hud_overlays = hud_overlays_, l.session().set_settings(s);
         }
         announce();
     }
@@ -492,7 +574,7 @@ private:
         return u16(net::lobby().host() ? ghost_ms_ : net::lobby().host_member().rules.ghost_ping_ms);
     }
 
-    Layout lobby_layout() const override { return {{kCpuCars, kViewCars, kLobby}, {kWear, kBoost, kPlayerLimit, kSpectators, kCarRules, kAllowedTires}, last_replay_ ? std::vector<int>{kCar, kColor, kTires, kGearbox, kAsm, kTcs, kReplay} : std::vector<int>{kCar, kColor, kTires, kGearbox, kAsm, kTcs}}; }
+    Layout lobby_layout() const override { return {{kCpuCars, kViewCars, kLobby}, {kWear, kBoost, kGridOrder, kPlayerLimit, kSpectators, kCarRules, kAllowedTires}, last_replay_ ? std::vector<int>{kCar, kColor, kTires, kGearbox, kAsm, kTcs, kReplay} : std::vector<int>{kCar, kColor, kTires, kGearbox, kAsm, kTcs}}; }
 
     gt3r::LobbyRow lobby_row(int id) override {
         net::Lobby& l = net::lobby();
@@ -514,6 +596,11 @@ private:
                                    host ? "Others may watch your races. Only your connection sends a little more" : "");
             break;
         case kWear: r = gt3r::lobby_row_of(kWear, "Tire wear", rules.tire_wear ? "On" : "Off", host, host); break;
+        case kGridOrder:
+            r = gt3r::lobby_row_of(kGridOrder, "Starting grid", grid_name(host ? grid_ : l.host_member().grid.by), true, host,
+                                   host && grid_ == net::GridOrder::Manual ? "{Left/Right}: the order   {Cross}: move the cars" : "{Cross}: see the starting grid");
+            r.opens = true;
+            break;
         case kBoost:
             r = gt3r::lobby_row_of(kBoost, "Boost", kBoostNames[std::clamp(rules.boost, 0, 2)], host, host);
             break;
@@ -561,9 +648,10 @@ private:
         }
         case kColor: {
             const std::vector<CarCatalog::Paint>* paints = paints_of(choice_.label);
-            const std::string name = paints && choice_.paint < paints->size() ? (*paints)[choice_.paint].name : std::string();
+            const CarCatalog::Paint* paint = paint_shown(choice_);
+            const std::string name = paint ? paint->name : std::string();
             r = gt3r::lobby_row_of(kColor, "Color",
-                                   (name.empty() ? "" : name + "  ") + std::to_string(choice_.paint + 1) + " of " +
+                                   (name.empty() ? "" : name + "  ") + std::to_string(paint_place(choice_) + 1) + " of " +
                                        std::to_string(paints ? paints->size() : 1),
                                    !ready_, !ready_);
             r.indent = 26;
@@ -624,6 +712,10 @@ private:
             publish_directory();
             remember();
             break;
+        case kGridOrder:
+            if (cross) return open_grid();
+            if (host && h) set_grid(net::GridOrder((int(grid_) + (h > 0 ? 1 : -1) + net::kGridOrders) % net::kGridOrders));
+            break;
         case kBoost:
             if (!host || !h) return;
             rules_.boost = std::clamp(rules_.boost + (h > 0 ? 1 : -1), 0, 2);
@@ -682,9 +774,8 @@ private:
             if (ready_ || !h) return;
             const std::vector<CarCatalog::Paint>* paints = paints_of(choice_.label);
             const int n = paints ? std::max(1, int(paints->size())) : 1;
-            choice_.paint = u8((choice_.paint + (h > 0 ? 1 : -1) + n) % n);
-            if (!choice_.garage) disc_paint_ = choice_.paint; // (a garage car's: for this lobby, the garage keeps its own)
-            announce();
+            if (!paints) return;
+            choose_paint((paint_place(choice_) + (h > 0 ? 1 : -1) + n) % n);
             break;
         }
         case kTires: {
@@ -716,25 +807,18 @@ private:
 
     void draw_row_extra(Ui& ui, int id, float y, float value_x, bool arrows) override {
         if (id != kColor) return;
-        if (const std::vector<CarCatalog::Paint>* paints = paints_of(choice_.label); paints && choice_.paint < paints->size()) {
-            const std::array<u8, 3>& c = (*paints)[choice_.paint].rgb;
-            gt3r::draw_paint_chip(ui, value_x + (arrows ? 12 : 0), y - 1, 18, 9, u32(c[0]) | u32(c[1]) << 8 | u32(c[2]) << 16, false);
-        }
+        if (const CarCatalog::Paint* paint = paint_shown(choice_)) gt3r::draw_paint_chip(ui, value_x + (arrows ? 12 : 0), y - 1, 18, 9, paint_rgb(*paint), false);
     }
     std::string car_warning() override { return net::lobby().session().joined() ? ready_problem() : ""; }
-    std::string car_card_name() const override { return car_text(); }
-    // The COURSE card: the host's course photo beside the YOUR CAR card (track_preview.h), its
-    // map when the disc has no photo for it. It follows the host's course as it changes.
-    void draw_course_card(Ui&, const std::string& label, const SDL_FRect& view) override {
+    // The room's pictures without the menu pages: the host's course (its photo, its map when the disc has none) and our car
+    // (its real 3D model over its picture once built, car_preview3d.h).
+    void draw_course_preview(const std::string& label, const SDL_FRect& view) override {
         if (!track_.draw_photo(app_, label, view)) (void)track_.draw(app_, label, view);
     }
-    // The YOUR CAR card: the chosen car's disc picture, with its real 3D showroom model over it once
-    // built (car_preview3d.h; a garage car in its paint, without its fitted wing/wheel).
-    void draw_car_card(Ui&, const SDL_FRect& view) override {
-        if (choice_.label.empty()) return;
-        const float pic_h = view.h, pic_w = pic_h * 5.0f / 3.0f;
-        if (!card_preview_.draw(app_, choice_.label, choice_.paint, view))
-            (void)card_icon_.draw_scaled(app_, choice_.label, view.x + (view.w - pic_w) / 2, view.y, pic_h);
+    void draw_vehicle_preview(Ui&, const SDL_FRect& view) override {
+        if (choice_.label.empty() || card_preview_.draw(app_, choice_.label, choice_.paint, view)) return;
+        const float pic_h = std::min(view.h, view.w * 0.6f), pic_w = pic_h * 5.0f / 3.0f;
+        (void)card_icon_.draw_scaled(app_, choice_.label, view.x + (view.w - pic_w) / 2, view.y + (view.h - pic_h) / 2, pic_h);
     }
 
     gt3r::RosterCar roster_car(const rv::Player& p) override {
@@ -748,10 +832,7 @@ private:
             return out;
         }
         out.text = (m.choice->garage ? "Garage: " : "") + (cars_ ? cars_->name(m.choice->label) : m.choice->label);
-        if (const std::vector<CarCatalog::Paint>* paints = paints_of(m.choice->label); paints && m.choice->paint < paints->size()) {
-            const std::array<u8, 3>& c = (*paints)[m.choice->paint].rgb;
-            out.rgb = u32(c[0]) | u32(c[1]) << 8 | u32(c[2]) << 16;
-        }
+        if (const CarCatalog::Paint* paint = paint_shown(*m.choice)) out.rgb = paint_rgb(*paint);
         out.blocked = !l.car_problem(i).empty() || !l.course_problem(i).empty();
         return out;
     }
@@ -858,7 +939,6 @@ private:
     // messages preview above the chip for a few seconds and the chip counts the unread.
 
     static constexpr gt3r::UiRect kChatPanel{16, 204, 608, 136};
-    static constexpr gt3r::UiRect kChatChip{258, 1, 124, 18}; // top centre, in the header bar: clear of the lobby's rows and cards
     static constexpr const char* kQuickMessages[] = {"Ready?", "GG", "One more lap", "Wait"};
     static constexpr int kQuickCount = 4, kChatVisible = 6;
 
@@ -959,7 +1039,7 @@ private:
             if (a.kind != gt3r::PointerInput::Action::Kind::Click) continue;
             if (chat_swallow_click_ && SDL_GetTicks() < chat_swallow_until_) { chat_swallow_click_ = false; continue; }
             if (!chat_open_) {
-                if (inflated(kChatChip, 6).contains(a.x, a.y)) chat_open_request_ = true;
+                if (inflated(chat_chip_, 6).contains(a.x, a.y)) chat_open_request_ = true;
                 continue;
             }
             bool acted = false;
@@ -1026,7 +1106,7 @@ private:
                 return true;
             }
             float x = 0, y = 0;
-            if (gt3r::pointer_down(e, x, y) && inflated(kChatChip, 6).contains(x, y)) {
+            if (gt3r::pointer_down(e, x, y) && inflated(chat_chip_, 6).contains(x, y)) {
                 chat_open_request_ = true;
                 chat_swallow_click_ = true; // the tap's Click action lands inside the panel
                 chat_swallow_until_ = SDL_GetTicks() + 600;
@@ -1064,29 +1144,23 @@ private:
     void draw_chat(Ui& ui) {
         net::Lobby& l = net::lobby();
         if (!chat_open_) {
-            // The chip, and a preview of the newest messages while they are fresh.
-            const bool hot = gt3r::hovering(pointer_, kChatChip);
-            ui.fill_round(kChatChip.x, kChatChip.y, kChatChip.w, kChatChip.h, 4, hot ? kBlue.fill : colors::kPanel);
-            ui.frame_round(kChatChip.x, kChatChip.y, kChatChip.w, kChatChip.h, 4, 1, chat_unread_ ? colors::kAccent : kBlue.edge);
-            ui.touch_first(inflated(kChatChip, 8)); // beats the on-screen D-pad under it
-            std::string label = app_.touch_ui() ? "Chat" : "Chat {Select}"; // (T opens it on a keyboard too)
+            // Its button at the bottom right, and a preview of the newest messages while they are fresh.
+            const gt3r::UiRect safe = ui.safe();
+            const float h = ui.touch() ? 44.0f : std::max(24.0f, ui.footer_height());
+            std::string label = ui.touch() ? "Chat" : "Chat {Select}"; // (T opens it on a keyboard too)
             if (chat_unread_) label += " (" + std::to_string(chat_unread_) + ")";
-            ui.text_center_in(kChatChip.x, kChatChip.w, kChatChip.y + 5, label, chat_unread_ ? colors::kAccent : colors::kText);
+            chat_chip_ = {safe.right() - 150, safe.bottom() - h, 140, h};
+            gt3r::menu_button(ui, chat_chip_, label, chat_unread_ > 0);
+            ui.touch_first(chat_chip_); // beats the on-screen D-pad under it
             const auto& history = l.chat_history();
             if (!history.empty() && SDL_GetTicks() < chat_preview_until_) {
                 const int shown = std::min(3, int(history.size()));
-                const float h = 8 + float(shown) * 12;
-                const gt3r::UiRect box{kChatChip.x + kChatChip.w / 2 - 160, kChatChip.bottom() + 4, 320, h};
-                ui.fill_round(box.x, box.y, box.w, box.h, 4, Color{17, 27, 43, 225});
+                const gt3r::UiRect box{safe.right() - 430, chat_chip_.y - 12 - float(shown) * 22, 420, 8 + float(shown) * 22};
+                ui.fill_round(box.x, box.y, box.w, box.h, 4, Color{17, 27, 43, 235});
                 ui.frame_round(box.x, box.y, box.w, box.h, 4, 1, kBlue.edge);
-                float y = box.y + 5;
-                for (int i = int(history.size()) - shown; i < int(history.size()); ++i) {
-                    const net::ChatMessage& msg = history[size_t(i)];
-                    const std::string name = Ui::clip(msg.sender, 70) + ": ";
-                    ui.text(box.x + 8, y, name, colors::kAccent);
-                    ui.text(box.x + 8 + Ui::text_width(name), y, Ui::clip(msg.text, box.w - 24 - Ui::text_width(name)), colors::kText);
-                    y += 12;
-                }
+                float y = box.y + 4;
+                for (int i = int(history.size()) - shown; i < int(history.size()); ++i, y += 22)
+                    ui.label({box.x + 10, y, box.w - 20, 22}, history[size_t(i)].sender + ": " + history[size_t(i)].text, 14, ui.palette().ink);
             }
             return;
         }
@@ -1155,6 +1229,7 @@ private:
         else if (page() == Page::CpuCars) update_cpu_cars(m);
         else if (page() == Page::ViewCars) update_view_cars(m);
         else if (page() == Page::ViewTrack) update_view_track(m);
+        else if (page() == Page::Grid) update_grid(m);
         else update_rules(m);
     }
     void side_page_render(Ui& ui) override {
@@ -1164,6 +1239,7 @@ private:
         else if (page() == Page::CpuCars) render_cpu_cars(ui);
         else if (page() == Page::ViewCars) render_view_cars(ui);
         else if (page() == Page::ViewTrack) render_view_track(ui);
+        else if (page() == Page::Grid) render_grid(ui);
         else render_rules(ui);
     }
 
@@ -1410,20 +1486,19 @@ private:
                                         (lobby.watchable ? " racing, can be watched" : lobby.racing ? " racing" : " waiting");
             const std::string detail = lobby.track_name.empty() ? players : lobby.track_name + " · " + players;
             draw_row(ui, int(i), kListY + float(i) * kListH, int(i) == internet_sel_,
-                     (lobby.watchable ? "Watch " : "Join ") + (lobby.name.empty() ? std::string("public lobby") : lobby.name), detail, true, false, 400, 620, 0, {},
-                     colors::kDim, 20, {&kBlue});
+                     (lobby.watchable ? "Watch " : "Join ") + (lobby.name.empty() ? std::string("public lobby") : lobby.name), detail, true, false, 400, 620, {}, kBlue);
         }
         const int refresh = int(lobbies.size());
         draw_row(ui, refresh, kListY + float(refresh) * kListH, refresh == internet_sel_, "Refresh lobby list",
-                 "Scan " + browsed_relay(), true, false, 400, 620, 0, {}, colors::kDim, 20, {&kBlue});
+                 "Scan " + browsed_relay(), true, false, 400, 620, {}, kBlue);
         int next = refresh + 1;
         if (more) {
             draw_row(ui, next, kListY + float(next) * kListH, next == internet_sel_, "More lobbies",
-                     "Next page", true, false, 400, 620, 0, {}, colors::kDim, 20, {&kBlue});
+                     "Next page", true, false, 400, 620, {}, kBlue);
             ++next;
         }
         draw_row(ui, next, kListY + float(next) * kListH + 4, next == internet_sel_, "Back to Online Battle", "", true,
-                 false, 400, 620, 0, {}, colors::kDim, 20, {&kBlue});
+                 false, 400, 620, {}, kBlue);
         if (lobbies.empty()) {
             const std::string message = net::relay_directory().error().empty() ? "No public lobbies found yet. Refresh to scan again."
                                                                                 : "Could not reach the public lobby directory.";
@@ -1447,7 +1522,7 @@ private:
             if (row < 0 || row == back_row) { back_to_lobby(kCpuCars); return false; }
             if (cross && l.host()) open_cpu_car_picker(row);
             return page() == Page::CpuCars;
-        }, rows, &back, &scroll, nullptr, 3 * kListH);
+        }, rows, &back, &scroll, 3 * kListH);
         if (page() != Page::CpuCars) return;
         if (scroll != before) cpu_top_ = std::clamp(int(scroll / kListH + 0.5f), 0, std::max(0, rows - kCourseRows));
         int step = m.vertical();
@@ -1476,7 +1551,7 @@ private:
                 if (const std::optional<net::Member> member = net::decode_member(*data); member && member->choice)
                     car = cars_ ? cars_->name(member->choice->label) : member->choice->label;
             draw_row(ui, i, kListY + float(i - cpu_top_) * kListH, i == cpu_sel_, "CPU car " + std::to_string(i + 1),
-                     car.empty() ? "Loading..." : car, host, false, 400, 620, 0, host ? "{Cross}: choose a car" : "", colors::kDim, 20, {&kBlue});
+                     car.empty() ? "Loading..." : car, host, false, 400, 620, host ? "{Cross}: choose a car" : "", kBlue);
         }
         if (count > kCourseRows)
             ui.text_right(Ui::kWidth - 24, kListY + float(kCourseRows) * kListH + 8,
@@ -1484,7 +1559,7 @@ private:
         const int back_y = std::min(kCourseRows, count - cpu_top_);
         if (count - cpu_top_ < kCourseRows)
             draw_row(ui, count, kListY + float(back_y) * kListH + 4, count == cpu_sel_, "Back to lobby", "", true, false,
-                 400, 620, 0, {}, colors::kDim, 20, {&kBlue});
+                 400, 620, {}, kBlue);
         gt3r::footer_actions(ui, host ? "{Up/Down}: choose   {Cross}: change CPU car" : "{Up/Down}: view the lineup",
                              {{"{Triangle}: back to lobby", 0}}, hits_, kHitFooter, pointer_);
     }
@@ -1513,8 +1588,7 @@ private:
             net::CarChoice& choice = cpu_choices_[size_t(i)];
             choice = net::CarChoice{};
             choice.label = picked.label;
-            choice.paint = u8(std::clamp(picked.paint, 0, 127));
-            if (net::lobby().digest_car) choice.digest = net::lobby().digest_car(choice);
+            choice.paint = u8(std::clamp(picked.paint, 0, 255));
             settings_changed();
             remember();
         });
@@ -1744,7 +1818,7 @@ private:
                 ui.text_center_in(x - 2, thumb_w + 4, strip_y + thumb_h + 5,
                                   Ui::clip(courses_[size_t(i)].name, thumb_w + 4),
                                   pos == course_pick_ ? colors::kAccent : colors::kDim);
-                hits_.add(gt3r::UiRect{x - 2, strip_y - 2, thumb_w + 4, thumb_h + 18}, kHitRow, pos);
+                hits_.add(gt3r::UiRect{x - 2, strip_y - 2, thumb_w + 4, thumb_h + 18}, kHitRowArea, pos);
             }
             if (course_top_ > 0) ui.text(strip_x - 14, strip_y + 14, "<", colors::kDim);
             if (course_top_ + kCourseStrip < n) ui.text(strip_x + kCourseStrip * (thumb_w + gap) + 4, strip_y + 14,
@@ -1942,9 +2016,85 @@ private:
             } else {
                 label = i == kTAll ? "Allow all tires" : "Back to the lobby";
             }
-            draw_row(ui, i, y, i == tires_sel_, label, value, host || i == kTBack, host && i < net::kTireKinds, 250, 620, 0, hint);
+            draw_row(ui, i, y, i == tires_sel_, label, value, host || i == kTBack, host && i < net::kTireKinds, 250, 620, hint);
         }
         gt3r::footer_actions(ui, host ? "{Up/Down}: choose   {Left/Right} or {Cross}: allow or not" : "{Up/Down}: choose",
+                             {{"{Triangle}: back to the lobby", 0}}, hits_, kHitFooter, pointer_);
+    }
+
+    // ---- The starting grid: the order the host chooses, and, set by hand, each car's place (net::GridRule). Everyone sees it.
+
+    static const char* grid_name(net::GridOrder by) {
+        switch (by) {
+        case net::GridOrder::Joined: return "Join order";
+        case net::GridOrder::Manual: return "Manual";
+        case net::GridOrder::Random: return "Random";
+        case net::GridOrder::Results: return "Last race's results";
+        case net::GridOrder::Reversed: return "Results reversed";
+        }
+        return "";
+    }
+    void set_grid(net::GridOrder by) {
+        if (!net::lobby().host() || grid_ == by) return;
+        grid_ = by;
+        net::lobby().change([&](net::Member& m) {
+            if (by != net::GridOrder::Manual) m.grid.order.clear(); // (by hand starts from the order now shown)
+            m.grid.by = by;
+        });
+        remember();
+    }
+    bool grid_by_hand() const { return net::lobby().host() && grid_ == net::GridOrder::Manual && net::lobby().session().in_lobby(); }
+    void move_on_grid(int from, int to) {
+        const std::vector<u8> shown = net::lobby().grid_for_race();
+        const int n = int(shown.size());
+        if (!grid_by_hand() || from < 0 || from >= n) return;
+        to = std::clamp(to, 0, n - 1);
+        if (from == to) return;
+        net::lobby().change([&](net::Member& m) {
+            m.grid.order = shown;
+            m.grid.order.erase(m.grid.order.begin() + from);
+            m.grid.order.insert(m.grid.order.begin() + to, shown[size_t(from)]);
+        });
+        grid_sel_ = to;
+    }
+    void open_grid() {
+        grid_sel_ = 0;
+        open_page(Page::Grid);
+    }
+    // A car of the grid: its driver and its car.
+    std::pair<std::string, std::string> grid_car(u8 id) {
+        net::Lobby& l = net::lobby();
+        std::optional<net::CarChoice> c;
+        std::string name;
+        if (rv::is_cpu_id(id)) name = "CPU " + std::to_string(id - rv::kCpuId + 1), c = cpu_choice(id - rv::kCpuId);
+        else if (const int i = index_of(id); i >= 0) name = l.name(i), c = l.member(i).choice;
+        return {name, !c ? std::string() : cars_ ? cars_->name(c->label) : c->label};
+    }
+    void update_grid(MenuInput& m) {
+        const int n = int(net::lobby().grid_for_race().size()), rows = n + 1;
+        grid_sel_ = std::clamp(grid_sel_, 0, n);
+        bool back = false;
+        row_pointer(grid_sel_, [&](int row, int h, bool) {
+            if (row < 0 || row == n) return !(back = true);
+            if (h) move_on_grid(row, row + h);
+            return true;
+        }, rows, &back);
+        if (back || m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle) || (grid_sel_ == n && m.pressed(PadButton::Cross))) return back_to_lobby(kGridOrder);
+        if (const int h = m.horizontal(); h && grid_sel_ < n) return move_on_grid(grid_sel_, grid_sel_ + h);
+        grid_sel_ = (grid_sel_ + m.vertical() + rows) % rows;
+    }
+    void render_grid(Ui& ui) {
+        const std::vector<u8> ids = net::lobby().grid_for_race();
+        const bool edit = grid_by_hand();
+        ui.fill(0, 20, Ui::kWidth, Ui::kHeight - 36, colors::kBackground);
+        themed_header(ui, "STARTING GRID", grid_name(net::lobby().host_member().grid.by), kBlue);
+        const float pitch = std::min(18.0f, 290.0f / float(ids.size() + 1));
+        for (int i = 0; i < int(ids.size()); ++i) {
+            const auto [name, car] = grid_car(ids[size_t(i)]);
+            draw_row(ui, i, 34 + float(i) * pitch, i == grid_sel_, std::to_string(i + 1) + "   " + name, car, true, edit, 240, 620, {}, kBlue);
+        }
+        draw_row(ui, int(ids.size()), 34 + float(ids.size()) * pitch, grid_sel_ == int(ids.size()), "Back to the lobby", "", true, false, 240, 620, {}, kBlue);
+        gt3r::footer_actions(ui, edit ? "{Up/Down}: choose   {Left/Right}: move the car forward or back" : "The host sets the order",
                              {{"{Triangle}: back to the lobby", 0}}, hits_, kHitFooter, pointer_);
     }
 
@@ -2034,7 +2184,7 @@ private:
             if (kmh > 0) t.stats += (t.stats.empty() ? "" : "  ") + std::to_string(int(std::lround(kmh))) + " km/h est.";
         }
         if (weight > 0) t.stats += (t.stats.empty() ? "" : "  ") + std::to_string(weight) + " kg";
-        if (const std::vector<CarCatalog::Paint>* paints = paints_of(c.label); paints && c.paint < paints->size()) t.paint = (*paints)[c.paint].name;
+        if (const CarCatalog::Paint* paint = paint_shown(c)) t.paint = paint->name;
         t.aids = std::string(c.automatic ? "AT" : "MT") + (c.asm_on ? "  ASM" : "") + (c.tcs_on ? "  TCS" : "");
         t.detail = t.paint + (t.paint.empty() ? "" : "  ") + t.aids;
         return t;
@@ -2198,6 +2348,7 @@ private:
         cfg.set("online", "min_weight", std::to_string(limits_.min_weight)), cfg.set("online", "max_weight", std::to_string(limits_.max_weight));
         cfg.set("online", "allowed_drivetrains", std::to_string(limits_.drives));
         cfg.set("online", "max_downforce_front", std::to_string(limits_.max_downforce[0])), cfg.set("online", "max_downforce_rear", std::to_string(limits_.max_downforce[1]));
+        cfg.set("online", "grid_order", std::to_string(int(grid_)));
         cfg.set("online", "lobby_name", lobby_name_);
         cfg.set("online", "lobby_private", lobby_private_ ? "1" : "0");
         cfg.set("online", "spectators", spectators_ ? "1" : "0");
@@ -2240,10 +2391,7 @@ private:
                 if (const std::optional<net::Member> member = net::decode_member(*info); member) choice = member->choice;
             if (choice) {
                 row.car = cars_ ? cars_->name(choice->label) : choice->label;
-                if (const auto* paints = paints_of(choice->label); paints && choice->paint < paints->size()) {
-                    const auto& rgb = (*paints)[choice->paint].rgb;
-                    row.rgb = u32(rgb[0]) | u32(rgb[1]) << 8 | u32(rgb[2]) << 16;
-                }
+                if (const CarCatalog::Paint* paint = paint_shown(*choice)) row.rgb = paint_rgb(*paint);
             }
             out.push_back(std::move(row));
         }
@@ -2259,6 +2407,22 @@ private:
     const std::vector<CarCatalog::Paint>* paints_of(const std::string& label) {
         if (!cars_ || label.empty() || !cars_->find(label)) return nullptr;
         return &cars_->paints(label);
+    }
+    // The paint a car shows here: its place among paints_of's (0: not listed), and the paint itself.
+    int paint_place(const net::CarChoice& c) {
+        return cars_ ? std::max(0, cars_->place(c.label, net::lobby().paint_here(c))) : 0;
+    }
+    const CarCatalog::Paint* paint_shown(const net::CarChoice& c) {
+        const std::vector<CarCatalog::Paint>* paints = paints_of(c.label);
+        const size_t at = size_t(paint_place(c));
+        return paints && at < paints->size() ? &(*paints)[at] : nullptr;
+    }
+    static u32 paint_rgb(const CarCatalog::Paint& p) { return u32(p.rgb[0]) | u32(p.rgb[1]) << 8 | u32(p.rgb[2]) << 16; }
+    // Our color by its place in the list.
+    void choose_paint(int place) {
+        choice_.paint = u8(std::clamp(cars_->pick(choice_.label, place), 0, 255));
+        if (!choice_.garage) disc_paint_ = choice_.paint; // (a garage car's: for this lobby, the garage keeps its own)
+        announce();
     }
     // The garage's cars the host lets race (their places in garage_).
     std::vector<int> usable_garage() const {
@@ -2418,7 +2582,7 @@ private:
         show_picker(std::move(o), [this](const PickedCar& c) {
             take_garage(kDiscCar);
             const bool same = choice_.label == c.label;
-            choice_.label = c.label, choice_.paint = u8(std::clamp(c.paint, 0, 127));
+            choice_.label = c.label, choice_.paint = u8(std::clamp(c.paint, 0, 255));
             if (!same) {
                 const std::vector<int> ok = tire_choices();
                 if (std::find(ok.begin(), ok.end(), choice_.tire) == ok.end()) choice_.tire = -1;
@@ -2430,20 +2594,32 @@ private:
         });
     }
     net::CarChoice with_digest() const {
-        net::CarChoice c = choice_;
+        net::CarChoice c = as_sent(choice_);
         if (net::lobby().digest_car) c.digest = net::lobby().digest_car(c);
         return c;
+    }
+    // A choice as its record carries it: the factory paint, with the livery or the color it wears beside it (online_liveries.cpp).
+    // Asked for each frame: worked out again when the choice or the mods change.
+    const net::CarChoice& as_sent(const net::CarChoice& c) const {
+        if (sent_mods_ != app_.mods_generation() || sent_.size() > 256) sent_.clear(), sent_mods_ = app_.mods_generation();
+        for (const auto& [from, sent] : sent_)
+            if (from == c) return sent;
+        net::CarChoice sent = c;
+        const std::string why = online_livery(app_, sent);
+        if (!why.empty()) LOG_WARN("Online: %s: the others see the car's own paint", why.c_str());
+        return sent_.emplace_back(c, std::move(sent)).second;
     }
     // Our record: our car, ready or not; the host's settings too.
     void announce() {
         net::Lobby& l = net::lobby();
         if (!l.active() && !l.session().active()) return;
         const net::CarChoice c = with_digest();
+        online_offer_livery(l, c);
         const bool host = l.session().is_host();
         const int sequence = ready_ || starting_ ? 8 : 2;
         l.change([&](net::Member& m) {
             m.choice = c, m.sequence = sequence;
-            if (host) m.rules = rules_, m.limits = limits_, m.course = course_label(), m.player_limit = player_limit_, m.lobby_name = lobby_name_;
+            if (host) m.grid.by = grid_, m.rules = rules_, m.limits = limits_, m.course = course_label(), m.player_limit = player_limit_, m.lobby_name = lobby_name_;
         });
         publish_directory();
     }
@@ -2657,7 +2833,7 @@ private:
     enum class FaceList { None, Local, Rules, CarSettings };
     enum FaceHome { kHCreate, kHInternet, kHCode, kHLocal, kHAddress, kHName, kHServer, kHLeave };
     enum FaceCommand { kCCourse, kCLaps, kCRules, kCCar, kCColor, kCCarSettings };
-    enum FaceRule { kFName, kFListed, kFWatch, kFGhost, kFWear, kFBoost, kFTime, kFTimeSpeed, kFLimit, kFCpu, kFLineup, kFCarRules, kFTires };
+    enum FaceRule { kFName, kFListed, kFWatch, kFGhost, kFGrid, kFGridCars, kFHud, kFWear, kFBoost, kFTime, kFTimeSpeed, kFLimit, kFCpu, kFLineup, kFCarRules, kFTires };
     enum FaceCarRow { kFCTires, kFCGearbox, kFCAsm, kFCTcs };
     static constexpr int kFaceCpu = 1000;
     static constexpr int kGhostMs[] = {0, 80, 100, 150, 200, 300}; // (the engine's steps)
@@ -2865,6 +3041,7 @@ private:
         case Page::CpuCars: face_cpu(v); break;
         case Page::Courses: face_courses(v); break;
         case Page::ViewCars: face_cards(v); break;
+        case Page::Grid: face_grid(v); break;
         default: face_track(v); break;
         }
         return v;
@@ -2998,10 +3175,11 @@ private:
         }
         {
             const std::vector<CarCatalog::Paint>* paints = paints_of(choice_.label);
-            const std::string name = paints && choice_.paint < paints->size() ? (*paints)[choice_.paint].name : std::string();
+            const CarCatalog::Paint* paint = paint_shown(choice_);
+            const std::string name = paint ? paint->name : std::string();
             menu::LobbyRow r = face_row("Color", name.empty() ? "Color " + std::to_string(choice_.paint + 1) : name,
                                         ready_ ? "Say you are not ready to change the color." : choice_.garage ? "Choose your car's color here. Your garage keeps its own." : "Choose your car's color.");
-            r.enabled = !ready_ && paints && !paints->empty(), r.choice = choice_.paint;
+            r.enabled = !ready_ && paints && !paints->empty(), r.choice = paint_place(choice_);
             if (r.enabled)
                 for (const CarCatalog::Paint& p : *paints) r.choices.push_back(p.name);
             commands.push_back(std::move(r));
@@ -3072,6 +3250,12 @@ private:
         }
         rows.push_back(face_choice("Ghost cars", std::move(ghosts), ghost, note("Players with a slow connection race as ghosts: nobody hits them."), host));
         if (ghost < 0) rows.back().value = "Above " + std::to_string(shown_ghost_ms()) + " ms ping";
+        std::vector<std::string> orders;
+        for (int k = 0; k < net::kGridOrders; ++k) orders.push_back(grid_name(net::GridOrder(k)));
+        rows.push_back(face_choice("Starting grid", std::move(orders), int(host ? grid_ : l.host_member().grid.by), note("The order the cars start in."), host));
+        rows.push_back(face_opens("Grid order", "", grid_by_hand() ? "Move each car to its place." : "See where each car starts."));
+        rows.push_back(face_choice("Display mods", {"Off", "Own car only", "Every car"}, int(host ? hud_overlays_ : l.session().settings().hud_overlays),
+                                   note("What the players' display mods may show in the race."), host && can_change_overlays()));
         rows.push_back(face_choice("Tire wear", on_off(), rules.tire_wear, note("Tires wear as in Gran Turismo mode."), host));
         rows.push_back(face_choice("Boost", {"None", "Weak", "Strong"}, std::clamp(rules.boost, 0, 2), note("Help for the cars behind."), host));
         { // (a course made for the evening or the night keeps its own light; the choice waits for the next course)
@@ -3209,6 +3393,21 @@ private:
         if (const std::optional<net::CarChoice> c = cpu_choice(face_row_)) face_pane_car(v, *c);
     }
 
+    void face_grid(menu::LobbyView& v) {
+        const std::vector<u8> ids = net::lobby().grid_for_race();
+        const bool edit = grid_by_hand();
+        face_list(v, "grid", "Starting Grid", std::string(grid_name(net::lobby().host_member().grid.by)) + (edit ? "   choose a car's place" : ""), true);
+        std::vector<std::string> places;
+        for (size_t k = 0; k < ids.size(); ++k) places.push_back("Start " + std::to_string(k + 1));
+        menu::LobbyRows rows;
+        for (size_t k = 0; k < ids.size(); ++k) {
+            const auto [name, car] = grid_car(ids[k]);
+            const std::string label = std::to_string(k + 1) + "   " + name;
+            if (edit) rows.push_back(face_choice(label, places, int(k), "Move " + name + " to another place.", true)), rows.back().value = car;
+            else rows.push_back(face_row(label, car));
+        }
+        v.list("rows", std::move(rows));
+    }
     void face_pane_course(menu::LobbyView& v, const std::string& label) {
         const TrackPreview::Info info = track_.info(app_, label);
         v.number["pane"] = 1;
@@ -3324,7 +3523,7 @@ private:
         } else if (name == "RoomCar") car(choice_.label, choice_.paint);
         else if (name == "PaneCar") {
             if (picker_) car(picker_->car().label, picker_->car().paint);
-            else if (const std::optional<net::CarChoice> c = cpu_choice(face_row_)) car(c->label, c->paint);
+            else if (const std::optional<net::CarChoice> c = cpu_choice(face_row_)) car(c->label, net::lobby().paint_here(*c));
         } else if (name.size() == 8 && name.starts_with("Card") && name.ends_with("Car")) {
             // The cards' cars in one picture, with the last card's (the cards behind are drawn by then).
             const std::vector<ViewEntry> entries = view_entries();
@@ -3334,7 +3533,7 @@ private:
             std::vector<CarPreview3D::Card> cards;
             for (int i = 0; i < count; ++i) {
                 const std::optional<net::CarChoice>& c = entries[size_t(first + i)].choice;
-                cards.push_back({c ? c->label : "", c ? int(c->paint) : 0, card_at_[size_t(i)], false});
+                cards.push_back({c ? c->label : "", c ? int(net::lobby().paint_here(*c)) : 0, card_at_[size_t(i)], false});
             }
             grid_preview_.draw_grid(app_, cards);
             for (int i = 0; i < count; ++i)
@@ -3377,7 +3576,7 @@ private:
         if (page() == kPageStart) {
             if (face_list_ != FaceList::Local || verb != "press") return;
             if (const int lan = int(found_.size()); i < lan) start_row_action(i, 0), remember();
-            else if (i == lan) start_action(start_index(kHostIp), false);
+            else if (i == lan) start_action(kHostIp, false);
         } else if (page() == Page::InternetLobbies) face_internet_act(i, verb);
         else if (page() == Page::CarRules) face_limits_act(i, verb, arg);
         else if (page() == Page::Tires) {
@@ -3385,7 +3584,9 @@ private:
         } else if (page() == Page::CpuCars) {
             if (verb == "press" && net::lobby().host()) open_cpu_car_picker(i);
         } else if (page() == Page::Courses) face_courses_act(i, verb, arg);
-        else if (page() == Page::ViewTrack) {
+        else if (page() == Page::Grid) {
+            if (grid_by_hand() && verb != "other" && verb != "press") move_on_grid(i, verb == "choose" ? arg : i + (arg < 0 ? -1 : 1));
+        } else if (page() == Page::ViewTrack) {
             if (verb == "press" && i == 0 && net::lobby().host()) open_course_page();
         } else if (face_list_ == FaceList::Rules) face_rules_act(i, verb, arg);
         else if (face_list_ == FaceList::CarSettings) face_car_act(i, verb, arg);
@@ -3454,13 +3655,13 @@ private:
 
     void face_home_act(int i, bool edit_only) {
         switch (i) {
-        case kHCreate: start_action(start_index(kCreate), false); break;
+        case kHCreate: start_action(kCreate, false); break;
         case kHInternet: open_lobby_browser(); break;
-        case kHCode: start_action(start_index(kJoinCode), edit_only); break;
+        case kHCode: start_action(kJoinCode, edit_only); break;
         case kHLocal: face_list_ = FaceList::Local; break;
-        case kHAddress: start_action(start_index(kJoinIp), edit_only); break;
-        case kHName: start_action(start_index(kName), false); break;
-        case kHServer: start_action(start_index(kServer), false); break;
+        case kHAddress: start_action(kJoinIp, edit_only); break;
+        case kHName: start_action(kName, false); break;
+        case kHServer: start_action(kServer, false); break;
         default: leave_screen(); break;
         }
     }
@@ -3493,9 +3694,7 @@ private:
         case kCColor: {
             const std::vector<CarCatalog::Paint>* paints = paints_of(choice_.label);
             if (ready_ || !paints || verb != "choose" || arg < 0 || size_t(arg) >= paints->size()) return;
-            choice_.paint = u8(arg);
-            if (!choice_.garage) disc_paint_ = choice_.paint; // (a garage car's: for this lobby, the garage keeps its own)
-            announce();
+            choose_paint(arg);
             remember();
             break;
         }
@@ -3528,6 +3727,7 @@ private:
     void face_rules_act(int i, const std::string& verb, int arg) {
         if (verb == "other") return;
         if (i == kFLineup) return open_page(Page::CpuCars);
+        if (i == kFGridCars) return open_grid();
         if (i == kFCarRules) return open_page(Page::CarRules);
         if (i == kFTires) return open_page(Page::Tires);
         if (!net::lobby().host()) return;
@@ -3542,6 +3742,11 @@ private:
             ghost_ms_ = u16(kGhostMs[face_pick(verb, arg, now, int(std::size(kGhostMs)), false)]);
             break;
         }
+        case kFGrid: return set_grid(net::GridOrder(face_pick(verb, arg, int(grid_), net::kGridOrders, true)));
+        case kFHud:
+            if (!can_change_overlays()) return;
+            hud_overlays_ = rv::HudPolicy(face_pick(verb, arg, int(hud_overlays_), 3, false));
+            break;
         case kFWear: rules_.tire_wear = !rules_.tire_wear; break;
         case kFBoost: rules_.boost = face_pick(verb, arg, rules_.boost, 3, false); break;
         case kFTime:
@@ -3611,6 +3816,8 @@ private:
     std::optional<net::DirectoryLobby> listed_join_; // the listed lobby being joined
     std::string internet_note_;                      // the list's line about the last one tried
     bool directory_published_ = false;
+    mutable std::deque<std::pair<net::CarChoice, net::CarChoice>> sent_; // as_sent
+    mutable u32 sent_mods_ = 0;
     net::RaceRules rules_;
     net::LobbyLimits limits_;
     net::CarChoice choice_;
@@ -3640,6 +3847,8 @@ private:
     std::vector<int> course_view_; // course select's shown courses: indices into courses_ (filter applied, sort ordered)
     int course_filter_ = 0, course_sort_ = 0; // into kCourseFilters / kCourseSorts; kept across visits to the page
     int view_top_ = 0;
+    net::GridOrder grid_ = net::GridOrder::Joined; // the host's
+    int grid_sel_ = 0;
     CarPreview3D grid_preview_; // the View cars cards' models
     std::array<CarIcon, 6> grid_icons_; // their fallback pictures
     TrackPreview track_; // course maps and lengths
@@ -3667,6 +3876,7 @@ private:
     SDL_Window* name_window_ = nullptr;
     gt3r::TextKeyboard chat_keys_;
     SDL_Window* chat_window_ = nullptr;
+    gt3r::UiRect chat_chip_{}; // where the closed chat's button was drawn
     int chat_quick_ = 0, chat_scroll_ = 0, chat_unread_ = 0, chat_focus_ = 0;
     bool chat_swallow_click_ = false;
     u64 chat_swallow_until_ = 0;

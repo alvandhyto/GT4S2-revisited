@@ -1,16 +1,22 @@
 #include "gt4r/race/car_liveries.h"
 
+#include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/model/car_model.h"
 #include "gt4r/race/car_spec.h"
+#include "gt4r/settings/texture_files.h"
 
 #include "base/config.h"
+#include "base/file.h"
+#include "formats/model/gltf.h"
 #include "formats/model/gtm1.h"
 #include "vfs/vfs.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 
 namespace gt4r::race {
 
@@ -53,6 +59,20 @@ CarPaint car_paint(db::SpecDb& db, const std::string& label, u32 pick) {
     out.index = int(pick % paints.size());
     out.paint = paints[size_t(out.index)];
     return out;
+}
+
+int received_colour(db::SpecDb& db, const std::string& label, u32 rgb, int finish) {
+    const std::string key = gt3r::to_lower(label);
+    if (gt3r::race::custom_paints()->disc_count(key) == 0) {
+        // (the loader knows the paints of the cars a mod names only)
+        std::vector<u32> chips;
+        for (u32 p : car_paints(db, label)) chips.push_back(paint_chip(db, label, p)[0] & 0xFFFFFFu);
+        if (chips.empty()) return -1;
+        auto next = std::make_shared<gt3r::race::CustomPaints>(*gt3r::race::custom_paints());
+        next->add_model(key, chips);
+        gt3r::race::set_custom_paints(std::move(next));
+    }
+    return gt3r::race::received_paint(key, rgb & 0xFFFFFFu, finish);
 }
 
 void colour_mod_body(std::optional<ModCarBody>& body, const CarPaint& paint) {
@@ -175,6 +195,24 @@ Bytes computed_pat(ByteSpan pat, const ComputedColour& c) {
     return out;
 }
 
+std::optional<std::array<u32, 4>> livery_chip(const gt3r::race::CustomPaint& paint) {
+    if (paint.file.empty()) return std::nullopt;
+    // The shared livery reader retains the source path. Cache per scan, including
+    // absent chips, so drawing a menu never reopens a file on each frame.
+    thread_local std::weak_ptr<const gt3r::race::CustomPaints> owner;
+    thread_local std::map<std::string, std::optional<db::ModCarDef::Chip>> chips;
+    const auto current = gt3r::race::custom_paints();
+    if (owner.lock() != current) {
+        owner = current;
+        chips.clear();
+    }
+    auto [at, fresh] = chips.try_emplace(paint.file);
+    if (fresh)
+        if (const auto ini = gt3r::IniDocument::load(paint.file))
+            if (const auto value = ini->get("livery", "chip")) at->second = db::parse_chip(*value);
+    return at->second;
+}
+
 std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, const std::string& label) {
     std::vector<const gt3r::race::CustomPaint*> out;
     const std::shared_ptr<const gt3r::race::CustomPaints> all = gt3r::race::custom_paints();
@@ -185,6 +223,39 @@ std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, cons
         out.push_back(&l);
     }
     return out;
+}
+
+const gt3r::race::CustomPaint* livery_of_pick(db::SpecDb& db, const std::string& label, int pick) {
+    const int own = int(car_paints(db, label).size());
+    if (pick < own) return nullptr;
+    const std::vector<const gt3r::race::CustomPaint*> l = listed_liveries(db, label);
+    return size_t(pick - own) < l.size() ? l[size_t(pick - own)] : nullptr;
+}
+
+int pick_named(const std::string& label, const std::vector<std::string>& own, const std::string& name) {
+    const std::string want = gt3r::to_lower(gt3r::trim(name));
+    if (want.empty()) return -1;
+    for (size_t i = 0; i < own.size(); ++i)
+        if (gt3r::to_lower(gt3r::trim(own[i])) == want) return int(i);
+    const std::shared_ptr<const gt3r::race::CustomPaints> all = gt3r::race::custom_paints();
+    const std::string key = gt3r::to_lower(label);
+    if (all->disc_count(key) != int(own.size())) return -1;
+    const std::vector<gt3r::race::CustomPaint>& of = all->of(key);
+    for (const bool folder : {false, true})
+        for (size_t k = 0; k < of.size() && of[k].listed(); ++k)
+            if (gt3r::to_lower(gt3r::trim(folder ? of[k].id.substr(of[k].id.rfind('/') + 1) : of[k].name)) == want) return int(own.size() + k);
+    return -1;
+}
+
+std::string livery_pick_name(const std::string& label, const std::vector<std::string>& own, int pick) {
+    const std::shared_ptr<const gt3r::race::CustomPaints> all = gt3r::race::custom_paints();
+    const std::string key = gt3r::to_lower(label);
+    const std::vector<gt3r::race::CustomPaint>& of = all->of(key);
+    const size_t k = size_t(pick) - own.size();
+    if (pick < int(own.size()) || all->disc_count(key) != int(own.size()) || k >= of.size() || !of[k].listed()) return {};
+    for (const std::string& s : {of[k].name, of[k].id.substr(of[k].id.rfind('/') + 1)})
+        if (s.find_first_of(",:;#\r\n") == std::string::npos && s.find_first_not_of("+-0123456789 ") != std::string::npos && pick_named(label, own, s) == pick) return s;
+    return {};
 }
 
 int paints_shown(db::SpecDb& db, const std::string& label) {
@@ -206,6 +277,60 @@ int place_of_pick(db::SpecDb& db, const std::string& label, int pick) {
     const int shown = paints_shown(db, label), n = int(car_paints(db, label).size());
     if (pick < n || shown == n) return pick;
     return pick - n < int(listed_liveries(db, label).size()) ? shown + (pick - n) : pick;
+}
+
+std::map<u64, gt3r::scene::Texture> car_livery_textures(db::SpecDb& db, const std::function<std::optional<Bytes>(const std::string&)>& read,
+                                                        const std::string& label, int index) {
+    std::map<u64, gt3r::scene::Texture> out;
+    const std::string want = gt3r::to_lower(label);
+    const auto cars = db.cars();
+    const db::CarEntry* car = nullptr;
+    for (const db::CarEntry& c : cars)
+        if (gt3r::to_lower(c.label) == want) car = &c;
+    if (!car) return out;
+    const std::vector<u32> paints = car_paints(db, car->label);
+    if (index < 0 || size_t(index) >= paints.size()) return out;
+    // A mod car with a body of its own: its .glb files' images as they decode, in the paint of its [paints] chosen.
+    if (const db::ModCarDef* d = db.mod_cars().def(car->label)) {
+        std::set<std::string> files;
+        for (const bool menu : {false, true})
+            for (int t = 0; t < 3; ++t)
+                if (std::string path = d->model_path(menu, t); !path.empty()) files.insert(std::move(path));
+        if (!files.empty()) {
+            std::optional<std::array<float, 3>> paint;
+            if (!d->paints.empty()) {
+                const std::array<u8, 3>& c = d->paints[size_t(index) % d->paints.size()].second; // (as mod_car_body takes it)
+                paint = std::array<float, 3>{c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f};
+            }
+            for (const std::string& path : files) {
+                const std::optional<Bytes> file = gt3r::read_host_file(path);
+                if (!file) return {}; // (the body car's model is drawn in its place: not this one)
+                try {
+                    for (gt3r::GlbLiveryTexture& g : gt3r::glb_livery_textures(*file, paint)) {
+                        gt3r::scene::Texture t;
+                        t.name = g.name, t.width = g.width, t.height = g.height, t.rgba = std::move(g.rgba);
+                        out.emplace(g.key, std::move(t));
+                    }
+                } catch (const std::exception&) {
+                    return {}; // (a body the game cannot draw either)
+                }
+            }
+            return out;
+        }
+    }
+    // A disc car, or a mod car on its body car's model: that model's textures.
+    if (car->model.empty()) return out;
+    char part[16];
+    std::snprintf(part, sizeof part, "/paint%02u", paints[size_t(index)]);
+    for (const std::string& path : {"car/lod/" + car->model, "car/menu/" + car->model}) {
+        const std::optional<Bytes> file = read(path);
+        if (!file) return {};
+        const std::string painted = path + part;
+        settings::for_each_texture(path, *file, read, [&](const std::string& name, const gt3r::texture_pack::FileTexture& t) {
+            if (t.texture && t.key && (name == painted || name == path)) out.emplace(t.key, *t.texture);
+        });
+    }
+    return out;
 }
 
 std::string livery_id(const std::string& label, int pick) {

@@ -9,6 +9,8 @@
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/app/text_field.h"
+#include "gt4r/app/catalog_picker.h"
+#include "gt4r/app/lobby_side.h"
 
 #include "app/text_keyboard.h"
 #include "app/ui_font.h"
@@ -18,11 +20,13 @@
 #include "gt4r/formats/db/car_parts.h"
 #include "formats/gs_memory.h"
 #include "formats/tex1.h"
+#include "gt4r/race/car_liveries.h"
 #include "gt4r/menu/project.h"
 #include "gt4r/menu/save_editor.h"
 #include "gt4r/net/psp_cars.h"
 #include "gt4r/sim/program.h"
 #include "gt4r/sim/showroom.h"
+#include "gt4r/menu/car_database.h"
 
 #include <algorithm>
 #include <array>
@@ -270,7 +274,7 @@ std::shared_ptr<CarCatalog> CarCatalog::of(App& app) {
         c->impl_->editor->start(menu::GameState{});
         // (the database's American names where the menus' cannot be shown)
         std::map<std::string, std::string> american;
-        for (const db::CarEntry& e : sdb->cars()) american[e.label] = e.name;
+        for (const db::CarEntry& e : sdb->cars()) american[e.label] = e.name, c->impl_->paint_count[e.label] = int(e.paints);
         for (const menu::SaveEditor::CarKind& k : c->impl_->editor->cars()) {
             Car car{k.label, k.name, k.maker, k.maker_key, k.year, k.price};
             if (!can_show(car.name)) {
@@ -400,6 +404,18 @@ const std::vector<CarCatalog::Paint>& CarCatalog::paints(const std::string& labe
             const bool blank = n.find_first_not_of(" \t") == std::string::npos;
             if (blank || !can_show(n)) paints_[i][k].name = "Color " + std::to_string(k + 1);
         }
+        for (size_t k = 0; k < paints_[i].size(); ++k) paints_[i][k].pick = int(k);
+        // The mods' liveries for the car after its own paints (race/car_liveries.h: paint index own count + k).
+        const std::shared_ptr<const gt3r::race::CustomPaints> liveries = gt3r::race::custom_paints();
+        const std::string key = gt3r::to_lower(label);
+        int first = liveries->disc_count(key);
+        if (first == impl_->paint_count[label] && first >= int(paints_[i].size()))
+            for (const gt3r::race::CustomPaint& l : liveries->of(key)) {
+                if (!l.listed()) break; // (installed ones come first)
+                const auto chip = race::livery_chip(l);
+                const u32 rgb = chip ? (*chip)[0] : l.rgb;
+                paints_[i].push_back({can_show(l.name) ? l.name : "Livery", {u8(rgb), u8(rgb >> 8), u8(rgb >> 16)}, first++, true});
+            }
     }
     return paints_[i];
 }
@@ -430,12 +446,52 @@ const CarCatalog::Stats& CarCatalog::stats_at(size_t i) const {
     return stats_[i];
 }
 
+int CarCatalog::pick(const std::string& label, int place) {
+    const auto& list = paints(label);
+    return place >= 0 && size_t(place) < list.size() ? list[size_t(place)].pick : place;
+}
+
+int CarCatalog::place(const std::string& label, int pick) {
+    const auto& list = paints(label);
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].pick == pick) return int(i);
+    return -1;
+}
+
+static void add_price(gt3r::PickerStats::Fields& facts, u32 price) {
+    if (!price) return;
+    std::string n = std::to_string(price);
+    for (int i = int(n.size()) - 3; i > 0; i -= 3) n.insert(size_t(i), ",");
+    facts.emplace_back("Price", "Cr. " + n);
+}
+
+gt3r::PickerStats CarCatalog::stock(const std::string& label) const {
+    gt3r::PickerStats out;
+    if (!impl_->editor) return out;
+    auto& editor = *impl_->editor;
+    const auto s = menu::CarDatabase::stock(editor, label);
+    out.category("Country", s.country);
+    out.category("Drive", s.drive);
+    out.category("Engine", s.layout);
+    out.category("Aspiration", s.aspiration);
+    out.year = s.year;
+    out.power = s.power;
+    out.weight = s.weight;
+    out.unit = editor.state().power_unit().name;
+    out.details.emplace_back("Power", out.power ? std::to_string(out.power) + " " + out.unit : "Unlisted");
+    out.details.emplace_back("Weight", out.weight ? std::to_string(out.weight) + " kg" : "Unlisted");
+    if (out.year) out.details.emplace_back("Year", std::to_string(out.year));
+    add_price(out.details, s.price);
+    return out;
+}
+
 namespace {
 
 class CarPickerScreen : public Screen {
 public:
     CarPickerScreen(std::shared_ptr<CarCatalog> cars, CarPickerOptions o, std::function<void(const PickedCar&)> chosen)
         : cars_(std::move(cars)), o_(std::move(o)), chosen_(std::move(chosen)) {
+        by_place(cars_, o_, chosen_);
         gather();
         // GT3-style flow: start on the makers grid, the current car's maker highlighted.
         mode_ = Mode::Grid;
@@ -1129,14 +1185,14 @@ private:
             if (sel) ui.frame_round(x, strip_y, thumb_w, thumb_h + 14, 4, 1.5f, colors::kAccent);
             if (idx < int(list_.size())) {
                 hits_.add({x, strip_y, thumb_w, thumb_h + 14}, 2, idx);
-                cards.push_back({list_[size_t(idx)]->label, idx == gt3_index_ ? gt3_paint_ : 0,
+                cards.push_back({list_[size_t(idx)]->label, idx == gt3_index_ ? cars_->pick(car->label, gt3_paint_) : 0,
                                  {x + 2, strip_y + 2, thumb_w - 4, thumb_h - 4}, false});
                 ui.text_center_in(x, thumb_w, strip_y + thumb_h + 2,
                                   Ui::clip(list_[size_t(idx)]->name, thumb_w - 4),
                                   sel ? colors::kAccent : colors::kDim);
             }
         }
-        cards.insert(cards.begin(), {car->label, gt3_paint_, stage, false});
+        cards.insert(cards.begin(), {car->label, cars_->pick(car->label, gt3_paint_), stage, false});
         preview_.draw_grid(app, cards);
         if (!cards.front().modeled)
             ui.text_center_in(stage.x, stage.w, stage.y + stage.h / 2, "Loading car...", colors::kDim);
@@ -1198,7 +1254,7 @@ private:
             for (int d : {-2, -1, 1, 2})
                 if (const CarCatalog::Car* n = car_at(rows_.selected + d))
                     neighbors.push_back({n->label, n->label == o_.now.label ? o_.now.paint : 0});
-        const bool modeled = preview_.draw(app, shown->label, paint, {panel_x + 8, y, panel_w - 16, pic_h}, neighbors);
+        const bool modeled = preview_.draw(app, shown->label, cars_->pick(shown->label, paint), {panel_x + 8, y, panel_w - 16, pic_h}, neighbors);
         const bool pictured = modeled || picture(shown->label).draw_scaled(app, shown->label, panel_x + 8, y, pic_h) > 0;
         if (!pictured) ui.text(panel_x + 8, y + pic_h / 2 - 5, "No picture", colors::kDim);
         y += pic_h + 6;
@@ -1756,7 +1812,7 @@ public:
             o.label = r.label, o.value = r.value, o.tag = r.detail, o.help = r.note, o.enabled = r.enabled, o.bad = r.warn, o.color = r.color;
             if (r.arrows) o.change = [act](int d) { act("step", d); };
             if (!r.choices.empty()) {
-                o.options = r.choices, o.option = size_t(std::max(r.choice, 0)), o.choose = [act](size_t to) { act("choose", int(to)); };
+                o.options = r.choices, o.current = size_t(std::max(r.choice, 0)), o.choose = [act](size_t to) { act("choose", int(to)); };
             } else o.press = [act] { act("press", 0); }, o.press_hint = r.opens ? "open" : "choose";
             if (r.note.find("Square:") != std::string::npos) o.other = [act] { act("other", 0); }, o.other_hint = "favorite";
             rows_.rows.push_back(std::move(o));
@@ -1806,10 +1862,30 @@ private:
 
 } // namespace
 
+// A picker counts a car's colors by their place on its page; what it is given and what it answers are the full paint indexes
+// (CarCatalog::Paint::pick: a car's paints kept for the dealers come before the mods' liveries).
+void by_place(const std::shared_ptr<CarCatalog>& cars, CarPickerOptions& options, std::function<void(const PickedCar&)>& chosen) {
+    if (!options.now.label.empty() && options.now.paint >= 0) options.now.paint = std::max(0, cars->place(options.now.label, options.now.paint));
+    chosen = [cars, answer = std::move(chosen)](const PickedCar& c) { answer({c.label, c.paint < 0 ? c.paint : cars->pick(c.label, c.paint)}); };
+}
+
 std::unique_ptr<Screen> make_car_picker(App& app, std::shared_ptr<CarCatalog> cars, CarPickerOptions options, std::function<void(const PickedCar&)> chosen) {
+    const bool creator = options.factory_only || options.filter; // (the campaign creator's: on its own pages)
     // (the lobby's keeps its race going meanwhile: its own)
-    if (NativePage::on() && !options.keep_open) return std::make_unique<NativeCarPicker>(app, std::move(cars), std::move(options), std::move(chosen));
-    return std::make_unique<CarPickerScreen>(std::move(cars), std::move(options), std::move(chosen));
+    if (NativePage::on() && !options.keep_open && !creator) return std::make_unique<NativeCarPicker>(app, std::move(cars), std::move(options), std::move(chosen));
+    if (options.garage_chosen || options.refresh || (options.keep_open && !creator))
+        return std::make_unique<CarPickerScreen>(std::move(cars), std::move(options), std::move(chosen));
+    // Installing a pack over this screen can change the meaning of a paint
+    // number. Let the calling page refresh before accepting another choice.
+    if (!options.keep_open) options.keep_open = [seen = app.mods_generation()](App& a) { return a.mods_generation() == seen; };
+    auto side = std::make_unique<LobbySide>(app, cars);
+    side->factory_only = options.factory_only;
+    side->facts = [cars](const gt3r::PickerCar& c) {
+        std::vector<std::pair<std::string, std::string>> facts;
+        if (const auto* car = cars->find(c.label)) add_price(facts, car->price);
+        return facts;
+    };
+    return std::make_unique<CatalogPicker>(std::move(side), *cars, std::move(options), std::move(chosen));
 }
 
 } // namespace gt4r

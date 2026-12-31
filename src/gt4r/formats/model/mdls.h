@@ -92,7 +92,7 @@ struct ConvertStats {
     size_t unknown_unpacks = 0;  // vertex data at addresses this reader does not know (left out)
     std::map<std::string, size_t> unknown_kinds; // the same by format and address ("V2-8 @51")
     size_t commands = 0;         // draw-program commands read
-    size_t replaced_commands = 0; // commands only this format has (see to_gtm1)
+    size_t replaced_commands = 0; // commands the conversion resolved or left out (see to_gtm1)
 };
 
 // What the game sets up around a model set's draw, for a still picture of it.
@@ -176,6 +176,11 @@ struct Options {
 gt3r::scene::Model build_model(ByteSpan mdls, const Options& opt = {}, const std::string& name = {});
 // The same with the shared decoder's own options (courses: its render-state and alpha-test handling).
 gt3r::scene::Model build_model(ByteSpan mdls, const gt3r::gtm1::Options& opt, const Scene& scene, const std::string& name);
+
+// A blended draw without a picture under the alpha test GREATER 0x7F with AFAIL RGB_ONLY (0x1C 06 7F, 0x2F 03) writes depth
+// only where its vertices are opaque: one whose vertices never are gets kNoDepthWrite, so the draws behind it show through
+// (the ten veils of Home's garageShadow.mdl, one behind another). For sets whose programs set that test.
+void soft_draws_write_no_depth(gt3r::scene::Model& m);
 
 // The same for several builds of a set under one scene (its levels of detail, its models, its lists of texture sets): the
 // set is converted once, and what the builds share of it decoded once. One thread's.

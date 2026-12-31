@@ -48,18 +48,27 @@ TireTops tire_tops(ByteSpan d, const CarFile& c) {
 
 u32 paint_count(ByteSpan pat) { return pat.size() >= 0x20 && gt3r::has_magic(pat, "Pat0") ? rd16(pat, 0x10) : 0; }
 
-Bytes apply_paint(ByteSpan set, ByteSpan pat, u32 paint) {
-    const u32 size = mdls::read_header(set).size;
-    Bytes out(set.begin(), set.begin() + size);
-    const u32 paints = paint_count(pat);
-    if (paint >= paints) return out;
-    const u32 patches = rd16(pat, 0x12);
-    for (u32 k = 0; k < patches; ++k) {
-        const u32 at = rd32(pat, 0x20 + 4 * (size_t(paint) * patches + k));
-        const u32 target = rd32(pat, at), bytes = rd32(pat, at + 4);
-        if (at + 8 + u64(bytes) > pat.size() || u64(target) + bytes > out.size()) throw FormatError("Pat0: patch out of range");
-        std::memcpy(out.data() + target, pat.data() + at + 8, bytes);
-    }
+Bytes painted_file(ByteSpan file, ByteSpan pat, u32 paint) {
+    const CarFile c = CarFile::parse(file);
+    return c.painted(file, c.body_table(file, pat), paint);
+}
+
+Bytes CarFile::painted(ByteSpan file, ByteSpan body_table, u32 paint) const {
+    Bytes out(file.begin(), file.end());
+    const auto put = [&](u32 set, ByteSpan table) {
+        const u32 paints = paint_count(table);
+        if (!set || paint >= paints) return;
+        const u32 patches = rd16(table, 0x12);
+        for (u32 k = 0; k < patches; ++k) {
+            const u32 at = rd32(table, 0x20 + 4 * (size_t(paint) * patches + k));
+            if (!at) continue; // (0x2F99E0: no patch)
+            const u32 target = rd32(table, at), bytes = rd32(table, at + 4);
+            if (at + 8 + u64(bytes) > table.size() || u64(set) + target + bytes > out.size()) throw FormatError("Pat0: patch out of range");
+            std::memcpy(out.data() + set + target, table.data() + at + 8, bytes);
+        }
+    };
+    put(body, body_table);
+    if (wheel_paint && wheel_paint < file.size()) put(wheel, file.subspan(wheel_paint));
     return out;
 }
 
@@ -83,7 +92,7 @@ Extent extent(const gt3r::scene::Model& m) {
 }
 
 // Puts a part in place: scaled along x and across it, turned half round about y for the
-// right side, then moved (column-major matrix; mesh.transform is applied after the mesh's own).
+// right side, then moved: its vertices' positions and normals themselves, no mesh matrix.
 void place(gt3r::scene::Model& m, float sx, float sr, bool right, float x, float y, float z) {
     for (gt3r::scene::Mesh& mesh : m.meshes) {
         for (gt3r::scene::Vertex& v : mesh.vertices) {
@@ -98,22 +107,17 @@ void place(gt3r::scene::Model& m, float sx, float sr, bool right, float x, float
 
 } // namespace
 
-gt3r::scene::Model build_car(ByteSpan file, ByteSpan pat, const Wheels* wheels, const Options& opt, const std::string& name) {
-    const CarFile c = CarFile::parse(file);
+gt3r::scene::Model build_car(ByteSpan stored, ByteSpan pat, const Wheels* wheels, const Options& opt, const std::string& name) {
+    const CarFile c = CarFile::parse(stored);
+    const Bytes painted = painted_file(stored, pat, opt.paint);
+    const ByteSpan file = painted;
     mdls::Options mo;
     mo.textures = opt.textures;
     mo.lod = opt.lod;
     // The body's models: 0 the body, 1 its light shadow, 2 its contact shadow, 3 the exhaust flame.
     mo.model = 0;
-    if (c.body_paint && c.body_paint < file.size()) pat = file.subspan(c.body_paint);
-    gt3r::scene::Model model;
-    if (paint_count(pat)) model = mdls::build_model(apply_paint(file.subspan(c.body), pat, opt.paint), mo, name);
-    else model = mdls::build_model(file.subspan(c.body), mo, name);
-    model.name = name;
-    if (!opt.wheels || !wheels || !wheels->valid() || !c.wheel) {
-        model.compute_bounds();
-        return model;
-    }
+    gt3r::scene::Model model = mdls::build_model(file.subspan(c.body), mo, name);
+    if (!opt.wheels || !wheels || !wheels->valid() || !c.wheel) return model;
     // The wheel and tire sets are in units of their own: the tire one unit wide from its outer
     // face at x = 0, the rim's radius 0.8 where the tire's outer radius is about 1.3. Both are
     // scaled across by the tire's radius over the tire model's, and along by the tire's width.
@@ -121,9 +125,7 @@ gt3r::scene::Model build_car(ByteSpan file, ByteSpan pat, const Wheels* wheels, 
     for (int axle = 0; axle < 2; ++axle) {
         const u32 tire_at = c.tire[axle] ? c.tire[axle] : c.tire[0];
         if (!tire_at) continue;
-        mdls::Options to = mo;
-        to.model = 0;
-        const gt3r::scene::Model tire = mdls::build_model(file.subspan(tire_at), to, "tire");
+        const gt3r::scene::Model tire = mdls::build_model(file.subspan(tire_at), mo, "tire");
         const Extent te = extent(tire);
         if (te.radius <= 0 || te.x1 <= te.x0) continue;
         const float radius = wheels->tire_diameter[axle] * 0.5f, width = wheels->tire_width[axle];

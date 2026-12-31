@@ -2,6 +2,7 @@
 #include "gt4r/race/car_light.h"
 #include "gt4r/race/gadget_bodies.h"
 #include "gt4r/race/picture_scale.h"
+#include "gt4r/race/road_reflection.h"
 
 #include "gt4r/formats/course/runway_gtrw.h"
 
@@ -223,12 +224,10 @@ std::unique_ptr<render::GpuModel> CourseScene::build_set(render::GpuContext& ctx
             animated->textures = std::make_unique<render::GpuModel>(ctx, holder);
             animated->gpu = std::make_unique<render::GpuModel>(ctx, *animated->textures);
             animated->gpu->keep_geometry();
-            if (!moving.empty()) {
-                animated->is_animated.assign(size_t(moving.back()) + 1, 0);
-                for (u32 n : moving) animated->is_animated[n] = 1;
-                animated->made.assign(animated->is_animated.size(), 0);
-                animated->frame_used.assign(animated->is_animated.size(), 0);
-            }
+            animated->is_animated.assign(size_t(moving.back()) + 1, 0);
+            for (u32 n : moving) animated->is_animated[n] = 1;
+            animated->made.assign(animated->is_animated.size(), 0);
+            animated->frame_used.assign(animated->is_animated.size(), 0);
         }
     }
     if (adjust) adjust(m, label);
@@ -260,11 +259,10 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan course_file, const st
             if (!have[n]) {
                 have[n] = 1;
                 all_scenery_nodes_.push_back(n);
-                if (n > max_scenery_node_) max_scenery_node_ = n;
             }
         };
         for (const scene::Mesh& m : scenery.meshes) add_node(m.node);
-        proxy_info_.resize(size_t(max_scenery_node_) + 1);
+        proxy_info_.resize(std::max<size_t>(have.size(), 1));
         for (const scene::Mesh& m : scenery.meshes) {
             if (m.node < 0 || size_t(m.node) >= proxy_info_.size()) continue;
             ProxyNodeInfo& info = proxy_info_[size_t(m.node)];
@@ -375,28 +373,13 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan course_file, const st
     vis_[size_t(View::Photo)] = gt3r::course::Visibility::parse(file_.section(data_, course::kSlotPhotoVis));
     env_vis_ = gt3r::course::Visibility::parse(file_.section(data_, course::kSlotEnvironment + 1));
 
-    // The road reflection: the scenery stored mirrored below the road (slot 9) and the road as its
-    // mask (slot 13), handed to the shared engine's pass as a course file of its own layout (48
-    // offsets; the sets converted, the lists as they are).
-    if (mdls::is_mdls(file_.section(data_, course::kSlotReflection))) {
+    // The road reflection: the sets of the shared engine's pass, and the sky of its buffer.
+    if (has_road_reflection(file_, data_)) {
         try {
             mdls::Scene sc;
             sc.color_scale = stored_color_scale(color_scale_);
-            Bytes out(48 * 4, 0);
-            auto put = [&](int slot, ByteSpan bytes) {
-                if (bytes.empty()) return;
-                while (out.size() & 15) out.push_back(0);
-                const u32 at = u32(out.size());
-                std::memcpy(out.data() + size_t(slot) * 4, &at, 4);
-                out.insert(out.end(), bytes.begin(), bytes.end());
-            };
-            put(course::kSlotReflection, mdls::to_gtm1(file_.section(data_, course::kSlotReflection), nullptr, sc));
-            put(course::kSlotReflection + 1, file_.section(data_, course::kSlotReflection + 1));
-            if (mdls::is_mdls(file_.section(data_, course::kSlotReflectionMask))) {
-                put(course::kSlotReflectionMask, mdls::to_gtm1(file_.section(data_, course::kSlotReflectionMask), nullptr, sc));
-                put(course::kSlotReflectionMask + 1, file_.section(data_, course::kSlotReflectionMask + 1));
-            }
-            reflection_course_ = std::move(out);
+            reflection_course_ = road_reflection_course(file_, data_, sc);
+            reflection_scenery_ = mdls::is_mdls(file_.section(data_, course::kSlotReflection));
             reflection_sky_ = build(ctx, course::kSlotSkyReflection, name + "/reflection_sky", false, false);
             if (env.size() >= 0xC20) {
                 float v[4];
@@ -419,7 +402,6 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan course_file, const st
         for (auto& color : lights_.specular)
             for (float& c : color)
                 if (c < 0 && c > -1e-3f) c = 0;
-        has_lights_ = true;
     }
     LOG_INFO("Course %s: %zu scenery models, %zu triangles, %zu textures; far %.0f m, fog %.0f / %.2f, color scale %.2f", name.c_str(),
              stats_.models, stats_.triangles, stats_.textures, env_.far_clip, env_.fog_a, env_.fog_b, color_scale_);
@@ -440,6 +422,18 @@ void CourseScene::restart_animations() {
     animated_.models.restart(), animated_sky_.models.restart();
     animated_.pose_dirty = true, animated_.fast_cache.valid = false;
     animated_sky_.pose_dirty = true, animated_sky_.fast_cache.valid = false;
+}
+void CourseScene::begin_again() {
+    restart_animations();
+    std::vector<gt3r::ClutPlayer> colors = clut_animations_.state();
+    for (gt3r::ClutPlayer& c : colors) c.reset();
+    clut_animations_.set_state(colors);
+    for (AnimatedSet* a : {&animated_, &animated_sky_}) {
+        a->made.assign(a->made.size(), 0), a->frame_used.assign(a->frame_used.size(), 0);
+        a->all = false, a->prune_counter = 0;
+    }
+    gadget_bodies_ = nullptr, line_shown_ = false;
+    if (!line_in_mirror_) line_.reset(); // (Prologue's is the course's own)
 }
 void CourseScene::animate(float seconds, std::span<const CarState> cars) { animated_.models.tick(seconds, cars), animated_sky_.models.tick(seconds, cars); }
 void CourseScene::restart_colors(float countdown) { clut_animations_.restart(countdown); }
@@ -945,8 +939,6 @@ void CourseScene::build_proxy_table() const {
 
     // Extract large solid opaque triangles (>= 1.5 m^2) per kept static node for conservative
     // software occlusion culling of distant non-Vls0 nodes (primarily dense towns like Assisi).
-    occ_tris_.clear();
-    occ_node_start_.clear();
     const render::GpuModel::Geometry* g = scenery_ ? scenery_->geometry() : nullptr;
     if (g && !proxy_info_.empty()) {
         constexpr u32 kNonOcc = scene::kAlphaBlend | scene::kAdditive | scene::kAlphaTest | scene::kMultiplyDest | scene::kAlphaOnly |
@@ -976,13 +968,9 @@ void CourseScene::build_proxy_table() const {
                     const render::Vec3 a = m.transform.transform_point({gv0[0], gv0[1], gv0[2]});
                     const render::Vec3 b = m.transform.transform_point({gv1[0], gv1[1], gv1[2]});
                     const render::Vec3 c = m.transform.transform_point({gv2[0], gv2[1], gv2[2]});
-                    const render::Vec3 e1{b.x - a.x, b.y - a.y, b.z - a.z};
-                    const render::Vec3 e2{c.x - a.x, c.y - a.y, c.z - a.z};
-                    const float cx = e1.y * e2.z - e1.z * e2.y;
-                    const float cy = e1.z * e2.x - e1.x * e2.z;
-                    const float cz = e1.x * e2.y - e1.y * e2.x;
-                    // 0.5 * |e1 x e2| >= 1.5 m^2  <=>  |e1 x e2|^2 >= 9.0
-                    if (cx * cx + cy * cy + cz * cz < 9.0f) continue;
+                    const render::Vec3 normal = render::cross(b - a, c - a);
+                    // 0.5 * |normal| >= 1.5 m^2  <=>  |normal|^2 >= 9.0
+                    if (render::dot(normal, normal) < 9.0f) continue;
                     SoftwareOccluder::Tri t;
                     t.v[0][0] = a.x, t.v[0][1] = a.y, t.v[0][2] = a.z;
                     t.v[1][0] = b.x, t.v[1][1] = b.y, t.v[1][2] = b.z;
@@ -1096,7 +1084,7 @@ const std::vector<u16>* CourseScene::cull_unlimited(const std::vector<u16>* node
 void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, View view,
                             const gt3r::race::SceneryFade* fade, const std::vector<u16>* nodes_override,
                             float gadget_distance) const {
-    const render::ItemLights* lights = has_lights_ ? &lights_ : nullptr;
+    const render::ItemLights* lights = env_.has_env ? &lights_ : nullptr;
     const bool mirror = view == View::Mirror || view == View::HalfMirror;
     // The sky is drawn round the camera with the view's translation taken off.
     const render::GpuModel* sky = mirror && mirror_sky_ ? mirror_sky_.get() : sky_.get();
@@ -1253,7 +1241,7 @@ void CourseScene::add_reflection_sky_items(std::vector<render::DrawItem>& items,
 void CourseScene::add_after_items(std::vector<render::DrawItem>& items) const {
     if (!after_) return;
     render::DrawItem it{after_.get(), {}, 0};
-    it.lights = has_lights_ ? &lights_ : nullptr;
+    it.lights = env_.has_env ? &lights_ : nullptr;
     it.sphere_map = true;
     items.push_back(it);
 }
@@ -1289,7 +1277,6 @@ bool CourseScene::add_env_items(std::vector<render::DrawItem>& items, const rend
 }
 
 void CourseScene::add_env_highlights(std::vector<render::DrawItem>& items, const render::Vec3& eye, const CarLight& light) const {
-    if (light.highlight_count <= 0) return;
     constexpr float kPlaceDist = 2.0f; // > 0.1 m env-cube near plane and nearer than overhead lamps
     for (int i = 0; i < light.highlight_count; ++i) {
         const CarLight::Highlight& h = light.highlights[size_t(i)];

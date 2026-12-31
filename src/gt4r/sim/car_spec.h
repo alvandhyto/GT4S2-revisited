@@ -26,6 +26,9 @@ struct Spec {
     int weight_kg() const { return sh(0x20); }
     int gears() const { return b(0x155); }
     int drive() const { return b(0x128); }
+    // The engine's low-end power factor (+0x10C, percent): a byte that SCUS-97328 v1.01's builder keeps to 8 bits, a
+    // halfword the online public test's builder keeps whole (+0x10D, never written otherwise, is 0).
+    int low_factor() const { return h(0x10C); }
     // The tire blocks: front 0 .. 2, rear 3 .. 5 (0xA8 bytes each).
     static constexpr u32 kTireBlock = 0xA8;
     static constexpr u32 tire_block(int k) { return k < 3 ? 0x210 + kTireBlock * u32(k) : 0x408 + kTireBlock * u32(k - 3); }
@@ -46,7 +49,7 @@ u8 aid_switches(Spec& s, const Program& program, bool asm_on, bool tcs_on, bool 
 
 // 0x443240: a computed gearbox's ratios from its slider into the equipment's gear words (Gran Turismo 4's
 // generator 0x354FF8; on Prologue its 0x406190 and 0x3E0BE0). False (nothing done) for a gearbox with stored
-// ratios, more than 7 gears, or a program that is neither's.
+// ratios, more gears than the program takes (11; Prologue's 7), or a program that is neither's.
 bool computed_gears(db::SpecDb& db, const Program& program, Equipment& eq);
 
 // A car as sold with its settings and a computed gearbox's ratios: stock_equipment, then computed_gears.

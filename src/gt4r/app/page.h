@@ -1,9 +1,9 @@
 #pragma once
 
-// What the app's own pages (the home screen, Settings, Mods, Controls, the lists) have in common: rows with a value that a pad, the
-// keyboard and the mouse change, lists the mouse scrolls and chooses in, and the system's file windows.
+// The app's own pages share value rows, scrolling and confirmation dialogs.
+// The same actions are available by touch, mouse, keyboard and controller.
 
-#include "app/ui.h"
+#include "app/landscape.h"
 #include "gt4r/app/drag_scroll.h"
 
 #include <SDL3/SDL_dialog.h>
@@ -29,7 +29,6 @@ void page_header(App& app, gt3r::Ui& ui, std::string_view title, std::string_vie
 struct ListScroll {
     int first = 0;
     int keep(int selected, int count, int shown);      // after a key moved the selection
-    void turn(float wheel, int& selected, int count, int shown); // the mouse wheel: the list moves, the selection stays in it
 };
 
 // The rows of a list page for the mouse: render() says where they are, update() what the mouse did with them.
@@ -73,12 +72,15 @@ struct PageRow {
     std::function<void(float)> slide; // a slider's place, 0 .. 1
     std::function<void()> press;      // Cross
     std::function<void()> other;      // Square
-    std::string press_hint, other_hint; // what they do, for the footer ("{Cross}: " and "{Square}: " come before)
-    std::vector<std::string> options;   // a choice's values by name, which it has, and one set at once (the game's pull-down list)
-    size_t option = 0;
+    std::function<void()> clear;      // Select on a binding
+    std::vector<std::string> options;
+    size_t current = 0;
     std::function<void(size_t)> choose;
+    std::string press_hint, other_hint; // what they do, for the footer ("{Cross}: " and "{Square}: " come before)
     int color = -1;                     // a color shown beside the value, 0xBBGGRR (the game's page)
     std::string help;                   // a line about it (the game's line of help)
+    gt3r::Color swatch{0, 0, 0, 0};     // the same color on the app's own pages
+    bool options_on_tap = false; // editors retain Cross to cycle and allow tapping anywhere to choose
     bool selectable() const { return kind != Kind::Info && kind != Kind::Heading && enabled; }
 };
 
@@ -97,26 +99,35 @@ public:
 
     // The pad, the keyboard and the mouse on the rows. `above`: Up on the first row (a tab bar takes the focus).
     struct Done {
-        bool changed = false, above = false;
+        bool changed = false, above = false, consumed = false;
     };
     Done update(App& app);
-    void render(gt3r::Ui& ui, const gt3r::UiRect& area, bool focused = true);
+    Done update(const gt3r::MenuInput& menu, std::span<const gt3r::MenuAction> pointer, double dt);
+    // A pinned row (e.g. Start) keeps its original place in pad navigation.
+    void render(gt3r::Ui& ui, const gt3r::UiRect& area, bool focused = true, int pinned = -1, gt3r::UiRect button = {},
+                std::string_view shortcut = {});
+    bool choosing() const { return choices_.active(); }
+    void close_choices() { choices_.close(); }
+    void overlay(gt3r::Ui& ui) { choices_.draw(ui); }
+    void reveal() { follow_ = true; }
     std::string hint() const; // the selected row's keys
 
     int selected = -1;
     ListScroll scroll;
 
 private:
+    void normalize();
     void move(int d);
-    static constexpr float kRow = 17;
-    struct Place { // a row as drawn
-        gt3r::UiRect r, back, forward, track;
-        int row = 0;
-    };
-    std::vector<Place> places_;
-    gt3r::UiRect area_{};
-    int shown_ = 1, dragging_ = -1; // dragging_: the slider a drag moves
-    DragScroll drag_;               // a drag on the rows elsewhere
+    void choose(PageRow& r, bool more);
+    gt3r::MenuChoices choices_;
+    std::string choosing_label_;
+    gt3r::MenuFields fields_;
+    std::vector<float> tops_;
+    gt3r::MenuScroll list_;
+    int pinned_ = -1;
+    int first_ = 0, last_ = -1;
+    bool more_ = false, follow_ = true;
+    float height_ = 0;
 };
 
 // A question or a notice over a screen, in the game's own dialog box (app/game_dialog.h), or a box of ours where the disc has none to
@@ -145,7 +156,7 @@ public:
 
 private:
     void answer(int given); // menu::DialogPage's
-    int own_update(App& app);
+    int own_update(App& app, double dt);
     void own_render(gt3r::Ui& ui);
     std::vector<int> answers() const; // the box's buttons, from the left
 
@@ -154,6 +165,7 @@ private:
     std::unique_ptr<GameDialog> dialog_; // null: ours
     int focus_ = 0;
     gt3r::UiRect buttons_[3] = {};
+    gt3r::MenuScroll text_;
 };
 
 // The system's window that chooses a file or a folder. Its answer waits here until the page takes it (the window may outlive it). A

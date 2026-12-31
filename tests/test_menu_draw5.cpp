@@ -21,14 +21,7 @@ namespace render = gt3r::render;
 
 namespace menu_draw5_test {
 
-bool throws(const std::function<void()>& f) {
-    try {
-        f();
-    } catch (const FormatError&) {
-        return true;
-    }
-    return false;
-}
+using test::throws;
 
 void put16(Bytes& b, u32 v) { b.push_back(u8(v)), b.push_back(u8(v >> 8)); }
 void putf(Bytes& b, float f) {
@@ -77,17 +70,6 @@ TEST(menu_model_motion_clock) {
     CHECK(std::fabs(c.time(100 + 400, 2, 0.5f, &playing) - 121.0f / 60) < 1e-5f && !playing);
     c.stop(130);
     CHECK(c.steps(1000) == 30);
-}
-
-std::optional<Bytes> gtauto_entry(Disc& d, const char* name) {
-    const gt3r::Volume::Entry* e = d.volume().find("projects/gtmode/US/GTAutoRoot.gpb");
-    if (!e) return std::nullopt;
-    static Bytes file;
-    file = d.volume().read(*e);
-    const menu::ImagePack pack = menu::ImagePack::parse(file);
-    const menu::ImagePack::Entry* en = pack.find(name);
-    if (!en) return std::nullopt;
-    return pack.read(*en);
 }
 
 // The mechanic: 20 bones, every skinned vertex found again in the decoded model, a man 1.8 m tall
@@ -163,6 +145,27 @@ TEST(disc_gtauto_mechanic_skinned_and_walking) {
     }
 }
 
+// `body(hn, spacing)` with the system font's hn_14 and its spacing, from the last Gran Turismo 4 reference disc (skipped without one).
+template <typename Body>
+void with_hn_14(const Body& body) {
+    Disc* gt4 = nullptr;
+    for (const auto& disc : test::reference_discs())
+        if (disc->info().game == Game::GT4) gt4 = disc;
+    if (!gt4) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    gt3r::Vfs vfs(&gt4->volume());
+    const std::optional<Bytes> fnt = vfs.read("font/system.fnt");
+    CHECK(fnt.has_value());
+    if (!fnt) return;
+    const gt3r::text::FontFile fonts = menu::read_fonts(*fnt);
+    const std::map<std::string, menu::FontSpacing> spacing = menu::read_font_spacing(*fnt);
+    const gt3r::text::LatinFont* hn = nullptr;
+    for (const auto& f : fonts.fonts)
+        if (f.name == "hn_14") hn = &f;
+    CHECK(hn && spacing.count("hn_14"));
+    if (!hn || !spacing.count("hn_14")) return;
+    body(hn, spacing.at("hn_14"));
+}
+
 // An equalized line broken to fit ends a space short of the width, each space at most 2.5 spaces
 // wide (0x245C90, 0x24600C); the last line keeps plain spaces.
 TEST(disc_menu_equalized_line_spread) {
@@ -208,33 +211,26 @@ TEST(disc_menu_equalized_line_spread) {
 // The widths of a text's beginnings from one walk are those of each beginning laid out by itself (a
 // long text's line breaks are found from them: the Driving Missions' descriptions).
 TEST(disc_menu_text_beginning_widths) {
-    Disc* gt4 = nullptr;
-    for (const auto& disc : test::reference_discs())
-        if (disc->info().game == Game::GT4) gt4 = disc;
-    if (!gt4) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
-    gt3r::Vfs vfs(&gt4->volume());
-    const std::optional<Bytes> fnt = vfs.read("font/system.fnt");
-    CHECK(fnt.has_value());
-    if (!fnt) return;
-    const gt3r::text::FontFile fonts = menu::read_fonts(*fnt);
-    const std::map<std::string, menu::FontSpacing> spacing = menu::read_font_spacing(*fnt);
-    const gt3r::text::LatinFont* hn = nullptr;
-    for (const auto& f : fonts.fonts)
-        if (f.name == "hn_14") hn = &f;
-    CHECK(hn && spacing.count("hn_14"));
-    if (!hn || !spacing.count("hn_14")) return;
-    for (const bool one_line : {false, true}) {
-        menu::TextStyle st;
-        st.font = hn, st.spacing = spacing.at("hn_14"), st.scale_x = 0.85f, st.one_line = one_line;
-        const std::string text = "AVATAR Wave, To ya. 100%% %C f00red%Cfff \xC3\xA9t\xC3\xA9 %Bc pad\nA longer second line\vand a third, Tokyo";
-        const std::vector<std::pair<size_t, float>> widths = menu::menu_text_widths(text, st);
-        CHECK(!widths.empty() && widths.back().first == text.size());
-        size_t steps = 0;
-        for (const auto& [end, width] : widths) {
-            const float alone = menu::layout_menu_text(std::string_view(text).substr(0, end), st, 0, 0).width;
-            if (width != alone) std::printf("  at %zu: %.3f, by itself %.3f\n", end, double(width), double(alone));
-            CHECK(width == alone);
-            ++steps;
+    with_hn_14([](const gt3r::text::LatinFont* hn, const menu::FontSpacing& spacing) {
+        for (const bool one_line : {false, true}) {
+            menu::TextStyle st;
+            st.font = hn, st.spacing = spacing, st.scale_x = 0.85f, st.one_line = one_line;
+            const std::string text = "AVATAR Wave, To ya. 100%% %C f00red%Cfff \xC3\xA9t\xC3\xA9 %Bc pad\nA longer second line\vand a third, Tokyo";
+            const std::vector<std::pair<size_t, float>> widths = menu::menu_text_widths(text, st);
+            CHECK(!widths.empty() && widths.back().first == text.size());
+            CHECK(widths.size() > 60);
+            for (const auto& [end, width] : widths) {
+                const float alone = menu::layout_menu_text(std::string_view(text).substr(0, end), st, 0, 0).width;
+                if (width != alone) std::printf("  at %zu: %.3f, by itself %.3f\n", end, double(width), double(alone));
+                CHECK(width == alone);
+            }
+            // In the menus a text's last letter takes its own width instead of its step.
+            menu::TextStyle ahead = st;
+            ahead.last_by_width = true;
+            const gt3r::text::FontGlyph* g = hn->glyph('a');
+            const float whole = menu::layout_menu_text("aa", st, 0, 0).width, shorter = menu::layout_menu_text("aa", ahead, 0, 0).width;
+            CHECK(g && std::fabs(whole - shorter - float(int(g->advance) - int(g->width)) * st.scale_x) < 0.001f);
+            CHECK(menu::layout_menu_text("aa\n", ahead, 0, 0).width == whole);
         }
         CHECK(steps > 60);
     }

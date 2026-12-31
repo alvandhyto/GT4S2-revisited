@@ -592,7 +592,6 @@ struct Frame {
     std::shared_ptr<const Code> code;
     std::string source;
     size_t pc = 0;
-    size_t base_scopes = 1;
     std::shared_ptr<Reference> evaluated; // what the last EVAL read, and where
     size_t evaluated_at = 0;
     bool constructs = false; // a class's __init__: the call gives the object
@@ -931,8 +930,7 @@ void Vm::require(const std::string& name, std::shared_ptr<Module> scope) {
     if (name.find('/') == std::string::npos) scope->stubbed = true; // one of the program's modules
 }
 
-// A name in reach of a frame: the object's own (in a method), what was imported, then each
-// module from the innermost outward.
+// A name defined in a module in reach of a frame: each of its scopes, innermost first, and the modules around each.
 std::shared_ptr<Variable> Vm::find_name(Frame& f, const std::string& name) {
     for (auto s = f.scopes.rbegin(); s != f.scopes.rend(); ++s)
         for (std::shared_ptr<Module> m = *s; m; m = m->parent.lock())
@@ -1009,7 +1007,6 @@ Vm::Step Vm::execute(Task& t, Frame& f) {
     const std::vector<Instruction>& code = f.code->instructions;
     std::vector<Value>& st = f.stack;
     st.reserve(f.code->stack + 4);
-    const size_t base_scopes = f.base_scopes;
     size_t& pc = f.pc;
     auto pop = [&]() {
         if (st.empty()) fail(f, pc, "the value stack is empty");
@@ -1274,7 +1271,7 @@ Vm::Step Vm::execute(Task& t, Frame& f) {
                 break;
             case Op::SetState:
                 // 0 ends a module's or class's block (the file's, at the top); 1 returns.
-                if (in.value == 0 && f.scopes.size() > base_scopes) f.scopes.pop_back();
+                if (in.value == 0 && f.scopes.size() > 1) f.scopes.pop_back();
                 else return Step::Returned;
                 break;
             case Op::FunctionDefine: case Op::MethodDefine: {
@@ -1302,7 +1299,7 @@ Vm::Step Vm::execute(Task& t, Frame& f) {
                 else if (std::shared_ptr<Reference> r = member(m, in.text)) {
                     // (In a module's body the name is in reach of the module's functions; so what one of its functions imports
                     // is in the others': Prologue's onLoad imports MMovieFace for its pages.)
-                    if (f.scopes.size() <= f.base_scopes) f.imported[in.text] = r;
+                    if (f.scopes.size() <= 1) f.imported[in.text] = r;
                     f.scopes.back()->imported[in.text] = std::move(r);
                 }
                 else fail(f, pc, "no \"" + in.text + "\" in " + m.to_string());

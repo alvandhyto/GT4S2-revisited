@@ -50,24 +50,28 @@ struct Tuning {
     Ramp brake_lo, brake_hi;   // T+0xDC / +0xE8: the same for braking
     gt3r::ee::F brake_global{1.0f};    // T+0xF4: every set's braking factor
     std::array<u8, 4> class_bonus{}; // 0x623FD8: the straight bonus's percent per driveline class (0 or 100: none)
+    // The online public test's look ahead by speed (0x664048, read from its image): its defaults (m) at rest, 100 and
+    // 200 km/h, for a driver set whose bytes 0x27 .. 0x29 are 0.
+    std::array<u8, 3> look_default{};
 };
 
 struct Tables {
     bool known = false;        // the program's own values (false: the neutral ones)
     bool japan = false;        // SCPS-17001 v1.05's program (its own rules where they differ)
+    bool online_test = false;  // SCUS-97436 v1.00's program (its own rules where they differ)
     Tuning tuning;
     // 0x623DC0: the built-in driver sets, for a course without them (0: paved, 1: loose courses).
     std::array<std::array<u8, 0x40>, 2> builtin{};
     // 0x624030: per requested line, the lines tried in order (-1 ends a row).
     std::array<std::array<s8, 6>, 8> fallback{};
-    // 0x624018: the order the lines are prepared in (the heights of one start from the last's).
+    // 0x624018: the order the lines are prepared in (each line's heights start from 1,000 m).
     std::array<u8, 8> order{6, 0, 1, 2, 5, 3, 4, 7};
     // B-spec's pace levels (0x3F1790 from the bytes at 0x622088 .. 0x6220A4, five levels): the driver's shift speeds
     // x shift / 128, its braking factor and its arcs' speed factor; the level a B-spec driver and a computer driver start at
     // (0x622080 / 0x622081).
     struct PaceLevel {
         u8 shift = 128;
-        gt3r::ee::F brake{1.0f}, corner{1.0f}, x20E0{1.0f};
+        gt3r::ee::F brake{1.0f}, corner{1.0f};
     };
     std::array<PaceLevel, 5> pace{};
     std::array<u8, 2> pace_start{2, 2};

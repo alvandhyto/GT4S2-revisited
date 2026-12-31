@@ -83,7 +83,9 @@ std::string App::music_folder() const {
 bool App::music_folder_chosen() const { return !config_.get("music", "folder").value_or("").empty(); }
 
 void App::prepare_rendering_passes() {
-    if (gpu_ && effect_settings().use_engine_passes()) gpu_->prepare_cinema();
+    if (!gpu_) return;
+    const auto effects = effect_settings();
+    if (effects.use_engine_passes()) gpu_->prepare_cinema(effects.rt_mode() > 0);
 }
 
 void App::set_music_folder(const std::string& path) {
@@ -198,9 +200,10 @@ void App::apply_frame_limit() {
     if (unpaced_ || run_.windowless || device_testing()) return;
     const double hz = refresh_rate();
     const bool fixed = benchmark_ || recorder_ || !shot_path_.empty() || !sweep_.empty();
-    const auto rates = gt3r::render::frame_rates(video_.frame_rate_target, hz, 0, fixed, race_logging_ ? thermal_apply(float(hz)) : 0);
+    auto rates = gt3r::render::frame_rates(video_.frame_rate_target, hz, 0, fixed, race_logging_ ? thermal_apply(float(hz)) : 0);
     detail_.set_refresh(float(hz), float(rates.draw));
     if (dynamic_on_) dynamic_.set_refresh(float(hz), float(rates.draw));
+    if (unseen_) rates = gt4r::unseen_rates(rates, hz);
     if (rates == rates_) return;
     rates_ = rates;
     draw_clock_ = {};
@@ -210,6 +213,22 @@ void App::apply_frame_limit() {
     if (rates.update > 0) SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, std::to_string(rates.update).c_str());
     else SDL_ResetHint(SDL_HINT_MAIN_CALLBACK_RATE);
 #endif
+}
+
+// Asked before every picture, so that nothing but the window's own state decides, and the first one back has its scene.
+void App::follow_window() {
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    UnseenRun run;
+    run.minimized = flags & SDL_WINDOW_MINIMIZED, run.hidden = flags & SDL_WINDOW_HIDDEN;
+    run.shown_again = window_back_, run.focused = flags & SDL_WINDOW_INPUT_FOCUS;
+    run.mobile = gt3r::platform::is_mobile();
+    run.windowless = run_.windowless, run.driven = run_.driven, run.recording = recorder_ != nullptr;
+    run.unpaced = unpaced_, run.device_test = device_testing();
+#if GT3R_XR
+    run.headset = xr_ != nullptr;
+#endif
+    run.loading = shader_wait_.active() || (gpu_ && !gpu_->warm_progress().ready());
+    if (const bool now = gt4r::unseen(run); now != unseen_) unseen_ = now, apply_frame_limit();
 }
 
 void App::set_unpaced(bool on) {
@@ -266,20 +285,36 @@ void App::reset_dynamic_scale() {
 }
 
 // The picture of the frame being drawn: the game's (Screen::follows_aspect) as wide as the aspect ratio makes it (a race's picture,
-// Screen::view_fills_narrow, with fill down to 1:1), the app's pages 640 x 360, both as large as the window holds.
-void App::layout_ui(bool game, bool view) {
+// Screen::view_fills_narrow, with fill down to 1:1). Revisited pages use the full window and adapt to the input device.
+void App::layout_ui(bool game, bool view, bool landscape) {
     int pw = 0, ph = 0;
     SDL_GetRenderOutputSize(renderer_, &pw, &ph);
 #if GT3R_XR
     if (xr_) SDL_GetCurrentRenderOutputSize(renderer_, &pw, &ph); // (the canvas stands in for the window)
 #endif
+    if (landscape && ui_ && pw > 0 && ph > 0) {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(window_, &ww, &wh);
+#if GT3R_XR
+        if (xr_) ww = pw, wh = ph;
+#endif
+        const float scale = touch_ui_ && !gt3r::platform::is_mobile() ? float(ph) / 360 : SDL_GetWindowDisplayScale(window_);
+        const gt3r::MenuDevice device = menu_devices_.current(touch_ui_, input_->kind(0) != gt3r::DeviceKind::Keyboard);
+        const SDL_FRect safe = touch_ui_ ? safe_area_window() : SDL_FRect{0, 0, float(ww), float(wh)};
+        ui_->landscape_layout(pw, ph, ww, wh, safe, device, scale);
+        return;
+    }
     const int w = game ? settings::picture_width(video_.aspect, pw, ph, view) : Ui::kWidth;
     int cur_w = 0, cur_h = 0;
     SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
     SDL_GetRenderLogicalPresentation(renderer_, &cur_w, &cur_h, &mode);
     if (cur_w != w || cur_h != Ui::kHeight || mode != SDL_LOGICAL_PRESENTATION_LETTERBOX)
         SDL_SetRenderLogicalPresentation(renderer_, w, Ui::kHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    if (ui_) ui_->set_layout(float(w), float(Ui::kHeight), {0, 0, float(w), float(Ui::kHeight)}, false);
+    // The disc's aspect stays fixed. Its Revisited controls (replays,
+    // camera editor and capture) still need to know about finger input.
+    const bool touch = touch_ui_ && menu_devices_.current(true, input_ && input_->kind(0) != gt3r::DeviceKind::Keyboard)
+                                       == gt3r::MenuDevice::Touch;
+    if (ui_) ui_->set_layout(float(w), float(Ui::kHeight), {0, 0, float(w), float(Ui::kHeight)}, touch);
     if (touch_ui_) touch_.controls().set_game_area(float(w), float(Ui::kHeight)); // (the on-screen controls lay out beside it)
     game_area::set_width(float(w));
     game_area::g_wide_menus = video_.wide_menus;
@@ -396,22 +431,47 @@ void App::mouse_event(const SDL_Event& e) {
 }
 
 // The mouse in a script (--keys): "move:<x>:<y>", "click:<x>:<y>", "back:<x>:<y>" (the right button), "wheel:<turns>:<x>:<y>",
-// "drag:<x0>:<y0>:<x1>:<y1>", in UI units.
+// "drag:<x0>:<y0>:<x1>:<y1>", in UI units. Use mousedown, move and mouseup to hold a drag across frames.
 bool App::pointer_token(const std::string& token) {
-    using Action = gt3r::PointerInput::Action;
     const std::vector<std::string_view> part = gt3r::split(token, ':');
-    const auto num = [&part](size_t i) { return i < part.size() ? float(std::atof(std::string(part[i]).c_str())) : 0.0f; };
+    const auto num = [&part](size_t i) { return float(std::atof(std::string(part[i]).c_str())); };
     const std::string_view what = part.empty() ? std::string_view() : part[0];
-    Action a;
-    if (what == "move" && part.size() == 3) a = {Action::Kind::Hover, num(1), num(2)}, scripted_mouse_ = SDL_FPoint{num(1), num(2)};
-    else if (what == "click" && part.size() == 3) a = {Action::Kind::Click, num(1), num(2)};
-    else if (what == "back" && part.size() == 3) a = {Action::Kind::Back, num(1), num(2)};
-    else if (what == "wheel" && part.size() == 4) a = {Action::Kind::Wheel, num(2), num(3)}, a.wheel = num(1);
-    else if (what == "drag" && part.size() == 5) {
-        scripted_pointer_.push_back({Action::Kind::Drag, num(3), num(4), num(1), num(2)});
-        a = {Action::Kind::DragEnd, num(3), num(4), num(1), num(2)};
+    // Deliver the same sequence to both input paths. The lobby and the camera tools
+    // read SDL events directly, while most screens use the app's gestures.
+    auto send = [&](const SDL_Event& e) {
+        pointer_.event(e, ui_ && ui_->landscape());
+        screen_event(e);
+    };
+    auto button = [&](bool down, Uint8 which, float x, float y) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.down = down, e.button.button = which, e.button.x = x, e.button.y = y;
+        send(e);
+    }, scripted_mouse_ = SDL_FPoint{num(1), num(2)};
+    if ((what == "click" || what == "back") && part.size() == 3) {
+        const Uint8 which = what == "back" ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+        button(true, which, num(1), num(2));
+        button(false, which, num(1), num(2));
+    } else if ((what == "mousedown" || what == "mouseup") && part.size() == 3) {
+        button(what == "mousedown", SDL_BUTTON_LEFT, num(1), num(2));
+    } else if (what == "wheel" && part.size() == 4) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_WHEEL;
+        e.wheel.y = num(1), e.wheel.mouse_x = num(2), e.wheel.mouse_y = num(3);
+        send(e);
+    } else if ((what == "move" && part.size() == 3) || (what == "drag" && part.size() == 5)) {
+        const bool drag = what == "drag";
+        if (drag) button(true, SDL_BUTTON_LEFT, num(1), num(2));
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.x = num(drag ? 3 : 1), e.motion.y = num(drag ? 4 : 2);
+        if (drag) {
+            e.motion.state = SDL_BUTTON_LMASK;
+            e.motion.xrel = num(3) - num(1), e.motion.yrel = num(4) - num(2);
+        }
+        send(e);
+        if (drag) button(false, SDL_BUTTON_LEFT, num(3), num(4));
     } else return false;
-    scripted_pointer_.push_back(a);
     return true;
 }
 
@@ -496,11 +556,11 @@ std::string App::set_save_dir(const std::string& path, bool* has_its_own) {
         if (!host::write(probe, gt3r::ByteSpan(&byte, 1))) return "The folder cannot be written in: " + shown;
         host::remove(probe);
     }
-    if (has_its_own) *has_its_own = host::exists(target + "memorycard") || host::exists(target + "games");
+    if (has_its_own) *has_its_own = host::exists(target + "memorycard") || host::exists(target + "games") || host::exists(target + "campaigns");
     // What the new folder does not have is copied there; nothing of either is written over or taken away (a copy that fails is
     // taken away again).
     std::vector<std::string> copied;
-    for (const char* part : {"memorycard", "memorycard2", "games", "replays", "photos"}) {
+    for (const char* part : {"campaigns", "memorycard", "memorycard2", "games", "replays", "photos"}) {
         const std::string a = from + part, b = target + part;
         if (!host::exists(a) || host::exists(b)) continue;
         if (!host::copy_all(a, b)) {
@@ -551,7 +611,8 @@ void App::use_texture_packs() {
             }
 }
 
-void App::apply_mod_shaders() {
+void App::apply_mod_effects() {
+    overlays.reload(vfs_.get(), config_, disc_->info().key);
     if (gpu_) gpu_->set_mod_shaders(vfs_ ? vfs_->shader_passes() : std::vector<gt3r::render::ModShaderPass>{});
 }
 
@@ -571,12 +632,13 @@ const race::ModHud* App::chosen_mod_hud() {
     return video_.race_display == settings::RaceDisplay::Mod ? race::find_hud(mod_huds(), video_.race_display_mod) : nullptr;
 }
 
-void App::rescan_mods() {
+void App::rescan_mods(std::vector<gt3r::ModInfo>* scanned) {
     if (!vfs_) return;
     forget_disc_music(); // (mods may replace the pieces)
     course_ahead_.forget();
-    vfs_->scan_mods(mods_dir(), &config_);
-    apply_mod_shaders();
+    if (scanned) vfs_->apply_mods(std::move(*scanned));
+    else vfs_->scan_mods(mods_dir(), &config_);
+    apply_mod_effects();
     pcsx2_relister_.start(*vfs_);
     use_texture_packs();
     sound_.reset(); // (its banks are read again, as the database is)
@@ -592,7 +654,7 @@ void App::set_mod_enabled(const std::string& id, bool on) {
     save_config();
     vfs_->set_mod_enabled(id, on);
     if (on) pcsx2_relister_.start(*vfs_); // Refresh a newly enabled pack loaded from its saved listing.
-    apply_mod_shaders();
+    apply_mod_effects();
     use_texture_packs();
     sound_.reset(); // (its banks are read again, as the database is)
     course_art_.reset(), db_.reset(), db_tried_ = false;

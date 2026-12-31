@@ -5,6 +5,7 @@
 #include "gt4r/menu/save_editor.h"
 #include "gt4r/formats/db/race_labels.h"
 
+#include "gt4r/menu/campaign_menus.h"
 #include "gt4r/menu/game_bspec.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/game_progress.h"
@@ -23,11 +24,6 @@ using script::Value;
 
 namespace {
 
-u16 r16(ByteSpan r, size_t o) { return r.size() >= o + 2 ? u16(r[o] | r[o + 1] << 8) : u16(0); }
-u32 get32(const Bytes& b, size_t o) { return u32(b[o]) | u32(b[o + 1]) << 8 | u32(b[o + 2]) << 16 | u32(b[o + 3]) << 24; }
-void put32(Bytes& b, size_t o, u32 v) { b[o] = u8(v), b[o + 1] = u8(v >> 8), b[o + 2] = u8(v >> 16), b[o + 3] = u8(v >> 24); }
-u64 get64(const Bytes& b, size_t o) { return u64(get32(b, o)) | u64(get32(b, o + 4)) << 32; }
-
 constexpr u32 kFreshUnit = 0x0000FFF0u; // no kind, the three results none, no points
 // A license ranking's places.
 constexpr size_t kRankEntry = 0x2C, kRankEntries = 10;
@@ -42,18 +38,6 @@ std::string one_line(std::string s) {
 
 std::string string_of(const Value& v) { return v.kind == Kind::String ? v.as_string() : std::string(); }
 
-// The license tests' rankings by their label (game_records.cpp, 0x4323D0).
-int ranking_of(const std::string& label) {
-    static const char* const cats[7] = {"0b", "0a", "ib", "ia", "0s", "0c", "0m"};
-    int cat = -1;
-    for (int i = 0; i < 7; ++i)
-        if (label.compare(1, 2, cats[i]) == 0) cat = i;
-    if (cat < 0) return -1;
-    const int n = std::atoi(label.c_str() + 3);
-    const int u = cat < 5 ? cat * 16 + n - 1 : cat == 5 ? 79 + n : 84 + n;
-    return u >= 0 && u < int(kLicenseUnits) ? u : -1;
-}
-
 } // namespace
 
 SaveEditor::SaveEditor(FileReader read, RuntimeConfig config) : read_(read) {
@@ -62,7 +46,7 @@ SaveEditor::SaveEditor(FileReader read, RuntimeConfig config) : read_(read) {
 }
 SaveEditor::~SaveEditor() = default;
 
-GameNatives& SaveEditor::natives() {
+GameNatives& SaveEditor::natives() const {
     const std::shared_ptr<GameNatives> n = natives_of(*rt_);
     if (!n) throw std::runtime_error("the game's natives are not there");
     return *n;
@@ -111,7 +95,6 @@ void SaveEditor::start(const GameState& loaded) {
             // (the settings pages' names then read as their keys)
         }
         started_ = true, started_zone_ = zone;
-        natives().db();
         read_cars(), read_wheels(), read_licenses(), read_events(), read_missions(), read_presents(), read_courses();
     }
     const auto options = state().options;
@@ -160,7 +143,6 @@ SaveEditor::BSpec SaveEditor::bspec() {
 // What the figures count of a cell: the first two tables up to 1,024, the third up to 256 (game_bspec.cpp). The cell [7][0] of
 // the second and third tables is the courses' sum.
 namespace {
-bool class_cell(int t, int r, int c) { return !(c == 0 && r == 7 && t > 0); }
 int cell_most(int t) { return t == 2 ? 256 : 1024; }
 } // namespace
 
@@ -168,7 +150,7 @@ int SaveEditor::bspec_class_level(int k) const {
     s64 got = 0, most = 0;
     for (int t = 0; t < 3; ++t)
         for (int r = 0; r < 8; ++r) {
-            if (!class_cell(t, r, k) || (k == 0 && r == 7)) continue;
+            if (k == 0 && r == 7) continue;
             got += std::min<int>(state().bspec_book[size_t(t * 64 + r * 8 + k)], cell_most(t)) * (t == 2 ? 4 : 1), most += 1024;
         }
     return most ? int((got * 100 + most / 2) / most) : 0;
@@ -228,6 +210,14 @@ void SaveEditor::set_finishes(int place, u32 n) {
     if (place >= 0 && place < 7) state().rank_counts[size_t(place)] = std::min(n, kMaxCount);
 }
 
+void SaveEditor::set_ending_seen(bool on) {
+    state().options["can_watch_ending"] = s32(on);
+    if (natives().config.campaign) {
+        if (on) state().mod_race_units["ending"] = 1;
+        else state().mod_race_units.erase("ending");
+    }
+}
+
 std::string SaveEditor::championship_under_way() {
     if (!state().suspended) return {};
     for (const EventList& l : events_)
@@ -240,8 +230,10 @@ std::string SaveEditor::championship_under_way() {
 
 void SaveEditor::read_licenses() {
     licenses_.clear();
+    const auto& c = natives().config.campaign;
     Database& d = natives().db();
     for (const char* cat : {"l0b", "l0a", "lib", "lia", "l0s", "l0c"}) {
+        if (c && !c->rules.licenses.count(campaign::license_id(cat))) continue;
         License l;
         l.category = cat, l.name = text("PresentRoot", "LicenseName", std::string(cat) + "0000");
         for (int k = 1; k <= 16; ++k) {
@@ -250,7 +242,7 @@ void SaveEditor::read_licenses() {
             const int u = d.race_unit(label);
             if (u < 0) continue;
             LicenseTest t;
-            t.label = label, t.name = text("PresentRoot", "LicenseName", label), t.unit = u, t.ranking = ranking_of(label);
+            t.label = label, t.name = text("PresentRoot", "LicenseName", label), t.unit = u, t.ranking = license_unit(label);
             ByteSpan row;
             for (const std::string& tried : db::race_labels(label, rt_ ? rt_->region() : std::string()))
                 if (row.empty()) row = d.row("RACE", tried);
@@ -323,6 +315,14 @@ bool SaveEditor::license_held(const License& l) {
 void SaveEditor::read_events() {
     events_.clear();
     Database& d = natives().db();
+    const auto& campaign = natives().config.campaign;
+    const auto event_unit = [&](const std::string& code) {
+        if (!campaign) return RaceUnit(d.race_unit(code));
+        RaceUnit u;
+        const auto key = campaign->record(code);
+        if (key != code) u.key = key;
+        return u;
+    };
     const Value all = lookup("GTmodeProject::EventData::AllEvents");
     const std::vector<Value>* lists = all.items();
     for (size_t i = 0; lists && i < lists->size(); ++i) {
@@ -344,15 +344,15 @@ void SaveEditor::read_events() {
             const Value level = call(lookup("GTmodeProject::getEventLevelByRaceCode"), {Value::string(e.code)});
             if (level.kind == Kind::String) e.level = text("EventHallRoot", "", "Level_" + level.as_string());
             e.championship = call(lookup("GTmodeProject::isChampionship"), {Value::string(e.code)}).truthy();
-            if (e.championship) e.unit = d.race_unit(e.code);
+            if (e.championship) e.unit = event_unit(e.code);
             const Value subs = call(lookup("GTmodeProject::extractSubRaceCode"), {Value::string(e.code)});
             if (const std::vector<Value>* races = subs.items())
                 for (const Value& r : *races) {
                     EventRace er;
-                    er.label = string_of(r), er.unit = d.race_unit(er.label);
+                    er.label = string_of(r), er.unit = event_unit(er.label);
                     const ByteSpan row = d.row("RACE", er.label);
                     if (row.size() >= 8) er.name = course_name(d.label(u64(r16(row, 0)) | u64(r16(row, 2)) << 16 | u64(r16(row, 4)) << 32 | u64(r16(row, 6)) << 48));
-                    if (er.unit >= 0) e.races.push_back(std::move(er));
+                    if (er.unit) e.races.push_back(std::move(er));
                 }
             if (!e.races.empty()) list.events.push_back(std::move(e));
         }
@@ -360,9 +360,20 @@ void SaveEditor::read_events() {
     }
 }
 
-int SaveEditor::place(int u) const {
-    if (u < 0) return kNotRun;
-    const u32 w = state().race_units[size_t(u)];
+u32 SaveEditor::record(const RaceUnit& u) const {
+    if (u.index >= 0) return state().race_units[size_t(u.index)];
+    if (u.key.empty()) return kFreshUnit;
+    const auto it = state().mod_race_units.find(u.key);
+    return it == state().mod_race_units.end() ? kFreshUnit : it->second;
+}
+
+u32& SaveEditor::unit(const RaceUnit& u) {
+    if (u.index >= 0) return state().race_units[size_t(u.index)];
+    return state().mod_race_units.try_emplace(u.key, kFreshUnit).first->second;
+}
+
+int SaveEditor::place(const RaceUnit& u) const {
+    const u32 w = record(u);
     if ((w & 15) == 0) return kNotRun;
     const u32 r = w >> 4 & 15;
     return r < 6 ? int(r) : kOther;
@@ -370,7 +381,7 @@ int SaveEditor::place(int u) const {
 
 bool SaveEditor::entered(const Event& e) const {
     for (const EventRace& r : e.races)
-        if (state().race_units[size_t(r.unit)] & 15) return true;
+        if (record(r.unit) & 15) return true;
     return false;
 }
 
@@ -395,7 +406,7 @@ void SaveEditor::set_place(const Event& e, int race, int p) {
 }
 
 void SaveEditor::set_series(const Event& e, int p) {
-    if (!e.championship || e.unit < 0) return;
+    if (!e.championship || !e.unit) return;
     u32& w = unit(e.unit);
     w = p < 0 ? kFreshUnit : (w & 0xFFFF0000u) | 2u | u32(std::min(p, 5)) << 4 | 15u << 8 | 15u << 12;
 }
@@ -404,7 +415,7 @@ void SaveEditor::set_won(const Event& e, bool on) {
     // (A race already won stays as it is: its prize car may be waiting.)
     for (size_t i = 0; i < e.races.size(); ++i)
         if (!on || place(e.races[i].unit) != 0) set_place(e, int(i), on ? 0 : kNotRun);
-    if (!on || place(e.unit) != 0) set_series(e, on ? 0 : kNotRun);
+    if (e.championship && (!on || place(e.unit) != 0)) set_series(e, on ? 0 : kNotRun);
 }
 
 void SaveEditor::win_all(bool on) {
@@ -412,18 +423,30 @@ void SaveEditor::win_all(bool on) {
         for (const Event& e : l.events) set_won(e, on);
 }
 
-void SaveEditor::set_score(int u, int points) {
-    if (u < 0) return;
+void SaveEditor::set_score(const RaceUnit& u, int points) {
+    if (!u) return;
     unit(u) = (unit(u) & ~(0xFFu << 16)) | u32(std::clamp(points, 0, 255)) << 16;
+}
+
+bool SaveEditor::prize_eligible(const Event& e) const {
+    if (!won(e)) return false;
+    if (e.claim < 0) return true;
+    auto& n = natives();
+    const auto& gate = campaign_menus(n).prizes.at(size_t(e.claim)).event->prize_gate;
+    return gate.empty() || campaign_progress(n).allows(gate);
 }
 
 // The present page's test for an event ("win"): a championship's own last result first; else every race shown first on the map
 // or about to be (its last result), one of them better than what the map showed.
 bool SaveEditor::prize_waiting(const Event& e) const {
-    if (e.championship) return e.unit >= 0 && (state().race_units[size_t(e.unit)] >> 8 & 15) == 0;
+    if (e.claim >= 0) {
+        const auto& key = campaign_menus(natives()).prizes.at(size_t(e.claim)).key;
+        return !state().mod_race_units.count(key) && prize_eligible(e);
+    }
+    if (e.championship) return e.unit && (record(e.unit) >> 8 & 15) == 0;
     bool now = false;
     for (const EventRace& r : e.races) {
-        const u32 w = state().race_units[size_t(r.unit)], last = w >> 8 & 15, shown = w >> 12 & 15;
+        const u32 w = record(r.unit), last = w >> 8 & 15, shown = w >> 12 & 15;
         if (last != 15) {
             if (last != 0 && shown != 0) return false;
             now = now || (last < 8 && last < shown);
@@ -433,7 +456,13 @@ bool SaveEditor::prize_waiting(const Event& e) const {
 }
 
 void SaveEditor::set_prize_waiting(const Event& e, bool on) {
-    if (!won(e) || on == prize_waiting(e)) return;
+    if (!prize_eligible(e) || on == prize_waiting(e)) return;
+    if (e.claim >= 0) {
+        const auto& key = campaign_menus(natives()).prizes.at(size_t(e.claim)).key;
+        if (on) state().mod_race_units.erase(key);
+        else state().mod_race_units[key] = 1;
+        return;
+    }
     if (e.championship) {
         u32& w = unit(e.unit);
         w = (w & ~0xF00u) | (on ? 0u : 15u) << 8;
@@ -448,17 +477,19 @@ void SaveEditor::set_prize_waiting(const Event& e, bool on) {
 void SaveEditor::all_prizes_waiting() {
     for (const EventList& l : events_)
         for (const Event& e : l.events)
-            if (!e.prize.empty() && won(e)) set_prize_waiting(e, true);
+            if (!e.prize.empty()) set_prize_waiting(e, true);
 }
 
 // ---- Missions -----------------------------------------------------------------------------------------------------------------
 
 void SaveEditor::read_missions() {
     missions_.clear();
+    const auto& c = natives().config.campaign;
     Database& d = natives().db();
     for (int k = 1; k <= 99; ++k) {
         char label[16], key[24];
         std::snprintf(label, sizeof label, "l0m%04d", k);
+        if (c && !c->rules.missions.count(label)) continue;
         Mission m;
         m.label = label, m.unit = d.race_unit(label);
         if (m.unit < 0) break;
@@ -481,8 +512,7 @@ void SaveEditor::set_mission(const Mission& m, int p) {
 
 void SaveEditor::read_presents() {
     presents_.clear();
-    const Value data = lookup("GTmodeProject::PresentData");
-    if (data.is_nil()) return;
+    const auto* gifts = natives().config.campaign ? &campaign_menus(natives()).prizes : nullptr;
     const Value conditions = lookup("GTmodeProject::PresentData::condition_carlist");
     const std::vector<Value>* list = conditions.items();
     const size_t n = list ? list->size() : 0;
@@ -496,14 +526,27 @@ void SaveEditor::read_presents() {
         const bool car = type == "car";
         int paint = -1;
         if (car && extra != "-" && extra != "ending") paint = std::max(0, std::atoi(extra.c_str()) - 1);
-        if (kind == "win") {
+        const auto* gift = gifts ? &gifts->at(i) : nullptr;
+        if (kind == "win" && !(gift && gift->reward)) {
+            // A disc prize can name a different race of the same group.
+            // Campaign tickets already have an exact placement.
+            const auto matches = [&](const Event& e) {
+                if (gift) return gift->event && e.code == gift->event->item;
+                return e.code == about || (!e.championship && e.code.substr(0, e.code.size() - 2) == about.substr(0, std::max<size_t>(about.size(), 2) - 2));
+            };
             for (EventList& l : events_)
-                for (Event& e : l.events)
-                    if (car && (e.code == about || (!e.championship && e.code.substr(0, e.code.size() - 2) == about.substr(0, std::max<size_t>(about.size(), 2) - 2))))
-                        e.prize = what, e.prize_paint = paint, e.prize_ending = extra == "ending"; // (the present's test goes by the races, whichever of them it names)
+                for (Event& e : l.events) {
+                    if (!car || !matches(e)) continue;
+                    e.prize = what, e.prize_paint = paint, e.prize_ending = extra == "ending";
+                    if (gift && !gift->inherited) {
+                        e.claim = int(i);
+                        e.prize_draw = gift->event->def.prize_cars.size() > 1;
+                    }
+                }
             continue;
         }
         Present p;
+        if (gift) p.claim = gift->key;
         p.id = int(i), p.kind = kind, p.about = about, p.paint = paint, p.ending = type == "movie" || extra == "ending";
         if (car) p.car = what, p.what = car_name(what);
         else p.what = type == "paper" ? text("PresentRoot", "LicenseName", about.substr(0, 3) + "0000") + ": its certificate" : "A movie";
@@ -513,7 +556,8 @@ void SaveEditor::read_presents() {
             const int from = std::atoi(about.c_str()), to = comma == std::string::npos ? from : std::atoi(about.c_str() + comma + 1);
             p.how = "Missions " + std::to_string(from) + " to " + std::to_string(to) + ", " + place + " in each";
         };
-        if (kind == "license") license("");
+        if (gift && gift->reward) p.how = "Campaign reward " + gift->reward->id;
+        else if (kind == "license") license("");
         else if (kind == "all_silver") license(", silver or better in every test");
         else if (kind == "all_gold") license(", gold in every test");
         else if (kind == "mission_1st") missions("first");
@@ -525,15 +569,29 @@ void SaveEditor::read_presents() {
     }
 }
 
-bool SaveEditor::present_given(const Present& p) const { return state().presents[size_t(p.id) >> 5] >> (p.id & 31) & 1; }
+bool SaveEditor::present_given(const Present& p) const {
+    if (!p.claim.empty()) return state().mod_race_units.count(p.claim);
+    return state().presents[size_t(p.id) >> 5] >> (p.id & 31) & 1;
+}
 
 void SaveEditor::set_present_given(const Present& p, bool on) {
+    if (!p.claim.empty()) {
+        if (on) state().mod_race_units[p.claim] = 1;
+        else state().mod_race_units.erase(p.claim);
+        return;
+    }
     u32& w = state().presents[size_t(p.id) >> 5];
     w = on ? w | 1u << (p.id & 31) : w & ~(1u << (p.id & 31));
 }
 
 bool SaveEditor::present_earned(const Present& p) {
     if (present_given(p)) return false;
+    // The campaign's win script consumes a reward. Preview its gate without claiming it.
+    if (!p.claim.empty() && p.kind == "win") {
+        auto& n = natives();
+        const auto* reward = campaign_menus(n).prizes.at(size_t(p.id)).reward;
+        return reward && campaign_progress(n).allows(reward->gate);
+    }
     if (p.kind == "achievement") completion(); // (the script keeps its figure: worked out again)
     const Value column = call(lookup("GTmodeProject::PresentRoot::makeColumn"), {Value::integer(p.id)});
     const Value rule = lookup("GTmodeProject::PresentRoot::" + p.kind);
@@ -544,7 +602,7 @@ int SaveEditor::presents_waiting() {
     int n = 0;
     for (const Present& p : presents_) n += !p.ending && !p.car.empty() && present_earned(p);
     for (const EventList& l : events_)
-        for (const Event& e : l.events) n += !e.prize.empty() && !e.prize_ending && prize_waiting(e);
+        for (const Event& e : l.events) n += !e.prize.empty() && !e.prize_ending && !e.prize_draw && prize_waiting(e);
     return n;
 }
 
@@ -554,7 +612,9 @@ int SaveEditor::receive_presents(bool* full) {
     // PresentRoot's get_car: the car as new (its paint the list's, else any), the diary's day, the car open in Arcade, the prize
     // cars' count.
     auto take = [&](const std::string& label, int paint) {
-        const int paints = std::max(1, int(this->paints(label).size()));
+        // Random prizes draw from the menu colors. A fixed prize can specify a reserved paint.
+        Database& db = natives().db();
+        const int paints = std::max(1, paint < 0 ? db.paint_count(label) : int(db.spec(label).paints.size()));
         if (paint < 0) paint = int(natives().random.next01() * float(paints));
         paint = std::clamp(paint, 0, paints - 1);
         if (state().garage_count() >= int(GameState::kGarageSize)) {
@@ -569,9 +629,10 @@ int SaveEditor::receive_presents(bool* full) {
     };
     for (const EventList& l : events_)
         for (const Event& e : l.events)
-            if (!e.prize.empty() && !e.prize_ending && prize_waiting(e)) {
+            if (!e.prize.empty() && !e.prize_ending && !e.prize_draw && prize_waiting(e)) {
                 // (What the present page's test leaves: the last results taken, shown on the map.)
-                if (e.championship) unit(e.unit) |= 0xF00u;
+                if (e.claim >= 0) set_prize_waiting(e, false);
+                else if (e.championship) unit(e.unit) |= 0xF00u;
                 else
                     for (const EventRace& r : e.races) {
                         u32& w = unit(r.unit);
@@ -637,13 +698,7 @@ std::vector<SaveEditor::CourseRecord> SaveEditor::course_records() {
 void SaveEditor::delete_entry(const CourseRecord& r, size_t entry) {
     Bytes& b = r.machine ? state().machine_record : state().course_record;
     if (entry >= kRankEntries) return;
-    // (deleteEntry's own: the ones after it move up, the last place empty.)
-    std::memmove(b.data() + r.at + 8 + entry * 0x30, b.data() + r.at + 8 + (entry + 1) * 0x30, (kRankEntries - 1 - entry) * 0x30);
-    const size_t o = r.at + 8 + (kRankEntries - 1) * 0x30;
-    std::memset(b.data() + o, 0, 0x30);
-    put32(b, o, r.speed ? 0 : kNoTime);
-    std::memset(b.data() + o + 8, 0xFF, 8);
-    std::memset(b.data() + o + 0x10, '-', 8);
+    ranking_delete(b, r.at, r.speed, entry); // (deleteEntry's own)
 }
 
 void SaveEditor::clear_record(const CourseRecord& r) {

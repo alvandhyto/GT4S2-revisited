@@ -9,6 +9,8 @@
 
 #include "test_framework.h"
 
+#include "gt4r/sim/program.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -35,6 +37,21 @@ std::vector<TestCase>& registry() {
 int& failures() {
     static int n = 0;
     return n;
+}
+
+std::string fresh_dir(const char* name) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / name;
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    return dir.string();
+}
+
+std::filesystem::path fresh(const char* name) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / name;
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    return dir;
 }
 
 const std::vector<std::unique_ptr<Disc>>& discs() {
@@ -70,6 +87,19 @@ const std::vector<Disc*>& reference_discs() {
     return list;
 }
 
+Disc* known_gt4_disc() {
+    for (Disc* d : reference_discs())
+        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) return d;
+    return nullptr;
+}
+
+Disc* last_known_gt4_disc() {
+    Disc* disc = nullptr;
+    for (Disc* d : reference_discs())
+        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) disc = d;
+    return disc;
+}
+
 } // namespace gt4r::test
 
 namespace {
@@ -84,9 +114,8 @@ struct Options {
     bool list = false;
 };
 
-int usage(const char* why) {
+void usage(const char* why) {
     std::fprintf(stderr, "%s\nusage: gt4r_tests [-j N|auto] [--shard K/N] [--list] [name...]\n", why);
-    return 2;
 }
 
 // The options, or a usage message and false.
@@ -167,6 +196,43 @@ std::string run_command(std::string cmd, int& status) {
     return text;
 }
 
+// A crashed worker can leave only timestamped log lines. Accept the entire summary or none of its numbers.
+bool batch_summary(std::string_view line, size_t count, int& ran, int& skipped, int& failed) {
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    auto field = [&](int& n, std::string_view suffix) {
+        auto [end, error] = std::from_chars(line.data(), line.data() + line.size(), n);
+        if (error != std::errc{} || n < 0) return false;
+        line.remove_prefix(size_t(end - line.data()));
+        if (!line.starts_with(suffix)) return false;
+        line.remove_prefix(suffix.size());
+        return true;
+    };
+    int r, s, f;
+    if (!field(r, " run, ") || !field(s, " skipped, ") || !field(f, " failed checks") || !line.empty() || size_t(r) + size_t(s) != count)
+        return false;
+    ran = r, skipped = s, failed = f;
+    return true;
+}
+
+TEST(test_runner_batch_summary) {
+    int ran = 0, skipped = 0, failed = 0;
+    CHECK(!batch_summary("2026-12-21 16:37:17.302 gt4r_tests", 3, ran, skipped, failed));
+    CHECK(!batch_summary("2 run, 1 skipped, 0", 3, ran, skipped, failed));
+    CHECK(!batch_summary("2 run, 1 skipped, 0 failed checks", 4, ran, skipped, failed));
+    CHECK(ran == 0 && skipped == 0 && failed == 0);
+    CHECK(batch_summary("2 run, 1 skipped, 5 failed checks\r", 3, ran, skipped, failed));
+    CHECK(ran == 2 && skipped == 1 && failed == 5);
+}
+
+// Each new process has to open its own discs. Keep up to four tests together even near the end,
+// but leave at least two batches per worker for a small selection when there are enough tests.
+constexpr size_t batch_size(size_t total, size_t left, size_t jobs) {
+    const size_t minimum = std::clamp<size_t>(total / jobs / 2, 1, 4);
+    return std::min(left, std::clamp<size_t>(left / jobs / 4, minimum, 16));
+}
+static_assert(batch_size(4, 4, 4) == 1 && batch_size(70, 70, 10) == 3);
+static_assert(batch_size(1290, 1290, 4) == 16 && batch_size(1290, 10, 4) == 4 && batch_size(1290, 2, 4) == 2);
+
 // -j: the tests run in `jobs` processes at a time, each a run of this program on a batch of them (--tests). Each worker
 // takes the next batch as its process ends, the batches shrinking toward the end (a share of what is left), so a long test
 // holds up only its own worker. The batches are of a shuffled order (always the same one): a file's tests are neighbors
@@ -189,7 +255,7 @@ int run_parallel(const char* self, std::vector<size_t> tests, int jobs) {
                 {
                     std::lock_guard<std::mutex> lock(mu);
                     if (next >= tests.size()) return;
-                    count = std::clamp<size_t>((tests.size() - next) / (size_t(jobs) * 4), 1, 16);
+                    count = batch_size(tests.size(), tests.size() - next, size_t(jobs));
                     first = next;
                     next += count;
                 }

@@ -208,10 +208,6 @@ ReplayRow own_row(GameNatives& n, const std::string& path, const Bytes& bytes) {
     return row;
 }
 
-} // namespace
-
-namespace {
-
 // Whether a replay is one of Prologue's, as the running game asks. For Prologue: the data folder's replays are Gran Turismo 4's
 // too, and their races (their event, course and cars) are not on Prologue's disc.
 bool prologue_replay(GameNatives& n, const race::ReplayFile& f) {
@@ -298,6 +294,26 @@ std::vector<std::string> replays_of(Runtime& rt, const std::vector<u64>& entries
         const auto at = of.find(replay_entry(rt, f.path));
         if (at == of.end() || at->second || !f.is_replay()) continue;
         at->second = this_games_replay(*natives_of(rt), f.path) ? f.path : std::string();
+    }
+    std::vector<std::string> out;
+    for (const u64 e : entries) out.push_back(of[e].value_or(std::string()));
+    return out;
+}
+
+// The online public test's USB flash drive: the data folder's usb/, where its Replay Theater's two USB commands copy a replay to and
+// from (copyToUSB; getReplayInfoFromUSB, copyFromUSB). A copy keeps the replay's name: a file, or the folder of one of Gran
+// Turismo 4's own. The drive's replay is the last one put there. The results are the program's names for them (0x1A9318).
+std::string usb_dir(Runtime& rt) { return rt.data_dir().empty() ? std::string() : (std::filesystem::path(rt.data_dir()) / "usb").string(); }
+
+bool in_own_folder(const std::filesystem::path& p) { return p.filename() == p.parent_path().filename(); }
+
+// The files of a replay's folder into another: all of them read before one is written, so that one that cannot be read leaves what is there.
+bool copy_files(const std::filesystem::path& from, const std::filesystem::path& to) {
+    std::vector<std::pair<std::string, Bytes>> files;
+    for (const host::HostDirEntry& e : host::entries(from.string())) {
+        if (e.dir) continue;
+        files.emplace_back(e.name, read_file(from / e.name));
+        if (files.back().second.empty()) return false;
     }
     std::vector<std::string> out;
     for (const u64 e : entries) out.push_back(of[e].value_or(std::string()));
@@ -531,8 +547,7 @@ void install_demo_list(GameNatives& n, Object& manager, bool sub) {
         Database& db = np->db();
         std::string car;
         if (d.run && !d.run->entries.empty()) {
-            const std::string label = db.label(u64(d.run->entries[0].equipment.bytes[0]) | u64(d.run->entries[0].equipment.bytes[1]) << 8 |
-                                               u64(d.run->entries[0].equipment.bytes[2]) << 16 | u64(d.run->entries[0].equipment.bytes[3]) << 24);
+            const std::string label = db.label(rd32(d.run->entries[0].equipment.bytes, 0));
             if (!label.empty()) car = np->rt.vm().attribute(make_car_object(np->rt, label, 0), "short_name").to_string();
         }
         // The course's label: the page's script translates it (CourseNameCaption).

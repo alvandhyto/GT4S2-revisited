@@ -28,6 +28,13 @@ bool online_setup(App& app);
 // This machine's mod course of a label, as the players of a lobby compare theirs (net/mod_course_id.h); empty for a course of the
 // disc and for one it lacks. Kept until the mods change.
 net::Lobby::CourseId online_course_id(App& app, const std::string& label, bool to_send = false);
+// The lobby's part for liveries (online_liveries.cpp): a car choice's paint past the car's own turned into its factory paint with
+// the livery or the colour beside it ("" or why the livery cannot be shared), its package offered to the session once a session;
+// another player's fetched and installed unless [online] liveries = off ("show" or "off").
+std::string online_livery(App& app, net::CarChoice& c);
+void online_offer_livery(net::Lobby& l, const net::CarChoice& c);
+void online_liveries(App& app, net::Lobby& l);
+std::string online_livery_setting(const gt3r::IniDocument& cfg);
 // The lobby's part for mod cars (online_mod_cars.cpp): ours described with their packages and offered, another player's that
 // this disc lacks fetched, checked and installed as a mod.
 void online_mod_cars(App& app, net::Lobby& lobby);
