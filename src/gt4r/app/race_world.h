@@ -23,6 +23,7 @@
 #include "gt4r/race/time_of_day.h"
 #include "gt4r/net/car_service.h"
 #include "gt4r/sim/ai/drivers.h"
+#include "gt4r/sim/ai/pace_practice.h"
 #include "gt4r/sim/ai/pit_stops.h"
 #include "gt4r/sim/equipment.h"
 #include "gt4r/sim/phases_prologue.h"
@@ -134,6 +135,9 @@ public:
 
     // Whether the smarter drivers (sim/ai/pace_ai.h) drive the computer's cars.
     bool smart_drivers() const;
+    // Their practice for this race still runs (on its own threads); how far it is, 0 .. 1. A step before its end waits for it.
+    bool practicing() const;
+    float practice_progress() const;
 
     // The cars back on their start places, at rest; the course's animations from their start. A record playing back ends.
     void restart();
@@ -757,6 +761,7 @@ private:
                           const gt3r::render::Vec3& eye) const;
     void build_simulation();
     void smart_field(const sim::Program& program, const std::vector<sim::Entry>& entries);
+    void finish_practice();
     void arm_bspec(const sim::Program& program);
     // Every car at its nearest level in every view, the mirror and a wet road's reflection too: the free photo mode's, and
     // [video] car_detail = full's.
@@ -775,6 +780,9 @@ private:
     std::vector<sim::Entry> entries_;
     std::unique_ptr<sim::ai::Field> field_; // the computer drivers, on the game's simulation
     std::unique_ptr<sim::ai::PitStops> pits_; // their pit stops
+    std::unique_ptr<sim::ai::SmartPractice> practice_; // the smarter drivers', until their plans are taken (finish_practice)
+    u64 practice_from_ = 0;
+    int smart_level_ = 0;
     bool counts_fuel_ = false;
     mutable std::optional<float> oil_from_;   // the oil's distance its sign lights from
     std::vector<u8> left_pits_;               // each car's pit-exit START event in the last step (left_pits)

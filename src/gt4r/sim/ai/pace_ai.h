@@ -17,9 +17,11 @@
 // Frame: the simulation's (x, y across the ground, left positive offsets; course x = x, course z = -y).
 
 #include "base/ee_float.h"
+#include "sim/exact/car_record.h"
 #include "gt4r/base/types.h"
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <span>
@@ -62,6 +64,8 @@ struct PaceRoad {
     };
     // The ground under (x, y), looked for downwards from 2.5 m above height h; false where there is none.
     std::function<bool(F x, F y, F h, Ground& out)> ground;
+    const std::atomic<bool>* stop = nullptr; // set by another thread: the search given up, no line
+    bool stopped() const { return stop && stop->load(std::memory_order_relaxed); }
     unsigned threads = 1; // to ask it on (its answers the same at once from several)
     std::vector<Wall> walls;
 };
@@ -105,6 +109,13 @@ const char* pace_level_name(int level);
 struct PaceCar {
     using F = gt3r::ee::F;
     s32 idx = -1;      // the nearest point of the line
+    // The slip angles the front tires' shares of grip are at (PaceSelf::slip_at), and the curve and peak they are read from.
+    struct SlipTable {
+        bool set = false;
+        F peak;
+        gt3r::sim::exact::Table<8> curve;
+        std::array<F, 11> slip_at{};
+    } kept_slip;
     F turned;          // the angle of the car's nose to the path there, as it last drove
     F share_i;         // the turning rate's error's integral (a share of the front's grip)
     F lat_err;         // the offset from the line (m, left positive)

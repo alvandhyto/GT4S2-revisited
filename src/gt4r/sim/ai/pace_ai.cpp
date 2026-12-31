@@ -89,6 +89,7 @@ void corridor(const std::vector<F>& xs, const std::vector<F>& ys, const PaceRoad
         height[i] = at_h;
     }
     in_parts(m, road.threads, [&](size_t i) {
+        if (road.stopped()) return;
         const size_t j = (i + 1) % m, b = (i + m - 1) % m;
         F tx = xs[j] - xs[b], ty = ys[j] - ys[b];
         const F tl = ee::sqrt(tx * tx + ty * ty);
@@ -179,7 +180,7 @@ void racing_line(std::vector<F>& xs, std::vector<F>& ys, const PaceRoad& road, F
         const F over_h = kOne / h; // (h is a power of two: times this is over it, to the bit)
         std::vector<F> two_less(q);
         for (size_t k = 0; k < q; ++k) two_less[k] = kTwo - t[k] * t[k];
-        for (int it = 0; it < iters; ++it) {
+        for (int it = 0; it < iters && !road.stopped(); ++it) {
             for (size_t k = 0; k < q; ++k) {
                 const size_t a = k ? k - 1 : q - 1, c = k + 1 < q ? k + 1 : 0;
                 e[k] = t[k] + yy[a] * over_h + yy[c] * over_h - two_less[k] * yy[k] * over_h;
@@ -270,7 +271,8 @@ PacePath pace_path(std::vector<F> xs, std::vector<F> ys, F h0, F lap, const Pace
             else right = ee::min(right, d);
         }
     };
-    for (int r = 0; r < std::max(passes, 1); ++r) racing_line(xs, ys, road, h0, edge, clear, wall_gaps);
+    for (int r = 0; r < std::max(passes, 1) && !road.stopped(); ++r) racing_line(xs, ys, road, h0, edge, clear, wall_gaps);
+    if (road.stopped()) return out;
     smooth(2);
     const size_t m = xs.size();
     if (m < 32) return out;

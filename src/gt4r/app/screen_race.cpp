@@ -6338,6 +6338,10 @@ public:
     }
 
     void run_steps(App& app, double dt) {
+        if (practice_holds()) { // (the race stands before its first step until the smarter drivers are ready)
+            clock_ = 0;
+            return;
+        }
         // Whole simulation steps for the time that has passed (at most four a frame).
         const Uint64 t0 = SDL_GetTicksNS();
         // Whole simulation steps for the time the shown frames advance (paced by the display's
@@ -6537,6 +6541,7 @@ public:
                 ui.text_center(14, told, colors::kText);
             }
             if (upload_question_.open()) upload_question_.render(ui);
+            if (start_waits_) draw_start_wait(ui);
             last_frame_ns_ = 0; // (the race's frame times count the race's frames only)
             return;
         }
@@ -6738,6 +6743,7 @@ public:
                 ui.text(x + 10, 24, Ui::elide(text, w - 20), Color{255, 255, 255, u8(255 * strength)});
             }
         }
+        if (practice_holds() && !paused_) draw_start_wait(ui, false);
         if (paused_) {
             if (online_) {
                 pause_question_.render(ui);
@@ -8340,6 +8346,28 @@ private:
         start(app);
         return race_ != nullptr;
     }
+    // The run starts once the smarter drivers have practiced (it went on behind the page): their progress shown until then.
+    void start_when_ready(bool watched) {
+        if (race_->world().practicing()) start_waits_ = watched;
+        else start_run(watched);
+    }
+    void update_start_wait(const MenuInput& m) {
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return start_waits_.reset(), enter_quick(last_can_replay_, false); // (back to the page: they go on)
+        if (!race_->world().practicing()) start_run(*std::exchange(start_waits_, std::nullopt));
+    }
+    // (a race begun without its page, or watched, where the player's car learns too)
+    bool practice_holds() const { return race_ && !online_ && !benchmark_ && !export_ && race_->world().practicing(); }
+    void draw_start_wait(Ui& ui, bool on_page = true) const {
+        const float share = std::clamp(race_->world().practice_progress(), 0.0f, 1.0f), w = 360, x = (ui.width() - w) / 2, y = float(Ui::kHeight) / 2 - 40;
+        ui.fill(0, 0, ui.width(), Ui::kHeight, Color{0, 0, 0, 150});
+        ui.fill(x - 20, y - 16, w + 40, 104, Color{12, 14, 20, 235});
+        ui.text_center(y, "Your opponents are learning the course", colors::kAccent);
+        ui.fill(x, y + 28, w, 12, Color{60, 64, 74, 255});
+        ui.fill(x, y + 28, w * share, 12, colors::kAccent);
+        ui.text_center(y + 48, std::to_string(int(share * 100)) + " %   What they learn is kept for next time.", colors::kDim);
+        ui.text_center(y + 68, Ui::expand_prompts(on_page ? "{Triangle}: back" : "{Start}: pause"), colors::kDim);
+    }
+
     void start_run(bool watched, bool demo = false, bool shown = false) {
         quick_ = false;
         leaving_ = false; // (an Exit of an earlier run on this screen: this run may be suspended again)
@@ -8624,6 +8652,7 @@ private:
     }
 
     void update_quick(App& app, const MenuInput& m, double dt) {
+        if (start_waits_) return update_start_wait(m);
         ask_best_lap(app);
         if (upload_question_.open()) return upload_question_.update(app, dt); // (the menus wait; its button is not theirs)
         try {
@@ -8687,11 +8716,11 @@ private:
         } else if (command == "COMMAND_START") {
             apply_quick_tune();
             if (!laps_as_asked(app)) return;
-            start_run(setup_.scripted && setup_.bspec);
+            start_when_ready(setup_.scripted && setup_.bspec);
         } else if (command == "COMMAND_SPECTATOR") {
             apply_quick_tune();
             if (!laps_as_asked(app)) return;
-            start_run(true);
+            start_when_ready(true);
         } else if (command == "COMMAND_CONTINUE" && guide_page_) {
             enter_quick(last_can_replay_, false);
         } else if (command == "COMMAND_DEMONSTRATION" && prologue_hud_ && is_license(sequence_)) {
@@ -10011,6 +10040,7 @@ private:
     std::unique_ptr<MenuPainter> painter_;
     std::vector<u32> replay_picture_; // the run's, for a saved replay (replay_picture.h)
     bool quick_ = false, option_ = false, car_settings_ = false, spectator_ = false;
+    std::optional<bool> start_waits_; // the start asked for (true: to watch) while the smarter drivers still practice
     double clock_ = 0;
     double menus_time_ = 0; // display time not yet stepped by the race's menus (step_menus)
     gt3r::race::FramePacer pacer_;
