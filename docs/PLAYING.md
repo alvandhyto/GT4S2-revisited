@@ -87,7 +87,8 @@ language, and the options' Language changes it.
    Seattle, Motegi and others) keep their own light, and so do the license tests and the missions. The shadows
    on the ground are part of the course and do not turn with the sun; they darken with it.
    *Smarter drivers* gives your opponents another driver than the game's: Easy, Normal, Hard or Professional (Off is the game's
-   own). They learn the course while the race's own page is up; *Start* before they are done shows how far they are. A first race with
+   own). They learn the course while the race's own page is up; if you start before they are done, a bar shows how
+   far they are and the race begins by itself. A first race with
    new cars or on a new course takes a while, longer with
    more different models on the grid (cars of one model learn it once between them; a custom race's
    *Different models, at most* keeps their number down). What they learned is kept: the next race with

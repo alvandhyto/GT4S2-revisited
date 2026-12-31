@@ -4,8 +4,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
 #include <chrono>
 #include <cstring>
 #include <exception>
@@ -171,14 +169,14 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
         std::fill(st.seen.begin(), st.seen.end(), u8(0)), std::fill(st.used.begin(), st.used.end(), F()), std::fill(st.hit.begin(), st.hit.end(), s8(0));
     };
     const double a_step = session.step_seconds();
-    static const int trying = std::getenv("GT4R_PRACTICE_TRY") ? std::atoi(std::getenv("GT4R_PRACTICE_TRY")) : 0;
     // A first part learns the speeds; a second, from the best lap's plan, keeps the car off the kerbs and edges that lap met;
     // then the quickest plans, one eased a little and one running wide onto the long straights drive two laps each as they are,
-    // and the best pair decides. On a long lap each part is shorter: about 20 minutes of driving in all.
+    // and the best pair decides (a plan whose first lap is already too slow for that drives no second). On a long lap each part
+    // is shorter: about 20 minutes of driving in all.
     const double budget = 1200;
     const double lap_guess = double(path.lap.host()) / 35.0;
     const int whole = std::clamp(int(budget / lap_guess), 8, 28);
-    const int first = std::max(4, whole * 12 / 28), second = whole * 8 / 28, keep = whole >= 20 && !(trying & 8) ? 2 : 1;
+    const int first = std::max(4, whole * 12 / 28), second = whole * 8 / 28, keep = whole >= 20 ? 2 : 1;
     std::vector<std::pair<double, PaceProfile>> tops; // (the quickest first)
     std::vector<s8> best_hit;
     double best_score = 1e30;
@@ -239,9 +237,6 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
     };
     s32 was_idx = -1;
     double t = 0;
-    // TEMPORARY (experiments): 1 a trial dropped after a lap too slow to win, 2 the first part ended once it stops gaining, 4 told
-    double gained_at = 1e30;
-    int stale = 0, laps_one = 0, laps_two = 0;
     for (u64 k = 0; t < limit; ++k, t = double(k) * a_step) {
         if (stop && stop->load(std::memory_order_relaxed)) return nullptr;
         field.step(session, in);
@@ -262,9 +257,10 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
         if (trial_laps >= 0) {
             trial_score += seconds + 0.02 * (over + off);
             ++done, forget();
-            ++trial_laps;
-            if (trial_laps < 2 && !((trying & 1) && trial_score > trial_best * 0.5 + ((trying & 16) ? 0.05 : 0.25))) continue;
-            if (trial_laps < 2) trial_score = 1e30;
+            if (++trial_laps < 2) {
+                if (trial_score <= trial_best * 0.5 + 0.05) continue;
+                trial_score = 1e30; // (a first lap too slow for the best pair: no second)
+            }
             if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second, found = true, best_lap = seconds;
             if (++trial == trials) break;
             *prof = tops[trial].second, trial_laps = 0, trial_score = 0;
@@ -276,8 +272,6 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
             const auto at = std::find_if(tops.begin(), tops.end(), [&](const auto& q) { return score < q.first; });
             if (at != tops.end() || int(tops.size()) < keep) tops.insert(at, {score, *prof});
             if (int(tops.size()) > keep) tops.pop_back();
-            if (score < gained_at - 0.1) gained_at = score, stale = 0;
-            else ++stale;
             if (score < best_score) best_score = score, best_hit = st.hit;
             if (cuts.empty()) cut_up();
             keep_pieces();
@@ -286,21 +280,18 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
         pace_learn(path, *prof, st, top);
         ++done;
         clean = over == 0 ? clean + 1 : 0;
-        const bool stopped_gaining = (trying & 2) && stale >= 2 && !tops.empty() && done >= (part2 < 0 ? 5 : part2 + 3);
-        const bool enough = stopped_gaining ? true : part2 >= 0 ? done >= part2 + second + 1 || (clean >= 2 && done >= part2 + 4) : (clean >= 2 && done >= 4) || done >= first;
+        const bool enough = part2 >= 0 ? done >= part2 + second + 1 || (clean >= 2 && done >= part2 + 4) : (clean >= 2 && done >= 4) || done >= first;
         if (!enough || tops.empty()) continue;
         if (part2 >= 0 || second < 2 || std::all_of(best_hit.begin(), best_hit.end(), [](s8 h) { return h == 0; })) {
-            (part2 < 0 ? laps_one : laps_two) = done - std::max(part2, 0);
             begin_trials();
             continue;
         }
-        part2 = laps_one = done, clean = 0, stale = 0, gained_at = 1e30;
+        part2 = done, clean = 0;
         *prof = cuts.size() > 1 ? put_together() : tops[0].second;
         prof->aim.assign(n, F());
         st.hit = best_hit;
         pace_keep_off(path, *prof, st);
     }
-    if (trying & 4) std::fprintf(stderr, "practice: %d laps (%d + %d + trials), %.0f s driven, best %.3f\n", done, laps_one, laps_two, t, best_lap);
     if (report) report->seconds = t, report->best_lap = best_lap, report->laps = done;
     if (!found) { // (its trials never ended: the quickest lap's plan eased; without a lap at all the game's driver keeps the car)
         if (tops.empty()) return nullptr;

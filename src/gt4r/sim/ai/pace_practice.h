@@ -24,7 +24,7 @@ namespace gt4r::sim::ai {
 // rules' version, which a change to the driving must raise. 0 or none: off.
 struct SmartOption {
     static constexpr const char* kKey = "gt4r_smart_drivers";
-    static constexpr s32 kRules = 1;
+    static constexpr s32 kRules = 2;
     static s32 value(int level) { return 100 * kRules + level + 1; }
     // The level asked for, -1 off (an unknown version's too).
     static int level(const std::map<std::string, std::variant<s32, float, std::string>>& options);

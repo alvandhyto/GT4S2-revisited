@@ -20,13 +20,14 @@ Gran Turismo 4's cars, tires and roads.
   reads), braking back from each corner.
 - **Practice**: before the race each different car drives the course alone, and its plan is raised where it had grip left and
   lowered where it slid, ran wide or came in too fast. Each corner's best attempts are put together into one plan, which is
-  driven again beside the quickest ones, and the best is kept. About
-  20 minutes of driving a car at most, run without a picture on all the machine's threads but two, eight at most (`SmartSetup::threads`).
+  driven again beside the quickest ones, two laps each (a plan whose first is already too slow drives no second), and the
+  best is kept. About 20 minutes of driving a car at most, run without a picture on all the machine's threads but two, eight at most (`SmartSetup::threads`).
   Cars of one model, set up alike, share one practice, wherever they start and whatever their color. The plans are kept in the
   data folder's `smart_drivers`, each named by the course, the car and the build that found it: a car practices a course once a
   version of the game. The course's line is kept there too.
-  The practice goes on behind the race's page (`SmartPractice`, at low priority); a start before its end waits, its progress shown. A car that completes no lap is left to
-  the game's driver.
+  The practice goes on behind the race's page (`SmartPractice`, at low priority): it takes nothing of the race after its
+  start, a race begun before its end stands before its first step with the progress shown, and leaving stops it, the plans
+  found by then kept. A car that completes no lap is left to the game's driver.
 - **Steering**: by the share of the front tires' grip the corner needs, read back through the tire's own slip curve. Race
   Edition's angle in proportion to it does not suit these tires, which have most of their grip at a small angle.
 - **Level**: the share of that limit it races at: Easy 82 %, Normal 88.2, Hard 93, Professional 100. Easy and Normal also
