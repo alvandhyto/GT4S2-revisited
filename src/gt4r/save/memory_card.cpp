@@ -115,6 +115,8 @@ std::string GameSave::mod_records_file() const { return card_.empty() ? std::str
 namespace {
 u64 garage_code(const menu::GarageEntry& e, const Codes& codes) { return e.missing() ? e.missing_code : codes.code(0, e.car); }
 int garage_paint(const menu::GarageEntry& e) { return e.missing() ? int((e.kept_flags >> 2) & 0x7F) : e.record ? int(e.record->sheet(0)[0x18]) : e.paint; }
+// The entry's own paint: what a campaign's records are checked against before the cars' records are read.
+int entry_paint(const menu::GarageEntry& e) { return e.missing() ? garage_paint(e) : e.paint; }
 } // namespace
 
 std::string mod_records(const GameState& s, const Codes& codes) {
@@ -153,7 +155,7 @@ std::string mod_records(const GameState& s, const Codes& codes) {
             const auto& e = s.garage[i];
             if ((!e.used && !e.missing()) || e.livery.empty() || e.livery.find_first_of("\r\n") != std::string::npos) continue;
             out << "@garage_livery " << i << ' ' << s.garage_serial << ' ' << garage_code(e, codes) << ' ' << e.day
-                << ' ' << garage_paint(e) << ' ' << std::quoted(e.livery) << '\n';
+                << ' ' << entry_paint(e) << ' ' << std::quoted(e.livery) << '\n';
         }
     return out.str();
 }
@@ -199,7 +201,7 @@ bool restore_mod_records(GameState& s, const Codes& codes, const std::string& da
             if (!(row >> i >> serial >> car >> day >> finish >> std::quoted(id)) || i >= s.garage.size() ||
                 serial != s.garage_serial || id.empty()) continue;
             auto& e = s.garage[i];
-            if ((!e.used && !e.missing()) || garage_code(e, codes) != car || e.day != day || garage_paint(e) != finish) continue;
+            if ((!e.used && !e.missing()) || garage_code(e, codes) != car || e.day != day || entry_paint(e) != finish) continue;
             e.livery = std::move(id);
         } else if (code == "@livery") {
             const size_t i = std::strtoul(value.c_str(), nullptr, 10);
@@ -564,7 +566,15 @@ Result GameSave::load_game(GameState& s, Load what) {
     // The garage file first, so a game whose garage does not match leaves the state as it was.
     std::optional<Bytes> garage = read("garage");
     if (!garage || garage->size() < kHeader) return Result::InvalidFile;
-    const Layout garage_in = garage_layout(garage->size(), layout_);
+    Layout garage_in = garage_layout(garage->size(), layout_);
+    if (garage_in != layout_) { // (a file cut short looks like an older build's by its size: its header tells)
+        Bytes header(garage->begin(), garage->begin() + kHeader);
+        GameState keyed;
+        if (read_game(read_in->payload, keyed, codes_)) {
+            decode_header(header.data(), keyed.garage_key, cipher_of(layout_));
+            if (get32(header.data() + 0x38) == keyed.garage_key) garage_in = layout_;
+        }
+    }
     if (for_resume && !complete_garage(garage->size(), garage_in)) return Result::InvalidFile;
     GameState loaded = s;
     std::vector<int> wanted;

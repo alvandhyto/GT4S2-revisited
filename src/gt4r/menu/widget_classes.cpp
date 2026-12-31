@@ -1140,6 +1140,7 @@ void set_chip_words(LiveWidget& w, const Value& words) {
 } // namespace
 
 std::array<u32, 4> chip_words(const Widget& w) {
+    if (w.chip != std::array<u32, 4>{}) return w.chip; // (whole: a property's number would lose a word's low bits)
     std::array<u32, 4> words{};
     for (size_t i = 0; i < 4; ++i) words[i] = u32(w.integer("chip_" + std::to_string(i)));
     return words;

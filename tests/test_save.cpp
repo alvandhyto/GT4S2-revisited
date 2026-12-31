@@ -756,7 +756,7 @@ TEST(save_campaign_keeps_championship_entrants_past_six) {
     menu::GameState loaded;
     CHECK(library.open(path, codes).load(loaded) == save::Result::Ok && loaded.series.entrants.size() == 8);
     if (loaded.series.entrants.size() == 8) CHECK(loaded.series.entrants[7].code == 107 && loaded.series.entrants[7].points == 16);
-    CHECK(!loaded.garage.empty() && loaded.garage[0].livery == "team/absent" && loaded.garage[0].paint == 1);
+    CHECK(!loaded.garage.empty() && loaded.garage[0].livery == "team/absent" && loaded.garage[0].paint == s.garage[0].paint);
     std::filesystem::remove_all(root);
 }
 

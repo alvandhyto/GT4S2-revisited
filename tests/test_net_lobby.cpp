@@ -928,13 +928,14 @@ TEST(net_lobby_liveries) {
     const Bytes plain = net::encode_member(m, true);
     m.choice->livery = std::string(64, 'c'), m.choice->livery_size = 4321;
     const Bytes worn = net::encode_member(m, true);
-    CHECK(worn.size() == plain.size() + 1 + 1 + 64 + 4 && std::equal(plain.begin(), plain.end(), worn.begin()));
+    CHECK(worn.size() == plain.size() + 1 + 32 + 4 && std::equal(plain.begin(), plain.end(), worn.begin()));
     const std::optional<net::Member> back = net::decode_member(worn);
     CHECK(back && *back == m && back->choice->livery == m.choice->livery && back->choice->livery_size == 4321);
     for (size_t n = plain.size() + 1; n < worn.size(); n += 7) CHECK(!net::decode_member(ByteSpan(worn.data(), n)));
     net::Member bad = m;
-    bad.choice->livery = std::string(64, 'G');
-    CHECK(!net::decode_member(net::encode_member(bad, false)));
+    bad.choice->livery = std::string(64, 'G'); // (no digest: left out, the car goes in its own paint)
+    const std::optional<net::Member> without = net::decode_member(net::encode_member(bad, false));
+    CHECK(without && without->choice && without->choice->livery.empty());
     // A colour of a mod's: after the livery, u8 'K' and its bytes R, G, B; alone too.
     m.choice->colour = 0x30C010u;
     const Bytes coloured = net::encode_member(m, true);

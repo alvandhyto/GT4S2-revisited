@@ -15,7 +15,7 @@ namespace gt4r::net {
 
 namespace {
 
-constexpr u8 kRecordVersion = 1;
+constexpr u8 kRecordVersion = 2; // protocol 8: the car choice carries wheel offers
 constexpr size_t kDayRules = 2;   // the bytes of the time of day ('D')
 constexpr size_t kBuildRules = 9; // the bytes of the rules on a car's build ('R')
 constexpr size_t kMaxRecord = 1024; // (Session::set_car_info's limit)
@@ -453,7 +453,7 @@ void Lobby::fetch_course() {
     const Member& h = host_member();
     if (h.course_package.empty() || h.course_digest == mine_.course_digest || packages_.count(h.course_package) || !wants_course(h.course)) return;
     LOG_INFO("Online: mod course %s asked of the host (%u KB)", h.course.c_str(), h.course_size / 1024);
-    ask(h.course_package, id_of(0), h.course_size);
+    ask(h.course_package, id_of(0), 0); // (course_size is the files' own size, not the package's)
 }
 
 void Lobby::ask(const std::string& hash, u8 owner, u32 size) {
@@ -713,6 +713,8 @@ void Lobby::on_event(const gt3r::net::Event& e) {
         closed_ = true;
         break;
     case K::Roster: {
+        // Player ids can be reused. A later arrival must not inherit a departed driver's result.
+        std::erase_if(last_result_, [&](u8 id) { return !gt3r::net::is_cpu_id(id) && !session_.player(id); });
         // Players gone: their records too.
         for (auto it = members_.begin(); it != members_.end();) {
             if (session_.player(it->first)) ++it;

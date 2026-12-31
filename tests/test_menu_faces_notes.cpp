@@ -35,7 +35,7 @@ Value color(float r, float g, float b, float a) {
 } // namespace
 
 // A BLACK car's saved paint is hidden in the showroom. Reusing the face must replace
-// the previous chip, even when a selectable livery has the same list index.
+// the previous chip. Every index is into the full list (getAllColors): the liveries have a page of their own.
 TEST(menu_color_chip_hidden_factory_paint) {
     menu::Runtime rt([](const std::string&) -> std::optional<Bytes> { return std::nullopt; });
     const auto top = page(rt, R"([1] { ColorChipFace { name string {"paint"} } })");
@@ -54,7 +54,7 @@ TEST(menu_color_chip_hidden_factory_paint) {
     const Value own[] = {menu::object_value(car)};
     const Value selected[] = {own[0], Value::integer(1)};
     vm.call(set_data, selected);
-    CHECK(face->data.chip[0] == 0x0100ff00);
+    CHECK(face->data.chip[0] == 0x01010101);
     vm.call(set_data, own);
     CHECK(face->data.chip[0] == 0x01010101);
 }
