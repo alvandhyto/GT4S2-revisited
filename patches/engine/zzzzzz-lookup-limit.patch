@@ -1,3 +1,5 @@
+diff --git a/src/net/socket.cpp b/src/net/socket.cpp
+index 281ff5a3..bcab1492 100644
 --- a/src/net/socket.cpp
 +++ b/src/net/socket.cpp
 @@ -2,7 +2,14 @@
@@ -15,10 +17,10 @@
  
  #if defined(_WIN32)
  #ifndef WIN32_LEAN_AND_MEAN
-@@ -138,7 +145,47 @@
- } // namespace
+@@ -141,7 +148,47 @@ void set_resolver(bool (*resolver)(const std::string&, u16, Address&, std::strin
  
  bool resolve(const std::string& text, u16 default_port, Address& out, std::string* error) {
+     if (auto* resolver = g_resolver.load(std::memory_order_relaxed)) return resolver(text, default_port, out, error);
 +    if (lookup_address(text, default_port, AI_NUMERICHOST | AI_NUMERICSERV, out, nullptr)) return true; // (digits: nobody is asked)
 +#if defined(__EMSCRIPTEN__)
      return lookup_address(text, default_port, 0, out, error);
@@ -63,13 +65,15 @@
  }
  
  bool parse_address(const std::string& text, u16 default_port, Address& out) {
+diff --git a/src/net/socket.h b/src/net/socket.h
+index 123cf8db..faec192d 100644
 --- a/src/net/socket.h
 +++ b/src/net/socket.h
-@@ -35,6 +35,7 @@
- };
+@@ -37,6 +37,7 @@ struct Address {
+ // The first 12 bytes of an IPv4 address in IPv6 form (::ffff:a.b.c.d, as Address::ip16 gives it).
+ inline constexpr u8 kV4Mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
  
- // "host", "host:port", "[v6]:port", "1.2.3.4". Blocking DNS lookup.
 +constexpr int kResolveMs = 5000; // resolve() waits no longer for a name's address
+ // "host", "host:port", "[v6]:port", "1.2.3.4". Blocking DNS lookup (net/lookup.h: on a thread).
  bool resolve(const std::string& text, u16 default_port, Address& out, std::string* error = nullptr);
  // The same for an address written as numbers only: never a DNS lookup (addresses other players' games sent).
- bool parse_address(const std::string& text, u16 default_port, Address& out);

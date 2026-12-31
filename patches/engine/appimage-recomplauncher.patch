@@ -1,7 +1,5 @@
-For matt-pulsipher/GT3-revisited: its AppImage carries the package's recomplauncher.json at its root. Drop this patch once the engine includes it.
-
 diff --git a/tools/release/appimage.sh b/tools/release/appimage.sh
-index da87cc1..dd69dda 100755
+index da87cc19..dd69dda0 100755
 --- a/tools/release/appimage.sh
 +++ b/tools/release/appimage.sh
 @@ -58,6 +58,9 @@ cp "$PKG/share/applications/$GAME.desktop" "$APPDIR/$GAME.desktop"

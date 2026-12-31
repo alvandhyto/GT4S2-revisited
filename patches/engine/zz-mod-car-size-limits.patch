@@ -1,70 +1,123 @@
-diff --git a/src/game/mod_package.cpp b/src/game/mod_package.cpp
-index 03a554d..e217ede 100644
---- a/src/game/mod_package.cpp
-+++ b/src/game/mod_package.cpp
-@@ -22,7 +22,7 @@ namespace {
+diff --git a/src/app/text_keyboard.cpp b/src/app/text_keyboard.cpp
+index eefd4674..e2cdacce 100644
+--- a/src/app/text_keyboard.cpp
++++ b/src/app/text_keyboard.cpp
+@@ -65,10 +65,7 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+     if (caps_.empty()) {
+         rows_ = 6, cols_ = 10;
+         for (int row = 0; row < 4; ++row)
+-            for (int i = 0; kCharRows[row][i]; ++i) {
+-                cap(kChar, kCharRows[row][i], row, float(i), 1);
+-                caps_.back().symbol = kSymbolRows[row][i];
+-            }
++            for (int i = 0; kCharRows[row][i]; ++i) cap(kChar, kCharRows[row][i], row, float(i), 1);
+         // Ten columns wide, as the character rows.
+         cap(kShift, 0, 4, 0, 2);
+         if (layout_ == Layout::Password) cap(kSymbols, 0, 4, 2, 2);
+@@ -82,7 +79,8 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+         cap(kCancel, 0, 5, 3, 3);
+         cap(kDone, 0, 5, 6, 4);
+     }
+-    look_ = look;
++    // (A look has the letters and digits alone: a password or a setting is typed on ours.)
++    look_ = layout == Layout::Password || layout == Layout::Setting ? nullptr : look;
+     if (look_) {
+         std::vector<Cap> own = caps_;
+         if (const int rows = look_->arrange(layout_, own); rows > 0) caps_ = std::move(own), rows_ = rows;
+@@ -92,7 +90,7 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+ }
  
- constexpr char kMagic[8] = {'G', 'T', '3', 'P', 'K', 'G', '1', 0};
- constexpr size_t kMaxIni = 64u << 10;
--constexpr size_t kMaxGlb = 16u << 20;
-+constexpr size_t kMaxGlb = 64u << 20;
- constexpr size_t kMaxPng = 4u << 20;
- constexpr u32 kMaxImageDim = 2048;
- constexpr size_t kMaxVertices = 500000;
-@@ -198,7 +198,7 @@ std::optional<ModPackage> parse_mod_package(ByteSpan blob, std::string* error) {
-             if (size > kMaxIni) return bad("definition too large");
-             ++inis;
-         } else if (e == "glb") {
--            if (size > kMaxGlb) return bad(f.path + " is larger than 16 MB");
-+            if (size > kMaxGlb) return bad(f.path + " is larger than 64 MB");
-         } else if (e == "png") {
-             if (size > kMaxPng) return bad(f.path + " is larger than 4 MB");
-         } else {
-diff --git a/src/game/mod_package.h b/src/game/mod_package.h
-index d895556..1bd3778 100644
---- a/src/game/mod_package.h
-+++ b/src/game/mod_package.h
-@@ -12,7 +12,7 @@
- //
- // Packages come from other players, so everything is checked before it is written or
- // loaded (validate_mod_package):
--// - structure: magic, at most 11 files, 32 MB total, per-type size caps; plain relative
-+// - structure: magic, at most 11 files, 80 MB total, per-type size caps; plain relative
- //   paths (letters, digits, '.', '_', '-', at most 3 levels, no "..", no absolute or
- //   hidden names);
- // - only cars/<label>.ini (exactly one), .glb and .png files: a package can only add a
-@@ -52,7 +52,7 @@ struct ModPackage {
-     std::vector<File> files;
- };
+ char TextKeyboard::character(const Cap& key) const {
+-    if (symbols_ && key.symbol) return key.symbol;
++    if (symbols_) return kSymbolRows[key.row][int(key.x)];
+     return upper_ ? char(std::toupper(u8(key.c))) : key.c;
+ }
  
--constexpr size_t kMaxPackageBytes = 32u << 20;
-+constexpr size_t kMaxPackageBytes = 80u << 20;
- constexpr size_t kMaxPackageFiles = 11; // the definition, 4 bodies (one per scene), 3 dealer pictures, 3 tire pictures
+@@ -184,13 +182,7 @@ TextKeyboard::Result TextKeyboard::update(const MenuInput& m, const std::vector<
+ void TextKeyboard::draw(Ui& ui, const std::string& text) {
+     if (!open_) return;
+     if (look_) {
+-        std::vector<Cap> shown = caps_; // (each key with the character it types now)
+-        for (Cap& k : shown)
+-            if (k.key == kChar) k.c = character(k);
+-        if (look_->draw(ui, title_, done_, text, upper_, focus_, shown)) {
+-            for (size_t i = 0; i < caps_.size() && i < shown.size(); ++i) caps_[i].r = shown[i].r;
+-            return;
+-        }
++        if (look_->draw(ui, title_, done_, text, upper_, focus_, caps_)) return;
+         const std::string title = title_, done = done_; // (it cannot go on: ours, with the keys where ours has them)
+         look.reset();
+         open(title, done, upper_, layout_);
+diff --git a/src/app/text_keyboard.h b/src/app/text_keyboard.h
+index 3a0e7f60..6bab5083 100644
+--- a/src/app/text_keyboard.h
++++ b/src/app/text_keyboard.h
+@@ -54,7 +54,6 @@ public:
+     struct Cap {
+         Key key = kChar;
+         char c = 0;         // kChar: its character (lower case for letters)
+-        char symbol = 0;    // kChar: its character while the symbols show (Password), wherever a look puts the key
+         int row = 0;        // 0 = the digits
+         float x = 0, w = 1; // columns from the left, wide keys more than one
+         UiRect r;           // where draw() put it
+diff --git a/src/game/course_package.cpp b/src/game/course_package.cpp
+index 611402a4..9e13a0db 100644
+--- a/src/game/course_package.cpp
++++ b/src/game/course_package.cpp
+@@ -301,7 +301,7 @@ std::string CourseDownload::update(net::Session& session, const CourseLibrary& l
+         if (kind == CourseLibrary::Kind::Disc) return "another course already uses " + label;
+         if (kind == CourseLibrary::Kind::Missing) {
+             if (mod.size > session.package_limit(0) && !external_source && accepted_.empty())
+-                return "Course exceeds the 32 MiB relay limit. Install it locally or connect directly.";
++                return "Course exceeds the " + std::to_string(net::kMaxRelayPackage >> 20) + " MiB relay limit. Install it locally or connect directly.";
+             if (accepted_.empty()) {
+                 prompt_ = mod.hash;
+                 return {};
+diff --git a/src/net/package_limits.h b/src/net/package_limits.h
+index 17f1ca8b..6facdfbb 100644
+--- a/src/net/package_limits.h
++++ b/src/net/package_limits.h
+@@ -7,7 +7,7 @@ namespace gt3r::net {
+ // Size of one complete serialized offer, including its headers. A lobby can have
+ // both kinds of link, so even a relayed guest must be able to read a larger offer.
+ constexpr u32 kMaxPackage = 128u << 20;
+-constexpr u32 kMaxRelayPackage = 32u << 20;
++constexpr u32 kMaxRelayPackage = 80u << 20; // (ours: 80 MB, as every link had before; the shared engine has 32)
+ constexpr u32 package_limit_for_link(bool relayed) { return relayed ? kMaxRelayPackage : kMaxPackage; }
  
- // The package of an installed mod car (nullopt with *error when the car is no mod car or a
-diff --git a/src/game/wheel_package.h b/src/game/wheel_package.h
-index aa44e1c..83ca6cc 100644
---- a/src/game/wheel_package.h
-+++ b/src/game/wheel_package.h
-@@ -10,7 +10,7 @@
- //
- // Packages come from other players, so everything is checked before it is written or loaded
- // (validate_wheel_package):
--// - structure: magic, at most 6 files, 32 MB in all, per-type caps, plain relative paths
-+// - structure: magic, at most 6 files, 80 MB in all, per-type caps, plain relative paths
- //   (safe_package_path); only wheels/<label>.ini (exactly one), .glb and .png;
- // - the definition parses (its shape within range), names the advertised label, a label that is
- //   no wheel of this disc, its disc rims are on this disc, and the files it references are exactly
+ } // namespace gt3r::net
 diff --git a/src/net/session.cpp b/src/net/session.cpp
-index ed621d8..f9cb625 100644
+index 2ea8d93a..ebc450c1 100644
 --- a/src/net/session.cpp
 +++ b/src/net/session.cpp
-@@ -2102,7 +2102,7 @@ void Session::retire() {
- namespace {
- constexpr size_t kChunk = 1000;
- constexpr size_t kChunksInFlight = 24;
--constexpr u32 kMaxPackage = 32u << 20;
-+constexpr u32 kMaxPackage = 80u << 20;
- } // namespace
- 
- void Session::offer_package(const std::string& hash, Bytes blob) {
+@@ -2221,7 +2221,7 @@ void Session::serve_package(Conn& to, const std::string& hash, u32 request) {
+     auto it = offers_.find(hash);
+     if (it == offers_.end()) return package_error(to, hash, "not available");
+     if (it->second->size() > package_limit_for_link(to.relay_key != 0))
+-        return package_error(to, hash, "exceeds the 32 MiB relay limit");
++        return package_error(to, hash, "exceeds the " + std::to_string(kMaxRelayPackage >> 20) + " MiB relay limit");
+     if (to.no_bulk) request = 0;
+     for (Conn::Send& s : to.sends)
+         if (s.hash == hash) { // already on its way
+diff --git a/tests/test_net.cpp b/tests/test_net.cpp
+index 82caad71..47d7d6f4 100644
+--- a/tests/test_net.cpp
++++ b/tests/test_net.cpp
+@@ -1879,7 +1879,7 @@ TEST(net_package_mixed_links) {
+     // Both guests use the same code. One needs the relay and one reaches the host directly.
+     RvParty p;
+     if (!p.start(true)) SKIP("no UDP sockets here");
+-    CHECK(p.host.package_limit(1) == 32u << 20 && p.host.package_limit(2) == 128u << 20);
++    CHECK(p.host.package_limit(1) == 80u << 20 && p.host.package_limit(2) == 128u << 20);
+     CHECK(p.c1.package_limit(0) == net::kMaxRelayPackage && p.c2.package_limit(0) == net::kMaxPackage);
+     CHECK(p.c1.package_limit(2) == net::kMaxRelayPackage && p.c2.package_limit(1) == net::kMaxRelayPackage);
+     const u32 size = net::kMaxRelayPackage + 1;
+@@ -1898,7 +1898,7 @@ TEST(net_package_mixed_links) {
+         return game::CourseLibrary::Kind::Missing;
+     }, {}};
+     game::CourseDownload relayed, direct;
+-    CHECK(relayed.update(p.c1, missing).find("32 MiB") != std::string::npos);
++    CHECK(relayed.update(p.c1, missing).find("80 MiB") != std::string::npos);
+     CHECK(!relayed.prompting() && !p.c1.download(hash));
+     CHECK(direct.update(p.c2, missing).empty() && direct.prompting());
+     // Even a request without a declared size cannot start an oversized relay transfer.

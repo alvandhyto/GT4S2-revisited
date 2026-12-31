@@ -1,18 +1,18 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 74004e8..d1a1631 100644
+index bfe4bce3..295166a8 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -231,7 +231,7 @@ target_include_directories(${GT3R_APP_TARGET} SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}
+@@ -278,7 +278,7 @@ target_include_directories(${GT3R_APP_TARGET} SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}
  if(GT3R_BUILD_TOOLS AND NOT ANDROID AND NOT IOS)
    # The online relay server (also builds on its own: tools/gt3r-relay/CMakeLists.txt).
    add_executable(gt3r-relay tools/gt3r-relay/main.cpp src/net/socket.cpp src/net/protocol.cpp
 -                 src/net/rendezvous.cpp src/net/relay_server.cpp src/net/geoip.cpp)
 +                 src/net/rendezvous.cpp src/net/relay_server.cpp src/net/spectate.cpp src/net/geoip.cpp)
    target_include_directories(gt3r-relay PRIVATE src)
-   if(WIN32)
-     target_link_libraries(gt3r-relay PRIVATE ws2_32)
+   find_package(Threads REQUIRED)
+   target_link_libraries(gt3r-relay PRIVATE Threads::Threads)
 diff --git a/src/net/relay_server.cpp b/src/net/relay_server.cpp
-index 8b462e2..a1b77e6 100644
+index b0f56e89..b36ca97e 100644
 --- a/src/net/relay_server.cpp
 +++ b/src/net/relay_server.cpp
 @@ -21,6 +21,7 @@ RelayServer::RelayServer() : ip_slots_(kIpSlots) {
@@ -31,15 +31,15 @@ index 8b462e2..a1b77e6 100644
      for (const auto& [id, g] : versions_.games) s.games[id]; // (listed games appear with zeros)
      for (const auto& [code, session] : sessions_)
          if (!session.game.empty()) ++s.games[stats_key(session.game)].sessions;
-@@ -232,6 +234,7 @@ void RelayServer::erase_session(std::map<std::string, Session>::iterator it, dou
+@@ -229,6 +231,7 @@ void RelayServer::erase_session(std::map<std::string, Session>::iterator it, dou
          sessions_per_ip_.erase(c);
      by_token_.erase(it->second.token);
      u64 serial = it->second.serial;
 +    hub_.close(serial);
      sessions_.erase(it); // its nonces expire on their own (forget_nonce checks the serial)
      // Its slots and its place in the queue go with it.
-     queue_.erase(std::remove_if(queue_.begin(), queue_.end(), [&](const Queued& q) { return q.serial == serial; }),
-@@ -278,7 +281,7 @@ void RelayServer::forget_nonce(const Nonce& n) {
+     std::erase_if(queue_, [&](const Queued& q) { return q.serial == serial; });
+@@ -274,7 +277,7 @@ void RelayServer::forget_nonce(const Nonce& n) {
  
  void RelayServer::step(int wait_ms) {
      if (!sock_.is_open()) return;
@@ -48,7 +48,7 @@ index 8b462e2..a1b77e6 100644
      u8 buf[2048];
      Address from;
      for (int i = 0; i < 4096; ++i) {
-@@ -287,6 +290,7 @@ void RelayServer::step(int wait_ms) {
+@@ -283,6 +286,7 @@ void RelayServer::step(int wait_ms) {
          handle(from, ByteSpan(buf, n), now_ms());
      }
      double now = now_ms();
@@ -56,7 +56,7 @@ index 8b462e2..a1b77e6 100644
      if (now - last_expire_ > 1000) {
          expire(now);
          last_expire_ = now;
-@@ -300,6 +304,13 @@ void RelayServer::handle(const Address& from, ByteSpan data, double now) {
+@@ -296,6 +300,13 @@ void RelayServer::handle(const Address& from, ByteSpan data, double now) {
      }
      u16 version = rv_version(data);
      if (version == 0) return; // anything else: silence (no reflection)
@@ -70,7 +70,7 @@ index 8b462e2..a1b77e6 100644
      IpSlot& ip = slot(from);
      // The cookie first: datagrams with forged sources have none, and only use up the budgets of those without.
      const u64 win = window(now);
-@@ -323,8 +334,10 @@ void RelayServer::handle(const Address& from, ByteSpan data, double now) {
+@@ -319,8 +330,10 @@ void RelayServer::handle(const Address& from, ByteSpan data, double now) {
      if (data.size() < kMinRequest || !rv_parse(data, type, r)) return;
      // Creates nothing and answers with less than it was sent (no cookie needed).
      if (type == Rv::VersionQuery) return version_info(from, r, data.size());
@@ -82,7 +82,7 @@ index 8b462e2..a1b77e6 100644
          return; // replies (or unknown types) sent to us: silence
      get_u64(r); // the cookie (checked above)
      GameVersion game = get_version(r);
-@@ -368,6 +381,31 @@ void RelayServer::version_info(const Address& from, Reader& r, size_t request_si
+@@ -364,6 +377,31 @@ void RelayServer::version_info(const Address& from, Reader& r, size_t request_si
      if (w.data.size() <= request_size) send(from, w);
  }
  
@@ -114,7 +114,7 @@ index 8b462e2..a1b77e6 100644
  void RelayServer::update_required(const Address& to, const std::optional<GameTag>& tag) {
      if (tag) ++game_stats(tag->id).outdated;
      else ++stats_.outdated;
-@@ -466,6 +504,12 @@ void RelayServer::handle_control(const Address& from, Rv type, Reader& r, const
+@@ -460,6 +498,12 @@ void RelayServer::handle_control(const Address& from, Rv type, Reader& r, const
          // its place with these keepalives).
          bool queued = false;
          for (const Queued& q : queue_) queued = queued || q.serial == s.serial;
@@ -127,7 +127,7 @@ index 8b462e2..a1b77e6 100644
          if (queued || reservations_.count(s.serial)) slot_status(from, s, now);
          return;
      }
-@@ -546,6 +590,35 @@ void RelayServer::handle_control(const Address& from, Rv type, Reader& r, const
+@@ -540,6 +584,35 @@ void RelayServer::handle_control(const Address& from, Rv type, Reader& r, const
          log("join " + code + " from " + who(from));
          return;
      }
@@ -163,7 +163,7 @@ index 8b462e2..a1b77e6 100644
      case Rv::Bind: {
          u64 key = get_u64(r);
          std::string code = r.str();
-@@ -645,6 +718,7 @@ void RelayServer::relay(const Address& from, ByteSpan data, double now) {
+@@ -639,6 +712,7 @@ void RelayServer::relay(const Address& from, ByteSpan data, double now) {
      }
      c.win_bytes[me] += size;
      send_to(c.end[1 - me], data);
@@ -172,7 +172,7 @@ index 8b462e2..a1b77e6 100644
      stats_.relayed_bytes += data.size();
  }
 diff --git a/src/net/relay_server.h b/src/net/relay_server.h
-index dfa0608..c1e415e 100644
+index dfa06080..c1e415ef 100644
 --- a/src/net/relay_server.h
 +++ b/src/net/relay_server.h
 @@ -31,6 +31,7 @@
@@ -221,7 +221,7 @@ index dfa0608..c1e415e 100644
  
  // The relay's versions file (gt3r-relay --versions-file; tools/gt3r-relay/set-versions.sh writes
 diff --git a/src/net/rendezvous.h b/src/net/rendezvous.h
-index 93c44d8..4af2afe 100644
+index 93c44d81..4af2afe6 100644
 --- a/src/net/rendezvous.h
 +++ b/src/net/rendezvous.h
 @@ -39,6 +39,12 @@
@@ -259,7 +259,7 @@ index 93c44d8..4af2afe 100644
  
  // A Reservation's state.
 diff --git a/src/net/session.cpp b/src/net/session.cpp
-index 7bd1d06..6c6715d 100644
+index 9a9e4244..3ba4b30a 100644
 --- a/src/net/session.cpp
 +++ b/src/net/session.cpp
 @@ -1,4 +1,5 @@
@@ -268,7 +268,7 @@ index 7bd1d06..6c6715d 100644
  
  #include "base/app_identity.h"
  #include "base/log.h"
-@@ -335,6 +336,8 @@ void Session::close() {
+@@ -348,6 +349,8 @@ void Session::close() {
      code_.clear();
      lookup_code_.clear();
      registered_ = false;
@@ -277,18 +277,22 @@ index 7bd1d06..6c6715d 100644
      cookie_ = 0;
      joins_.clear();
      join_nonce_ = 0;
-@@ -555,8 +558,10 @@ void Session::flush(Conn& c, double now) {
-                 rw.bytes(ByteSpan(reinterpret_cast<const u8*>(kRelayMagic), 4));
-                 put_u64(rw, c.relay_key);
-                 rw.bytes(w.data);
-+                count(rw.data.size());
-                 sock_.send_to(server_, rw.data);
-             } else {
-+                count(w.data.size());
-                 sock_.send_to(c.addr, w.data);
-             }
-         }
-@@ -990,10 +995,31 @@ void Session::handle_server(Rv type, Reader& r) {
+@@ -575,12 +578,13 @@ bool Session::send_datagram(Conn& c, const Writer& w) {
+         rng_ = rng_ * 1664525u + 1013904223u;
+         if (float(rng_ >> 8) / float(1 << 24) < loss_) return true;
+     }
+-    if (!c.relay_key) return send_to(c.addr, w.data);
++    if (!c.relay_key) return count(w.data.size()), send_to(c.addr, w.data);
+     Writer rw; // through the relay server's channel
+     rw.bytes(ByteSpan(reinterpret_cast<const u8*>(kRelayMagic), 4));
+     put_u64(rw, c.relay_key);
+     rw.bytes(w.data);
+     c.relay_bytes -= double(rw.data.size());
++    count(rw.data.size());
+     return send_to(server_, rw.data);
+ }
+ 
+@@ -1018,10 +1022,31 @@ void Session::handle_server(Rv type, Reader& r) {
          push(std::move(e));
          return;
      }
@@ -314,13 +318,13 @@ index 7bd1d06..6c6715d 100644
 +    w.bytes(body);
 +    count(w.data.size());
 +    traffic_.spectate_bytes += w.data.size(), ++traffic_.spectate_datagrams;
-+    sock_.send_to(server_, w.data);
++    send_to(server_, w.data);
 +}
 +
  void Session::server_failed(const std::string& why) {
      LOG_WARN("Online: relay server: %s", why.c_str());
      Event e;
-@@ -1036,14 +1062,21 @@ void Session::server_tick(double t) {
+@@ -1067,14 +1092,21 @@ void Session::server_tick(double t) {
                  send_server(w);
                  server_sent_ = t;
              }
@@ -338,17 +342,17 @@ index 7bd1d06..6c6715d 100644
 +            w.u8_(spectate::kAdTag), w.u8_(watch_flags_), w.u16_(watch_round_);
 +            rv_pad(w);
 +            count(w.data.size());
-+            if (!sock_.send_to(server_, w.data)) note_send_failure();
++            if (!send_to(server_, w.data)) note_send_failure();
              server_sent_ = t;
 +            if (watch_news_ > 0) --watch_news_;
              ++rv_keepalives_; // (ours)
          }
          if (registered_ && wait_.waiting) { // the race waits for its link slots
 diff --git a/src/net/session.h b/src/net/session.h
-index 69cc5ea..7d0bcdf 100644
+index 19d83413..4965c366 100644
 --- a/src/net/session.h
 +++ b/src/net/session.h
-@@ -34,6 +34,7 @@
+@@ -37,6 +37,7 @@
  #include <optional>
  #include <set>
  #include <string>
@@ -356,7 +360,7 @@ index 69cc5ea..7d0bcdf 100644
  #include <vector>
  
  namespace gt3r::net {
-@@ -194,6 +195,19 @@ public:
+@@ -213,6 +214,19 @@ public:
  
      void close(); // tells the others (best effort)
  
@@ -376,12 +380,12 @@ index 69cc5ea..7d0bcdf 100644
      // Receive, deliver, resend, punch, time out, flush. Call every frame (and after send_state).
      void poll();
      std::optional<Event> next_event();
-@@ -317,9 +331,16 @@ private:
+@@ -348,9 +362,16 @@ private:
      void send_server(Writer w) { // a request: the game tag, padded (the server ignores short ones)
          if (tag_) put_game_tag(w, *tag_);
          rv_pad(w);
 +        count(w.data.size());
-         if (!sock_.send_to(server_, w.data)) note_send_failure(); // (ours: the relay trace)
+         if (!send_to(server_, w.data)) note_send_failure(); // (ours: the relay trace)
      }
      void note_send_failure();
 +    void count(size_t bytes) { traffic_.bytes += bytes, ++traffic_.datagrams; }
@@ -395,7 +399,7 @@ index 69cc5ea..7d0bcdf 100644
      void bind(u64 key, u64 token, u8 a, u8 b);
 diff --git a/src/net/spectate.cpp b/src/net/spectate.cpp
 new file mode 100644
-index 0000000..a77e495
+index 00000000..a77e4952
 --- /dev/null
 +++ b/src/net/spectate.cpp
 @@ -0,0 +1,300 @@
@@ -701,7 +705,7 @@ index 0000000..a77e495
 +} // namespace gt3r::net::spectate
 diff --git a/src/net/spectate.h b/src/net/spectate.h
 new file mode 100644
-index 0000000..8b3f778
+index 00000000..8b3f778c
 --- /dev/null
 +++ b/src/net/spectate.h
 @@ -0,0 +1,148 @@
@@ -854,7 +858,7 @@ index 0000000..8b3f778
 +} // namespace spectate
 +} // namespace gt3r::net
 diff --git a/tools/gt3r-relay/CMakeLists.txt b/tools/gt3r-relay/CMakeLists.txt
-index dc0317c..55c99ab 100644
+index 0e986ce8..5ea18dfc 100644
 --- a/tools/gt3r-relay/CMakeLists.txt
 +++ b/tools/gt3r-relay/CMakeLists.txt
 @@ -11,6 +11,7 @@ add_executable(gt3r-relay
@@ -864,12 +868,12 @@ index dc0317c..55c99ab 100644
 +  ${GT3R_SRC}/net/spectate.cpp
    ${GT3R_SRC}/net/geoip.cpp)
  target_include_directories(gt3r-relay PRIVATE ${GT3R_SRC})
- if(WIN32)
+ find_package(Threads REQUIRED)
 diff --git a/tools/gt3r-relay/main.cpp b/tools/gt3r-relay/main.cpp
-index 582007c..07b728b 100644
+index c3947e52..31137bd7 100644
 --- a/tools/gt3r-relay/main.cpp
 +++ b/tools/gt3r-relay/main.cpp
-@@ -275,6 +275,8 @@ int main(int argc, char** argv) {
+@@ -273,6 +273,8 @@ int main(int argc, char** argv) {
                  other += "; [" + id + "] " + std::to_string(g.sessions) + " sessions, " + std::to_string(g.version_queries) +
                           " version checks, " + std::to_string(g.outdated) + " refused as outdated, " +
                           std::to_string(g.other_line) + " joins refused as another version";
