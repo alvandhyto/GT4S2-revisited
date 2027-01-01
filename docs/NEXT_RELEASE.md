@@ -22,6 +22,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **New car rules for the host**: minimum and maximum weight, drivetrain (RWD, FWD, AWD, 2WD, or by engine place: FR, FF, MR, RR) and the most front and rear downforce, under Race Rules > Car rules. Garage cars count with their parts and settings. Players on an older version do not see these rules, but the host's game still keeps a car that breaks them from starting
 
 ### Mods
+- **Working dashboards and lap boxes for mod cars**: needles, digital speed, revs and gear, a bar rev counter, a shift light, and a separate box with the lap's time and number ([how to make one](MODDING.md#dash-and-lap_box-working-gauges)). Seen in Spec II's Interior Camera, in your own cameras and from outside; the usual in-car view draws no car, so no dash
 - **A mod's ZIP can be dropped on any R-Spec menu**, not only on Settings
 - **The Mods page counts a mod's courses**, and a mod's own page says where each one is in Arcade and Gran Turismo mode ("World Circuits, at the end")
 - **A track mod with a wrong picture path can be hosted online**: the picture is left out, where it used to be an error for the host
@@ -38,7 +39,6 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 |---|---|
 | `car-select-layer` | PR 78's car select layer, made for the lobby's older pages: it would have to be redone for the new ones. Its start list and horsepower fixes are in the post |
 | `mod-store` | the mod store: gtmods.site's cars, courses, texture packs and more inside the game, with pictures, search, install and updates (docs/specs/mod-store.md). For the post, under Mods: "**A mod store in the game**: R-Spec Menu > Mod store lists the mods of gtmods.site with pictures and descriptions, installs them, and tells you when one you have, installed there or by hand, has a newer version. You choose what to update. Rate mods with 1 to 5 stars, and sort them by the highest rated". The stars need the site's ratings (GT Mod Manager's branch `mod-ratings`). Better once the site has `/api/v1/store/gt4r` (GT Mod Manager's branch `store-api`); without it mods installed by hand are only known by their exact names. HTTPS on Windows, macOS, iOS and Android is written but untried |
-| `car-dash` | working dashboards for mod cars. For the post, under Mods: "**Working dashboards and lap boxes for mod cars**: needles, digital speed, revs and gear, a bar tachometer, a shift light, and a separate box with the lap's time and number ([how to make one](docs/DASH_MODS.md)). Seen in Spec II's Interior Camera, your own cameras, VR and replays; the usual in-car view draws no car, so no dash" |
 | `gt3-physics-option` | an option to race with Gran Turismo 3's physics |
 | `gt3-course-roads` | Gran Turismo 3 courses from a mod |
 | `android-armv7-gles` | 32-bit Android (on hold, never run on a device) |

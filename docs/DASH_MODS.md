@@ -23,8 +23,8 @@ You need a car mod with its own `.glb` first. See [A car with your own 3D model]
 **The usual in-car view does not show it.** In that view the game draws nothing of your own car: no body, no cabin and no
 dash. It is the same for every car in Gran Turismo 4. The dash is seen in:
 
-- **Spec II's Interior Camera**, which sits in the cabin. Players turn it on in Spec II's own settings. Put it where your
-  driver's head is with `camera_interior` under `[model]` ([below](#the-interior-camera))
+- **Spec II's Interior Camera**, which sits in the cabin. Players turn it on in Spec II's own settings. It sits where the donor
+  car's does
 - **a camera of the player's own** (*Settings > Views & replays > Your cameras*) set to *Driver's seat*, with the car shown. This works on every
   disc
 - **VR**, with your own car shown
@@ -244,18 +244,36 @@ Write `mm` in place of `m` for two places of minutes (one rectangle more): the f
 Numbers, bar segments and the shift light glow, so they can be read at night. Their colors come from your digits picture and
 your materials: make the last bar segments red for a redline, for example. Needles are lit like the rest of the car.
 
-Parts of the body with `light` in their material's name show about twice as bright as you picked them in a race, as all lamps
-do. Choose a darker color for a colored one, such as a green power light, or it turns pale.
+## Backlight
 
-## The Interior Camera
+A gauge can be backlit with a lamp material. Any part of the body whose **material name contains `light`** (or `lamp`) glows:
+it shows its own color or picture at full strength, whatever the sun does. It casts no light on the parts around it.
 
-```ini
-[model]
-camera_interior = 0.36 1.08 -0.25 -6 60
-```
+- **The whole dial face:** give the face the material `dial_light`. Black in its picture stays black, so only the numbers and
+  marks light up
+- **Only the marks:** put the numbers and marks on a thin panel of their own, just above the face, with that material
+- **The needle:** give the needle's object a material such as `needle_light`. Without it the needle is lit like the rest of the car
+- **Digits, bar segments and the shift light** glow by themselves. They need nothing
 
-The eye's `x y z`, then how far it looks up (negative: down) and its field of view in degrees. The last two are optional. Model the cabin
-so that it looks right from there: this camera sees everything you modeled.
+Three things to know:
+
+- It is on **day and night**, and is not tied to the headlights. For a backlight that comes on after dark, make a second `.glb`: the
+  same car with the `light` materials only in the night one:
+
+  ```ini
+  [model]
+  file = models/my_car.glb
+  night = models/my_car_night.glb
+  ```
+
+  Keep the same objects, in the same places, in both files. In a race where the clock runs from day to night, the face changes but
+  the needles stay as they are in the day file, so for those races give the needle its glow in both
+- In a race it shows **about twice as bright** as you picked it, as all lamps do. Pick a darker color (half or less) for a colored backlight, or it
+  turns pale
+- Keep `head`, `tail`, `brake`, `body`, `paint`, `glass` and `metal` out of the name: most of those make the material something else.
+  `tail` and `brake` light up only while braking, and `backlight_body` would take the car's paint
+
+Don't use the `[lamps]` section for this: it places the flares of the headlamps and tail lamps, not a light behind a dial.
 
 ## Complete example
 
