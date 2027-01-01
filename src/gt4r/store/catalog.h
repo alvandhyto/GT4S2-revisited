@@ -35,6 +35,9 @@ struct Mod {
     u64 size = 0;
     int downloads = 0;
     int pictures = -1; // -1: the list did not say
+    int votes = -1;    // -1: the site has no ratings (an older one)
+    float rating = 0;  // the average in half stars, with votes only
+    double score = 0;  // what "Highest rated" sorts by: the site makes it, so that one 5 is not above many good votes
     Type type = Type::Extras;
     std::vector<ModFolder> folders; // empty: the list did not say
 };
@@ -51,13 +54,16 @@ std::vector<Mod> parse_store(std::string_view json);     // /api/v1/store/gt4r
 std::vector<Mod> parse_mods_page(std::string_view json); // /api/v1/mods?game=gt4r
 // A list as parse_store reads it, to keep for the next start.
 std::string write_store(const std::vector<Mod>& mods);
+// A mod's rating as the site has it after a vote, into `mod`; the stars the site has of this player.
+int parse_rating(std::string_view json, Mod& mod);
 Details parse_details(std::string_view json);            // /api/v1/mods/gt4r/<slug>
 
 bool good_slug(std::string_view slug);
 bool good_sha256(std::string_view hex);
 
-enum class Sort { Downloads, Newest, Name, Size };
-inline constexpr int kSorts = 4;
+// (the site's own, in its order, and the largest)
+enum class Sort { Newest, Rated, Downloads, Name, Oldest, Size };
+inline constexpr int kSorts = 6;
 const char* sort_name(Sort s);
 
 // The mods of `type` that have every word of `search` in their name, author or make (letters' case and accents apart), as places
@@ -71,6 +77,8 @@ bool newer_version(std::string_view a, std::string_view b);
 std::string plain_text(std::string_view text, bool keep_lines = false);
 std::string size_text(u64 bytes);  // "982 MB"
 std::string count_text(int count); // "1,104"
+std::string votes_text(int votes); // "1 vote"
+std::string stars_text(float stars); // "4.5", "4"
 
 // A JPEG's size by its header; nullopt when it is none.
 struct PictureSize {

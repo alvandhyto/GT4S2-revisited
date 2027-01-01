@@ -8,11 +8,13 @@ and followed for newer versions. R-Spec Menu > Setup > Mod store, or Settings > 
 | File | What |
 | --- | --- |
 | `src/gt4r/store/catalog.*` | the site's answers read and checked, kinds, search, order, which version is newer |
+| `src/gt4r/store/votes.*` | the player's own stars, and the key they are given with |
 | `src/gt4r/store/records.*` | which mod of the site a mods folder came from |
 | `src/gt4r/store/http*.cpp` | HTTPS: libcurl (Linux, macOS), WinHTTP (Windows), CFNetwork (iOS), HttpsURLConnection (Android, `GT4Activity`) |
 | `src/gt4r/store/worker.*`, `store.*` | the threads; list, pages, pictures, downloads, installs |
 | `src/gt4r/app/mod_store.*` | the one store the app has, what is installed, the word that there are updates |
 | `src/gt4r/app/screen_store.cpp` | the page |
+| `src/gt4r/app/star_row.*` | stars drawn to the half, and the box to give them in |
 | `projects/rspec`, page `store` | the cards on the game's own menus (`rspec-menu-pages.md`) |
 
 ## What the site is asked
@@ -24,6 +26,7 @@ and followed for newer versions. R-Spec Menu > Setup > Mod store, or Settings > 
 | `GET /api/v1/mods/gt4r/<slug>` | a mod's description, changes, license and author |
 | `GET /api/v1/versions/<id>/thumbnail`, `/screenshot?picture=1..5` | pictures |
 | `GET /api/v1/versions/<id>/download` | the ZIP |
+| `POST /api/v1/mods/gt4r/<slug>/rating` | the player's stars: `{"stars":4,"voter":"<64 hex digits>"}` |
 
 The site is never told what is installed: the whole list is taken and compared here. It is kept in the data folder
 (`mod-store-list.json`). Opening the page asks again. At the game's start it is asked only when a mod is installed,
@@ -32,6 +35,21 @@ The site is never told what is installed: the whole list is taken and compared h
 Mods of another game, and entries with an odd slug, size, id or checksum, are left out.
 
 `GT4R_STORE_URL` asks another address (https, or http on 127.0.0.1 for tests).
+
+## Ratings
+
+A mod in the list has `"votes"` and, with votes, `"rating"` (the average, to the nearest half) and `"rating_score"`. The cards and the panel
+show the stars at the foot of the picture, or "Not rated yet". Without `votes` the site has no ratings (an older one): the store then
+shows no stars, offers no vote, and Select passes over "Highest rated".
+
+- **Highest rated** is the site's `rating_score`: (stars + 5 x 3.5) / (votes + 5), so one 5 comes below many good votes. Unrated mods are last.
+- **Voting:** a mod's page > Your rating. 1 to 5; giving another replaces it, and it can be taken back. A vote is for the mod, not for
+  a version.
+- **Who:** the first vote makes a random secret in `mod-store-votes.json` in the data folder, which also keeps the votes given. What is sent
+  is the SHA-256 of the secret and the mod's slug (`voter_key`): always the same for this copy of the game and this mod, different for
+  every mod, and not traceable to a person, a name or a computer. The site keeps a hash of it. A new data folder is a new voter, so the site also limits
+  new voters by address: 3 for a mod in 30 days, 60 votes an hour. It keeps addresses for this in memory only.
+- A vote that fails says why and changes nothing. It is never sent again by itself.
 
 ## Safety
 
@@ -86,6 +104,6 @@ both sides have a test with the same folder and print.
 ## Checks
 
 `tests/test_mod_store.cpp` (answers, versions, records, and whole installs from a server of the test's own: updates, broken and damaged
-downloads, cancel, offline) and `tests/test_rspec_page.cpp` (the page's script). By hand: `--screen store`, with `GT4R_STORE_URL`.
+downloads, cancel, offline, votes) and `tests/test_rspec_page.cpp` (the page's script). By hand: `--screen store`, with `GT4R_STORE_URL`.
 
 Only the Linux part has been run. Windows, macOS, iOS and Android are written but not built or tried yet.

@@ -7,6 +7,7 @@
 #include "gt4r/app/mod_store.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
+#include "gt4r/app/star_row.h"
 #include "gt4r/app/text_field.h"
 #include "gt4r/app/updates.h"
 #include "gt4r/menu/rspec_page.h"
@@ -131,7 +132,7 @@ public:
             if (!s.fresh()) s.refresh(); // (the list kept shows meanwhile)
         }
         NativePage::ready(app);
-        follow_jobs(app);
+        follow_jobs(app), follow_vote(app);
         if (serial_ != s.list_serial()) serial_ = s.list_serial(), pick(app, true);
         if (cut_ > 0) --cut_;
         rested_ += dt;
@@ -144,6 +145,10 @@ public:
             question_.update(app, dt);
             return show(app, dt, false);
         }
+        if (rate_.open()) {
+            rate_.update(app);
+            return show(app, dt, false);
+        }
         if (viewer_) return view(app);
         show(app, dt, true);
     }
@@ -154,6 +159,7 @@ public:
         if (NativePage::on()) native_.render(app, ui);
         else own_render(app, ui);
         if (field_.keyboard_open()) field_.draw(ui);
+        if (rate_.open()) rate_.render(ui, stars_);
         if (question_.open()) question_.render(ui);
     }
 
@@ -218,7 +224,9 @@ private:
         pick(app, false);
     }
     void next_sort(App& app) {
-        set_sort(app, store::Sort((int(sort_) + 1) % store::kSorts));
+        int to = (int(sort_) + 1) % store::kSorts;
+        if (store::Sort(to) == store::Sort::Rated && !shop(app).rates()) to = (to + 1) % store::kSorts;
+        set_sort(app, store::Sort(to));
     }
     void set_sort(App& app, store::Sort s) {
         sort_ = s;
@@ -246,6 +254,36 @@ private:
         app.pop();
     }
     void say(std::string text, bool bad = false) { message_ = std::move(text), bad_ = bad; }
+
+    // ---- ratings
+
+    // The mod's average as stars in a strip at the foot of its picture; nothing from a site without ratings.
+    void rating_strip(Ui& ui, const Mod& m, const gt3r::UiRect& at, bool words) {
+        if (m.votes < 0) return;
+        const float size = words ? 11.0f : 8.5f, h = size + 3, y = at.y + at.h - h;
+        ui.fill(at.x, y, at.w, h, Color{0, 0, 0, 170});
+        if (!m.votes) return ui.text(at.x + 3, y + (h - 8) / 2, "Not rated yet", Color{170, 170, 176});
+        stars_.draw(ui, at.x + 3, y + 1.5f, size, m.rating);
+        const float x = at.x + 3 + StarRow::width(size) + 4;
+        ui.text(x, y + (h - 8) / 2, words ? store::stars_text(m.rating) + "   " + store::votes_text(m.votes) : Ui::clip("(" + store::count_text(m.votes) + ")", at.x + at.w - x), Color{225, 225, 230});
+    }
+    static std::string rating_text(const Mod& m) { return !m.votes ? "Not rated yet" : store::stars_text(m.rating) + " of 5 stars, " + store::votes_text(m.votes); }
+    void rate_row(App& app, const Mod& m) {
+        const store::Store::Vote v = shop(app).vote(m.slug);
+        rows_.info("Rating", rating_text(m));
+        if (v.sending) return void(rows_.info("Your rating", "sending..."));
+        rows_.action("Your rating", v.stars ? std::to_string(v.stars) + (v.stars == 1 ? " star" : " stars") : "none yet", v.stars ? "change it" : "rate it", [this, a = &app, m, now = v.stars] {
+            rate_.ask(m.name, now, [this, a, m](int stars) { message_.clear(), voted_ = m.slug, shop(*a).rate(m, stars); });
+        }).help = "Give this mod 1 to 5 stars. gtmods.site counts one rating from this copy of the game; it is not told who you are.";
+    }
+    void follow_vote(App& app) {
+        if (voted_.empty()) return;
+        const store::Store::Vote v = shop(app).vote(voted_);
+        if (v.sending) return;
+        voted_.clear();
+        if (v.sent) say(v.stars ? "Your rating is saved. Thank you!" : "Your rating is removed.");
+        else say("Not rated: " + v.error, true);
+    }
 
     // ---- installing
 
@@ -380,7 +418,7 @@ private:
         menu::LobbyView v;
         v.text["page"] = "store", v.text["place"] = "store";
         v.text["title"] = "Mod Store", v.text["side"] = side_text(app), v.text["window"] = window_text(), v.text["back"] = "Back";
-        v.text["sort"] = store::sort_name(sort_), v.text["sort_tip"] = "The order of the mods: the most downloaded, the newest, by name or the largest first.";
+        v.text["sort"] = store::sort_name(sort_), v.text["sort_tip"] = "The order of the mods. Press for the next: newest, highest rated, most popular, name, oldest, largest.";
         v.text["find"] = failed(app) ? "Try again" : search_.empty() ? "Search..." : "Search:  " + search_;
         v.text["find_tip"] = failed(app) ? "Ask gtmods.site once more." : "Look for a mod by its name, its maker or its author, among all kinds.";
         std::tie(v.text["empty"], v.text["empty2"]) = empty_text(app);
@@ -491,10 +529,11 @@ private:
             const Mod& m = shop(app).mods()[size_t(chosen_[size_t(i)])];
             bool missing = m.pictures == 0;
             if (missing || !wall_.draw(app, {m.id, 0}, at, PictureWall::Fit::Cover, &missing))
-                if (missing) ui.text_center_in(at.x, at.w, at.y + at.h / 2 - 4, "No picture", Color{120, 120, 126});
+                if (missing) ui.text_center_in(at.x, at.w, at.y + at.h / 2 - 8, "No picture", Color{120, 120, 126});
+            rating_strip(ui, m, at, false);
         } else if (place == "preview" || place == "aside") {
             const Mod* m = shown(app);
-            if (m) large(app, ui, *m, slug_.empty() ? 1 : picture_, at, !slug_.empty() || rested_ > 0.4);
+            if (m) large(app, ui, *m, slug_.empty() ? 1 : picture_, at, !slug_.empty() || rested_ > 0.4), rating_strip(ui, *m, at, true);
         }
     }
     // The mod the window beside the rows or the cards is of.
@@ -560,6 +599,7 @@ private:
                     "Your copy is not the same as the site's, and its version does not say which is newer.";
             if (in) rows_.action("Remove", "", "remove it", [this, a, i = *in] { remove(*a, i); });
         }
+        if (m.votes >= 0) rate_row(app, m);
         rows_.action("Web page", "gtmods.site", "open it", [this, m] {
             if (!open_web_page(std::string(store::kSite) + "/mods/" + store::kGame + "/" + m.slug)) say("The browser could not be opened.", true);
         }).help = "The mod's page on gtmods.site: everything written about it, and its other versions.";
@@ -656,10 +696,15 @@ private:
         if (in.empty()) rows_.info("No mods are installed.", "");
     }
 
+    static std::vector<std::string> sort_names() {
+        std::vector<std::string> out;
+        for (int i = 0; i < store::kSorts; ++i) out.push_back(store::sort_name(store::Sort(i)));
+        return out;
+    }
     void list_rows(App& app) {
         App* a = &app;
         store::Store& s = shop(app);
-        rows_.choice("Order", {store::sort_name(store::Sort(0)), store::sort_name(store::Sort(1)), store::sort_name(store::Sort(2)), store::sort_name(store::Sort(3))}, size_t(sort_),
+        rows_.choice("Order", sort_names(), size_t(sort_),
                      [this, a](size_t i) { set_sort(*a, store::Sort(i)); });
         rows_.action("Search", search_, "type", [this, a] { ask_search(*a); });
         if (const auto [what, why] = empty_text(app); !what.empty()) {
@@ -741,7 +786,7 @@ private:
         rows_.render(ui, slug_.empty() ? gt3r::UiRect{20, 48, 400, 17 * 16 + 1} : gt3r::UiRect{20, 28, 400, 17 * 17 + 1});
         if (const Mod* m = shown(app)) {
             const gt3r::UiRect at{430, 48, 190, 118};
-            large(app, ui, *m, slug_.empty() ? 1 : picture_, at, !slug_.empty() || rested_ > 0.4);
+            large(app, ui, *m, slug_.empty() ? 1 : picture_, at, !slug_.empty() || rested_ > 0.4), rating_strip(ui, *m, at, true);
             float y = 172;
             ui.text(430, y, Ui::elide(m->name, 190), colors::kText);
             for (const std::string& line : {"Version " + m->version + "   " + store::size_text(m->size), store::count_text(m->downloads) + " downloads", state_text(app, *m)}) ui.text(430, y += 12, Ui::elide(line, 190), colors::kDim);
@@ -774,6 +819,9 @@ private:
     PageQuestion question_;
     TextField field_;
     PictureWall wall_;
+    StarRow stars_;
+    RateBox rate_;
+    std::string voted_; // the mod whose vote is under way
     DragScroll drag_;
     gt3r::UiRect tabs_[kInstalledTab + 1] = {}, cards_at_{};
 

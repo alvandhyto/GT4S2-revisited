@@ -24,7 +24,7 @@ enum Option : int {
     kUrl = kPointer + 2, kWriteData = kPointer + 1, kWrite = kFunction + 11, kHeader = kFunction + 79, kHeaderData = kPointer + 29,
     kErrorBuffer = kPointer + 10, kAgent = kPointer + 18, kRange = kPointer + 7, kProgress = kFunction + 219, kProgressData = kPointer + 57,
     kNoProgress = kLong + 43, kNoSignal = kLong + 99, kFollow = kLong + 52, kMostRedirects = kLong + 68, kVerifyPeer = kLong + 64, kVerifyHost = kLong + 81,
-    kConnectMs = kLong + 156, kSlowBytes = kLong + 19, kSlowSeconds = kLong + 20, kProtocols = kLong + 181, kRedirectProtocols = kLong + 182,
+    kConnectMs = kLong + 156, kSlowBytes = kLong + 19, kSlowSeconds = kLong + 20, kProtocols = kLong + 181, kPostText = kPointer + 15, kPostSize = kLong + 60, kHeaders = kPointer + 23, kRedirectProtocols = kLong + 182,
 };
 constexpr long kHttp = 1, kHttps = 2;
 constexpr int kInfoStatus = 0x200000 + 2;
@@ -38,6 +38,8 @@ struct Curl {
     int (*perform)(void*) = nullptr;
     int (*getinfo)(void*, int, ...) = nullptr;
     int (*global_init)(long) = nullptr;
+    void* (*slist_append)(void*, const char*) = nullptr;
+    void (*slist_free)(void*) = nullptr;
     bool ready = false;
 
     // The library stays loaded: it may have threads and exit handlers of its own.
@@ -54,7 +56,8 @@ struct Curl {
                 if (!lib) continue;
                 const auto load = [lib](auto& f, const char* symbol) { return f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(SDL_LoadFunction(lib, symbol)), f != nullptr; };
                 l.ready = load(l.global_init, "curl_global_init") && load(l.init, "curl_easy_init") && load(l.cleanup, "curl_easy_cleanup") && load(l.reset, "curl_easy_reset") &&
-                          load(l.setopt, "curl_easy_setopt") && load(l.perform, "curl_easy_perform") && load(l.getinfo, "curl_easy_getinfo") && l.global_init(3) == 0;
+                          load(l.setopt, "curl_easy_setopt") && load(l.perform, "curl_easy_perform") && load(l.getinfo, "curl_easy_getinfo") &&
+                          load(l.slist_append, "curl_slist_append") && load(l.slist_free, "curl_slist_free_all") && l.global_init(3) == 0;
                 if (l.ready) break;
             }
             if (!l.ready) LOG_WARN("Mod store: no libcurl on this system");
@@ -124,7 +127,7 @@ Client::~Client() {
     if (impl_->handle) Curl::get().cleanup(impl_->handle);
 }
 
-Response Client::get(const Request& r) {
+Response Client::ask(const Request& r) {
     Response out;
     if (!allowed(r.url)) return out.error = "Not an address of the store.", out;
     const Curl& curl = Curl::get();
@@ -144,7 +147,13 @@ Response Client::get(const Request& r) {
     curl.setopt(h, kHeader, &on_header), curl.setopt(h, kHeaderData, static_cast<void*>(&call));
     curl.setopt(h, kProgress, &on_progress), curl.setopt(h, kProgressData, static_cast<void*>(&call)), curl.setopt(h, kNoProgress, 0L);
     if (r.from) curl.setopt(h, kRange, range.c_str());
+    void* headers = nullptr;
+    if (!r.post.empty()) {
+        headers = curl.slist_append(nullptr, "Content-Type: application/json");
+        curl.setopt(h, kHeaders, headers), curl.setopt(h, kPostText, r.post.c_str()), curl.setopt(h, kPostSize, long(r.post.size()));
+    }
     const int code = curl.perform(h);
+    if (headers) curl.setopt(h, kHeaders, static_cast<void*>(nullptr)), curl.slist_free(headers);
     if (code == kOk) call.begin(); // (an answer without a body)
     call.receiver.finish(failure(code, detail));
     out.cursor = call.cursor;

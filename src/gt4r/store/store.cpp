@@ -147,6 +147,7 @@ void Store::take_list(std::vector<Mod> mods) {
     mods_ = std::move(mods);
     places_.clear();
     for (size_t i = 0; i < mods_.size(); ++i) places_.emplace(mods_[i].slug, int(i));
+    rates_ = std::any_of(mods_.begin(), mods_.end(), [](const Mod& m) { return m.votes >= 0; });
     list_ = List::Ready;
     ++list_serial_;
 }
@@ -223,6 +224,69 @@ const Store::Page& Store::page(const Mod& mod, bool again) {
         };
     });
     return p;
+}
+
+// ---- the player's stars
+
+Votes& Store::votes() {
+    if (!votes_) votes_ = read_votes(host::read_text(data_dir_ + "mod-store-votes.json").value_or(""));
+    return *votes_;
+}
+bool Store::keep_votes() {
+    const std::string text = write_votes(votes());
+    return host::write_safely(data_dir_ + "mod-store-votes.json", ByteSpan(reinterpret_cast<const u8*>(text.data()), text.size()));
+}
+
+Store::Vote Store::vote(const std::string& slug) {
+    Vote v;
+    if (const auto it = voting_.find(slug); it != voting_.end()) v = it->second;
+    if (const auto it = votes().given.find(slug); it != votes().given.end() && !v.sending) v.stars = it->second;
+    return v;
+}
+
+void Store::rate(const Mod& mod, int stars) {
+    Vote& v = voting_[mod.slug];
+    if (v.sending || stars < 0 || stars > 5) return;
+    v = {stars, false, false, ""};
+    // (kept before it is used: with another secret at the next start the player would count twice)
+    if (votes().secret.empty()) {
+        votes().secret = new_secret();
+        if (!keep_votes()) {
+            votes().secret.clear(), v.stars = 0, v.error = "Your rating cannot be kept: the data folder cannot be written.";
+            return;
+        }
+    }
+    v.sending = true;
+    const std::string json = "{\"stars\":" + std::to_string(stars) + ",\"voter\":\"" + voter_key(votes().secret, mod.slug) + "\"}";
+    lists_.add([this, slug = mod.slug, stars, json, url = site_ + "/api/v1/mods/" + kGame + "/" + mod.slug + "/rating"](http::Client& client, const Worker::Stop& stop) -> Worker::Done {
+        struct Answer {
+            std::string error;
+            Mod rating;
+        };
+        auto a = std::make_shared<Answer>();
+        std::string text;
+        const http::Response r = http::post_json(client, url, json, kPageLimit, text, stop);
+        try {
+            if (r.ok()) (void)parse_rating(text, a->rating);
+            else if (r.status == 429) a->error = plain_text(gt3r::json::Value::parse(r.body)["error"].string().substr(0, 200)) + ".";
+            else if (r.status == 404) a->error = "This mod is no longer on the site.";
+            else a->error = trouble(r);
+        } catch (const std::exception&) {
+            a->error = r.ok() ? "The site's answer could not be read." : "The site is busy. Try again in a moment.";
+        }
+        return [this, slug, stars, a] {
+            Vote& done = voting_[slug];
+            done.sending = false, done.sent = a->error.empty(), done.error = a->error;
+            if (!done.sent) return void((done.stars = 0, LOG_WARN("Mod store: %s: the rating: %s", slug.c_str(), a->error.c_str())));
+            if (stars) votes().given[slug] = stars;
+            else votes().given.erase(slug);
+            if (!keep_votes()) LOG_WARN("Mod store: the vote for %s will not be remembered", slug.c_str());
+            if (const auto it = places_.find(slug); it != places_.end()) {
+                Mod& m = mods_[size_t(it->second)];
+                m.votes = a->rating.votes, m.rating = a->rating.rating, m.score = a->rating.score;
+            }
+        };
+    });
 }
 
 // ---- pictures
@@ -352,7 +416,7 @@ Fetch fetch(http::Client& client, const std::string& url, const std::string& pat
             at += b.size(), progress.done = at;
             return true;
         };
-        const http::Response a = client.get(r);
+        const http::Response a = client.ask(r);
         if (stop()) out.cancelled = true;
         else if (!written) out.error = "The download cannot be written. Is the storage full?";
         else if (longer) out.error = "The site's file is not the one its list names. Look at the list again.";

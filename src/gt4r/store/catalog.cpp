@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <numeric>
@@ -70,6 +71,15 @@ Type type_of(const std::string& category, const std::string& collection) {
     return Type::Extras; // (extras, utilities, and what the site may add)
 }
 
+// A mod without votes has "votes":0 alone; a site without ratings says nothing.
+void read_rating(const Value& v, Mod& m) {
+    if (!v["votes"].is_number()) return;
+    m.votes = std::clamp(v["votes"].integer(), 0, 1'000'000'000), m.rating = 0, m.score = 0;
+    const double stars = v["rating"].number();
+    if (m.votes && stars >= 1 && stars <= 5) m.rating = float(std::lround(stars * 2)) / 2, m.score = std::clamp(v["rating_score"].number(), 0.0, 5.0);
+    else m.votes = 0;
+}
+
 std::vector<Mod> read_mods(const Value& list) {
     if (!list.is_array()) throw FormatError("not a list of mods");
     std::vector<Mod> out;
@@ -84,6 +94,7 @@ std::vector<Mod> read_mods(const Value& list) {
         m.updated = v["updated"].string().substr(0, 10);
         m.downloads = v["downloads"].integer();
         if (v.has("pictures")) m.pictures = std::clamp(v["pictures"].integer(), 0, 9);
+        read_rating(v, m);
         m.type = type_of(v["category"].string(), v["collection"].string());
         for (const Value& f : v["folders"].items()) {
             if (m.folders.size() == 400) break;
@@ -134,7 +145,7 @@ const char* type_name(Type t) {
 }
 
 const char* sort_name(Sort s) {
-    static constexpr const char* kNames[kSorts] = {"Most downloaded", "Newest", "Name", "Largest"};
+    static constexpr const char* kNames[kSorts] = {"Newest", "Highest rated", "Most popular", "Name (A-Z)", "Oldest", "Largest"};
     return kNames[std::clamp(int(s), 0, kSorts - 1)];
 }
 
@@ -162,6 +173,8 @@ std::string write_store(const std::vector<Mod>& mods) {
         v.set("category", Value::of_string(kCategories[size_t(m.type)]));
         if (m.type == Type::Rebadged) v.set("collection", Value::of_string("gt4-rebadged"));
         if (m.pictures >= 0) v.set("pictures", Value::of_number(m.pictures));
+        if (m.votes >= 0) v.set("votes", Value::of_number(m.votes));
+        if (m.votes > 0) v.set("rating", Value::of_number(double(m.rating))), v.set("rating_score", Value::of_number(m.score));
         Value folders;
         for (const ModFolder& f : m.folders) {
             Value to = Value::empty_object();
@@ -177,6 +190,13 @@ std::string write_store(const std::vector<Mod>& mods) {
     Value out = Value::empty_object();
     out.set("mods", std::move(list));
     return out.dump() + "\n";
+}
+
+int parse_rating(std::string_view json, Mod& mod) {
+    const Value v = Value::parse(json);
+    if (!v["votes"].is_number()) throw FormatError("not a mod's rating");
+    read_rating(v, mod);
+    return std::clamp(v["yours"].integer(), 0, 5);
 }
 
 Details parse_details(std::string_view json) {
@@ -218,6 +238,8 @@ std::vector<int> choose(const std::vector<Mod>& mods, Type type, Sort sort, std:
         const Mod &x = mods[size_t(a)], &y = mods[size_t(b)];
         switch (sort) {
         case Sort::Downloads: return x.downloads != y.downloads ? x.downloads > y.downloads : x.id > y.id;
+        case Sort::Rated: return x.score != y.score ? x.score > y.score : x.id > y.id;
+        case Sort::Oldest: return x.id < y.id;
         case Sort::Name: return names[size_t(a)] < names[size_t(b)];
         case Sort::Size: return x.size > y.size;
         default: return x.id > y.id;
@@ -290,6 +312,12 @@ std::string count_text(int count) {
     std::string s = std::to_string(std::max(count, 0));
     for (int at = int(s.size()) - 3; at > 0; at -= 3) s.insert(size_t(at), ",");
     return s;
+}
+
+std::string votes_text(int votes) { return count_text(votes) + (votes == 1 ? " vote" : " votes"); }
+std::string stars_text(float stars) {
+    const int half = int(std::lround(stars * 2));
+    return std::to_string(half / 2) + (half % 2 ? ".5" : "");
 }
 
 std::optional<PictureSize> jpeg_size(ByteSpan f) {

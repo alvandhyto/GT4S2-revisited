@@ -1,12 +1,13 @@
 #pragma once
 
-// The mod store (docs/specs/mod-store.md): the site's list, a mod's page and pictures, and the downloads, which end in the game's own
+// The mod store (docs/specs/mod-store.md): the site's list, a mod's page and pictures, the player's votes, and the downloads, which end in the game's own
 // way of installing a .zip (the engine's vfs/mod_archive.h). Everything slow runs on threads; the caller polls once a frame.
 //
 // A mod is changed only by install(), which only the player's choice calls.
 
 #include "gt4r/store/catalog.h"
 #include "gt4r/store/records.h"
+#include "gt4r/store/votes.h"
 #include "gt4r/store/worker.h"
 
 #include <atomic>
@@ -82,6 +83,16 @@ public:
     };
     const Page& page(const Mod& mod, bool again = false);
 
+    // ---- the player's stars for a mod
+    struct Vote {
+        int stars = 0;      // 0: none given
+        bool sending = false, sent = false; // sent: the last one arrived
+        std::string error;  // why the last one did not
+    };
+    bool rates() const { return rates_; }  // the site has ratings (an older one has none)
+    Vote vote(const std::string& slug);
+    void rate(const Mod& mod, int stars);  // 1 .. 5 in the place of an earlier vote, 0 takes it back
+
     // ---- pictures: asked for each frame they are wanted; Ready hands it over, once
     enum class PictureState { Loading, Ready, Missing };
     PictureState picture(const PictureKey& key, Picture& out);
@@ -103,6 +114,8 @@ private:
     void download(Job& j);
     void unpack(Job& j);
     void take_list(std::vector<Mod> mods);
+    Votes& votes();
+    bool keep_votes();
 
     std::string data_dir_, mods_dir_, site_;
     List list_ = List::None;
@@ -113,6 +126,9 @@ private:
     int list_serial_ = 0;
     u64 answered_ = 0; // SDL_GetTicks() of the site's last list, 0 none
     std::map<std::string, Page> pages_;
+    bool rates_ = false;
+    std::optional<Votes> votes_;         // as in the data folder, once looked at
+    std::map<std::string, Vote> voting_; // those sent since the start
     struct Shelf {
         bool loading = true, missing = false, kept = false; // kept: missing for good
         u64 at = 0;

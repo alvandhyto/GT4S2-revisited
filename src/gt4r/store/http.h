@@ -16,6 +16,7 @@ namespace gt4r::http {
 
 struct Request {
     std::string url;
+    std::string post;                     // a JSON text to send (POST); "": nothing is, the page is asked for (GET)
     u64 from = 0;                         // the first byte wanted (a download going on: the answer is 206, or 200 with all of it)
     u64 limit = 0;                        // the most bytes taken of the body
     std::function<bool()> stop;           // asked often; true: give up
@@ -41,7 +42,7 @@ public:
     Client();
     ~Client();
     Client(const Client&) = delete;
-    Response get(const Request& r);
+    Response ask(const Request& r);
 
 private:
     struct Impl;
@@ -49,6 +50,7 @@ private:
 };
 
 // A body of at most `limit` bytes as one text.
+Response post_json(Client& client, const std::string& url, std::string json, u64 limit, std::string& out, const std::function<bool()>& stop);
 Response get_text(Client& client, const std::string& url, u64 limit, std::string& out, const std::function<bool()>& stop);
 
 inline constexpr int kConnectSeconds = 20, kStallSeconds = 30;

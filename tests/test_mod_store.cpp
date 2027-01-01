@@ -132,6 +132,33 @@ TEST(store_versions_compared) {
     CHECK(newer("99999999999999999999999.1", "3"));
 }
 
+TEST(store_ratings_read) {
+    const auto read = [](const std::string& more) { return store::parse_store("{\"mods\":[" + entry(more) + "]}").at(0); };
+    CHECK(read("").votes == -1); // (a site without ratings, and the list kept by an older game)
+    const Mod rated = read(R"(,"votes":12,"rating":4.5,"rating_score":4.17)"), none = read(R"(,"votes":0)");
+    CHECK(rated.votes == 12 && rated.rating == 4.5f && rated.score == 4.17);
+    CHECK(none.votes == 0 && none.rating == 0 && none.score == 0);
+    CHECK(read(R"(,"votes":3,"rating":99)").votes == 0);
+    CHECK(read(R"(,"votes":"many","rating":4)").votes == -1);
+    for (const Mod& m : {rated, none, read("")}) {
+        const Mod again = store::parse_store(store::write_store({m})).at(0);
+        CHECK(again.votes == m.votes && again.rating == m.rating && again.score == m.score);
+    }
+    CHECK(store::stars_text(4.5f) == "4.5" && store::stars_text(4) == "4" && store::votes_text(1) == "1 vote" && store::votes_text(1200) == "1,200 votes");
+}
+
+TEST(store_votes_kept_and_keys) {
+    store::Votes v;
+    v.secret = store::new_secret(), v.given = {{"bmw-m3", 4}, {"route-11", 1}};
+    CHECK(store::good_sha256(v.secret) && v.secret != store::new_secret());
+    const store::Votes again = store::read_votes(store::write_votes(v));
+    CHECK(again.secret == v.secret && again.given == v.given);
+    CHECK(store::read_votes("").secret.empty() && store::read_votes("{}").secret.empty() && store::read_votes(R"({"secret":"x"})").secret.empty());
+    // A key for each mod, always the same one, which does not show the secret.
+    const std::string a = store::voter_key(v.secret, "bmw-m3");
+    CHECK(store::good_sha256(a) && a == store::voter_key(v.secret, "bmw-m3") && a != store::voter_key(v.secret, "route-11") && a != store::voter_key(store::new_secret(), "bmw-m3") && a != v.secret);
+}
+
 TEST(store_search_and_sort) {
     std::vector<Mod> mods(4);
     for (Mod& m : mods) m.type = store::Type::Cars;
@@ -145,6 +172,9 @@ TEST(store_search_and_sort) {
     CHECK(store::choose(mods, store::Type::Cars, Sort::Newest, "") == (V{3, 1, 0}));
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "") == (V{3, 1, 0}));
     CHECK(store::choose(mods, store::Type::Cars, Sort::Size, "") == (V{0, 3, 1}));
+    CHECK(store::choose(mods, store::Type::Cars, Sort::Oldest, "") == (V{0, 1, 3}));
+    mods[0].score = 3.75, mods[1].score = 0, mods[3].score = 4.2;
+    CHECK(store::choose(mods, store::Type::Cars, Sort::Rated, "") == (V{3, 0, 1}));
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "citroen") == (V{0}));
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "  gtr  bmw ") == (V{1}));
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "ALICE") == (V{1}));
@@ -345,6 +375,7 @@ public:
     };
     std::map<std::string, Answer> answers;
     std::atomic<int> asked{0}, ranged{0};
+    std::string posted; // the last POST, whole (read once its answer is here)
     std::string address;
 
     Site() {
@@ -377,6 +408,17 @@ private:
             in.append(part, size_t(n));
         }
         ++asked;
+        {
+            // (a body, once its headers are here)
+            const size_t length = in.find("Content-Length: "), body = in.find("\r\n\r\n") + 4;
+            const size_t wanted = length == std::string::npos ? 0 : size_t(std::atoll(in.c_str() + length + 16));
+            while (in.size() < body + wanted) {
+                const ssize_t n = ::recv(c, part, sizeof part, 0);
+                if (n <= 0) return;
+                in.append(part, size_t(n));
+            }
+            if (in.rfind("POST ", 0) == 0) posted = in;
+        }
         const size_t from = in.find(' ') + 1;
         const auto it = answers.find(in.substr(from, in.find(' ', from) - from));
         Answer none{404, R"({"error":"not found"})", "", 0, 0, 0};
@@ -613,6 +655,55 @@ TEST(store_lists_pages_and_goes_offline) {
     t.store->open_saved(true);
     CHECK(t.until([&] { return t.store->list() == store::Store::List::Failed; }));
     CHECK(t.store->list_error().find("online") != std::string::npos);
+}
+
+TEST(store_votes_reach_the_site) {
+    if (no_curl()) return;
+    Rig t("votes");
+    t.site.answers["/api/v1/store/gt4r"] = {200, "{\"mods\":[" + entry(",\"votes\":0") + "]}", "", 0, 0, 0};
+    t.store->refresh();
+    CHECK(t.until([&] { return !t.store->loading(); }));
+    CHECK(t.store->rates() && t.store->vote("bmw-m3").stars == 0 && !fs::exists(t.dir / "mod-store-votes.json"));
+    const Mod mod = *t.store->find("bmw-m3");
+    const std::string rating = "/api/v1/mods/gt4r/bmw-m3/rating";
+    const auto give = [&](int stars) {
+        t.store->rate(mod, stars);
+        CHECK(t.store->vote("bmw-m3").sending);
+        t.store->rate(mod, 1); // (one at a time)
+        CHECK(t.until([&] { return !t.store->vote("bmw-m3").sending; }));
+        return t.store->vote("bmw-m3");
+    };
+    const auto key = [&] { return t.site.posted.substr(t.site.posted.find("\"voter\":\"") + 9, 64); };
+    t.site.answers[rating] = {200, R"({"rating":4,"votes":3,"rating_score":3.69,"yours":4,"own":false})", "", 0, 0, 0};
+    store::Store::Vote v = give(4);
+    CHECK(v.sent && v.stars == 4 && v.error.empty());
+    CHECK(t.site.posted.find("Content-Type: application/json\r\n") != std::string::npos && t.site.posted.find("{\"stars\":4,\"voter\":\"") != std::string::npos);
+    CHECK(t.store->find("bmw-m3")->votes == 3 && t.store->find("bmw-m3")->rating == 4 && t.store->find("bmw-m3")->score == 3.69);
+    const std::string first = key();
+    CHECK(store::good_sha256(first) && host::read_text(t.data + "mod-store-votes.json")->find(first) == std::string::npos);
+    // The next start: the same player, who may vote anew; what the site refuses leaves the vote as it was.
+    t.open();
+    t.store->open_saved(false);
+    CHECK(t.until([&] { return t.store->list() == store::Store::List::Ready; }));
+    CHECK(t.store->vote("bmw-m3").stars == 4);
+    t.site.answers[rating] = {429, R"({"error":"Too many ratings from your connection"})", "", 0, 0, 0};
+    v = give(2);
+    CHECK(!v.sent && v.stars == 4 && v.error == "Too many ratings from your connection.");
+    CHECK(key() == first);
+    for (const int status : {404, 500}) {
+        t.site.answers[rating].status = status;
+        v = give(2);
+        CHECK(!v.sent && v.stars == 4 && !v.error.empty());
+    }
+    t.site.answers[rating] = {200, "<html>", "", 0, 0, 0};
+    CHECK(!give(2).sent);
+    t.site.answers[rating] = {200, R"({"votes":2,"rating":5,"rating_score":3.93,"yours":0})", "", 0, 0, 0};
+    v = give(0);
+    CHECK(v.sent && v.stars == 0 && t.store->find("bmw-m3")->votes == 2);
+    CHECK(key() == first);
+    t.site.stop();
+    v = give(5);
+    CHECK(!v.sent && v.stars == 0 && v.error.find("online") != std::string::npos);
 }
 
 TEST(store_pictures_that_are_missing_do_no_harm) {

@@ -815,8 +815,12 @@ game. It needs an internet connection. The mods are made by players and are not 
   from one to the next. The last tab is what you have installed.
 - **Cards:** the panel beside them shows the mod under the cursor. Cross opens its page, with its pictures, full description and web
   page. Square installs it, or updates or cancels it.
-- **Order and search:** Select changes the order (most downloaded, newest, name, largest). Start looks for a word in the names, makers
+- **Order and search:** Select changes the order (newest, highest rated, most popular, name, oldest, largest). Start looks for a word in the names, makers
   and authors of every kind. On a phone or with a pad the game's own keyboard opens.
+- **Stars:** each mod shows the average of its ratings in half stars, and how many there are. To give yours, open a mod and choose **Your
+  rating**: left and right choose 1 to 5 stars and Cross saves them, or press a star with the mouse or a finger. You can change it or take it
+  back. The site is not told who you are: it gets a number made for this mod from a random one in your data folder. Keep
+  `mod-store-votes.json` with your data to keep your votes.
 - **Mouse and touch:** press a card, the tabs, the buttons over the cards or the hints under them. The wheel, or a finger, moves the
   cards.
 - **Installing:** a bar shows the download. You can leave the store meanwhile, and several mods wait in a line. A downloaded mod is

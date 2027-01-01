@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 namespace gt4r::http {
 
@@ -16,11 +17,15 @@ bool allowed(const std::string& url) {
 }
 
 Response get_text(Client& client, const std::string& url, u64 limit, std::string& out, const std::function<bool()>& stop) {
+    return post_json(client, url, {}, limit, out, stop);
+}
+
+Response post_json(Client& client, const std::string& url, std::string json, u64 limit, std::string& out, const std::function<bool()>& stop) {
     out.clear();
     Request r;
-    r.url = url, r.limit = limit, r.stop = stop;
+    r.url = url, r.post = std::move(json), r.limit = limit, r.stop = stop;
     r.sink = [&out](ByteSpan b) { return out.append(reinterpret_cast<const char*>(b.data()), b.size()), true; };
-    return client.get(r);
+    return client.ask(r);
 }
 
 namespace detail {

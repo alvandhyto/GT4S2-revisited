@@ -7,11 +7,13 @@ import android.util.SparseArray;
 import android.view.InputDevice;
 
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 import javax.net.ssl.SSLException;
@@ -70,8 +72,8 @@ public class GT4Activity extends GT3Activity {
         }
     }
 
-    /** Asks for a page and waits for the answer's headers; its number, for the methods below. */
-    public int storeOpen(String url, String agent, long from, int connectMs, int readMs) {
+    /** Asks for a page, or sends it a JSON text (post, "" none), and waits for the answer's headers; its number, for the methods below. */
+    public int storeOpen(String url, String agent, long from, int connectMs, int readMs, String post) {
         StorePage page = new StorePage();
         int id;
         synchronized (storePages) {
@@ -86,6 +88,15 @@ public class GT4Activity extends GT3Activity {
             c.setRequestProperty("User-Agent", agent);
             c.setRequestProperty("Accept-Encoding", "identity"); // (the length told is the file's)
             if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+            if (!post.isEmpty()) {
+                byte[] body = post.getBytes(StandardCharsets.UTF_8);
+                c.setDoOutput(true); // (POST)
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setFixedLengthStreamingMode(body.length);
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(body);
+                }
+            }
             int status = c.getResponseCode();
             String cursor = c.getHeaderField("x-gtmods-next-cursor");
             page.in = status < 400 ? c.getInputStream() : c.getErrorStream();

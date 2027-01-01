@@ -54,7 +54,7 @@ struct Client::Impl {
 Client::Client() : impl_(std::make_unique<Impl>()) {}
 Client::~Client() = default;
 
-Response Client::get(const Request& r) {
+Response Client::ask(const Request& r) {
     Response out;
     if (!allowed(r.url)) return out.error = "Not an address of the store.", out;
     detail::Receiver receiver(r, out);
@@ -75,11 +75,13 @@ Response Client::get(const Request& r) {
     path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
     const Handle connection(WinHttpConnect(impl_->session.h, host.c_str(), parts.nPort, 0));
     if (!connection.h) return failed();
-    const Handle request(WinHttpOpenRequest(connection.h, L"GET", path.empty() ? L"/" : path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+    const Handle request(WinHttpOpenRequest(connection.h, r.post.empty() ? L"GET" : L"POST", path.empty() ? L"/" : path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                             parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
     if (!request.h) return failed();
     const std::wstring range = L"Range: bytes=" + std::to_wstring(r.from) + L"-";
-    if (!WinHttpSendRequest(request.h, r.from ? range.c_str() : WINHTTP_NO_ADDITIONAL_HEADERS, r.from ? DWORD(-1) : 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+    const std::wstring headers = !r.post.empty() ? L"Content-Type: application/json" : r.from ? range : L"";
+    if (!WinHttpSendRequest(request.h, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), headers.empty() ? 0 : DWORD(-1),
+                            r.post.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(r.post.data()), DWORD(r.post.size()), DWORD(r.post.size()), 0) ||
         !WinHttpReceiveResponse(request.h, nullptr))
         return failed();
     DWORD status = 0, size = sizeof status;

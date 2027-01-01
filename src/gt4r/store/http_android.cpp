@@ -17,11 +17,11 @@ namespace {
 
 using gt3r::platform::with_activity_method;
 
-int open(const std::string& url, u64 from) {
-    return with_activity_method("storeOpen", "(Ljava/lang/String;Ljava/lang/String;JII)I", [&](JNIEnv* env, jobject act, jmethodID m) {
-        jstring u = env->NewStringUTF(url.c_str()), a = env->NewStringUTF(kUserAgent);
-        const int id = env->CallIntMethod(act, m, u, a, jlong(from), jint(kConnectSeconds * 1000), jint(kStallSeconds * 1000));
-        env->DeleteLocalRef(a), env->DeleteLocalRef(u);
+int open(const std::string& url, u64 from, const std::string& post) {
+    return with_activity_method("storeOpen", "(Ljava/lang/String;Ljava/lang/String;JIILjava/lang/String;)I", [&](JNIEnv* env, jobject act, jmethodID m) {
+        jstring u = env->NewStringUTF(url.c_str()), a = env->NewStringUTF(kUserAgent), p = env->NewStringUTF(post.c_str());
+        const int id = env->CallIntMethod(act, m, u, a, jlong(from), jint(kConnectSeconds * 1000), jint(kStallSeconds * 1000), p);
+        env->DeleteLocalRef(p), env->DeleteLocalRef(a), env->DeleteLocalRef(u);
         return id;
     });
 }
@@ -52,11 +52,11 @@ struct Client::Impl {};
 Client::Client() = default;
 Client::~Client() = default;
 
-Response Client::get(const Request& r) {
+Response Client::ask(const Request& r) {
     Response out;
     if (!allowed(r.url)) return out.error = "Not an address of the store.", out;
     detail::Receiver receiver(r, out);
-    const int id = open(r.url, r.from); // (waits for the answer's headers)
+    const int id = open(r.url, r.from, r.post); // (waits for the answer's headers)
     // "status length cursor", or "" and the error
     const std::string head = word("storeHead", id);
     if (!head.empty()) {

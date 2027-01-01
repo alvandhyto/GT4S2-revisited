@@ -43,20 +43,26 @@ struct Client::Impl {};
 Client::Client() = default;
 Client::~Client() = default;
 
-Response Client::get(const Request& r) {
+Response Client::ask(const Request& r) {
     using Clock = std::chrono::steady_clock;
     Response out;
     if (!allowed(r.url)) return out.error = "Not an address of the store.", out;
     detail::Receiver receiver(r, out);
     const auto end = [&](const char* why) { return receiver.finish(why), out; };
     constexpr const char* kLost = "The site cannot be reached. Is this device online?";
-    const Ref<CFStringRef> address = text(r.url), get = text("GET"), agent_key = text("User-Agent"), agent = text(kUserAgent), range_key = text("Range"),
+    const Ref<CFStringRef> address = text(r.url), verb = text(r.post.empty() ? "GET" : "POST"), agent_key = text("User-Agent"), agent = text(kUserAgent), range_key = text("Range"),
                            range = text("bytes=" + std::to_string(r.from) + "-");
     const Ref<CFURLRef> url(CFURLCreateWithString(nullptr, address.v, nullptr));
     if (!url.v) return end(kLost);
-    const Ref<CFHTTPMessageRef> request(CFHTTPMessageCreateRequest(nullptr, get.v, url.v, kCFHTTPVersion1_1));
+    const Ref<CFHTTPMessageRef> request(CFHTTPMessageCreateRequest(nullptr, verb.v, url.v, kCFHTTPVersion1_1));
     CFHTTPMessageSetHeaderFieldValue(request.v, agent_key.v, agent.v);
     if (r.from) CFHTTPMessageSetHeaderFieldValue(request.v, range_key.v, range.v);
+    if (!r.post.empty()) {
+        const Ref<CFStringRef> type_key = text("Content-Type"), type = text("application/json");
+        const Ref<CFDataRef> body(CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(r.post.data()), CFIndex(r.post.size())));
+        CFHTTPMessageSetHeaderFieldValue(request.v, type_key.v, type.v);
+        CFHTTPMessageSetBody(request.v, body.v);
+    }
     const Ref<CFReadStreamRef> stream(CFReadStreamCreateForHTTPRequest(nullptr, request.v));
     if (!stream.v) return end(kLost);
     CFReadStreamSetProperty(stream.v, kCFStreamPropertyHTTPShouldAutoredirect, kCFBooleanTrue);
