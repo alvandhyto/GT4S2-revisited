@@ -103,11 +103,12 @@ TEST(mod_car_package_format) {
     p.files[0].data.resize(1);
     for (const char* name : {"file.glb", "menu.glb", "race.glb", "day.glb", "eve.glb", "night.glb", "thumb.png", "picture.png", "logo.png", "turning.png",
                              "front.png", "rear.png", "front_turning.png", "rear_turning.png", "engine.engn", "exhaust.engn", "sports.engn", "semi.engn",
-                             "racing.engn", "turbo.wav", "blow_off.ogg", "whine.flac", "pop.wav", "pop2.wav"})
+                             "racing.engn", "turbo.wav", "blow_off.ogg", "whine.flac", "pop.wav", "pop2.wav", "speed.png", "rpm.png", "gear.png", "time.png",
+                             "lap.png"})
         p.files.push_back({name, {3}});
     Bytes all = serialize_mod_package(p);
     const auto parsed = net::parse_package(all);
-    CHECK(parsed && parsed->files.size() == 26 && serialize_mod_package(*parsed) == all); // (six tire pictures: both axles', each axle's own; ten sounds)
+    CHECK(parsed && parsed->files.size() == 31 && serialize_mod_package(*parsed) == all); // (six tire pictures: both axles', each axle's own; ten sounds; a dash's five of digits)
     refused("extra.png", 1);
     all.push_back(0);
     CHECK(!net::parse_package(all));
@@ -177,6 +178,22 @@ TEST(mod_car_package) {
     }
     write(mod / "images" / "front_turning.png", "not a PNG");
     CHECK(!net::build_package(*axles, "axles", &why) && why.find("front_turning.png") != std::string::npos);
+    // The digits' pictures of a dash and a lap box, a shared one once; the other side wants them all.
+    const auto dash_ini = mod / "cars" / "dash.ini";
+    write(dash_ini, "[car]\nlabel = dash\nname = Dash\ndonor = nsx_r_02\n[model]\nfile = models/dash.glb\n[dash]\ndigits = images/digits.png\n"
+                    "gear_digit = gear\n[lap_box]\ndigits = images/box.png\nlap_digits = lap\n");
+    for (const char* name : {"digits.png", "box.png"}) gt3r::write_host_file((mod / "images" / name).string(), picture(704, 96));
+    fs::create_directories(mod / "models");
+    fs::copy_file(fs::path(GT4R_SOURCE_DIR) / "docs/examples/example-car-body/models/example_wedge.glb", mod / "models" / "dash.glb");
+    const auto dash = open_db(*disc, "fast\t" + dash_ini.string() + "\n");
+    const auto dash_blob = net::build_package(*dash, "dash", &why);
+    const auto dash_p = dash_blob ? net::parse_package(*dash_blob, &why) : std::nullopt;
+    CHECK(dash_p && dash_p->files.size() == 4 && net::validate_package(*dash_p, *other, "dash", &why));
+    if (dash_p) {
+        auto missing = *dash_p;
+        std::erase_if(missing.files, [](const auto& f) { return f.path == "images/box.png"; });
+        CHECK(!net::validate_package(missing, *other, "dash", &why));
+    }
     const auto clash_ini = mod / "cars" / "clash.ini";
     write(clash_ini, "[car]\nlabel = clash\nname = Clash\ndonor = nsx_r_02\n[model]\ntire_front = images/front.png\ntire_rear = images/Front.png\n");
     const auto clash = open_db(*disc, "fast\t" + clash_ini.string() + "\n");

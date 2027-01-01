@@ -22,6 +22,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **New car rules for the host**: minimum and maximum weight, drivetrain (RWD, FWD, AWD, 2WD, or by engine place: FR, FF, MR, RR) and the most front and rear downforce, under Race Rules > Car rules. Garage cars count with their parts and settings. Players on an older version do not see these rules, but the host's game still keeps a car that breaks them from starting
 
 ### Mods
+- **Working dashboards and lap boxes for mod cars**: needles, digital speed, revs and gear, a bar rev counter, a shift light, and a separate box with the lap's time and number ([how to make one](MODDING.md#dash-and-lap_box-working-gauges)). Seen in Spec II's Interior Camera, in your own cameras and from outside; the usual in-car view draws no car, so no dash
 - **A mod's ZIP can be dropped on any R-Spec menu**, not only on Settings
 - **The Mods page counts a mod's courses**, and a mod's own page says where each one is in Arcade and Gran Turismo mode ("World Circuits, at the end")
 - **A track mod with a wrong picture path can be hosted online**: the picture is left out, where it used to be an error for the host

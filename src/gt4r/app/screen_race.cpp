@@ -4009,6 +4009,7 @@ public:
         if (picture_held_) world_->set_dissolve(picture_freeze_, 1.0f, true), picture_freeze_ = false;
         else world_->set_dissolve(snapshot_, dissolve_weight * dissolve_weight, replaying_ || menu_scene_ || mount_ == kTvView || start_camera_.active() || opening_tv() || dissolve_total_ > 0 || pit_shows_ != PitView::None || (pit_views() && world_->pit_stage(focus()) != 0)), snapshot_ = false;
         world_->set_cars_hidden(pose.cars_hidden);
+        world_->set_dash_laps(shown_flow());
         // The passes of the views the player does not drive in (the race's play mode 1 .. 4).
         race::EffectView fx;
         fx.replay = replaying_ || watched_ || demonstrating() || menu_scene_;
@@ -6479,6 +6480,7 @@ public:
             last_frame_ns_ = 0;
             return;
         }
+        if (hud_) race_->world().set_dash_mph(hud_->mph()); // (also with the race display hidden)
         if (license_page() && !prologue_hud_) {
             // The test's results page: the race in its live inset (the movie's picture, 300 x 225 at
             // its scale; it starts over the whole picture and shrinks into place) on black.

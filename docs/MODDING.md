@@ -21,6 +21,7 @@ different is how *this* game reads it.
 | PCSX2 texture packs | `replacements/` | [PCSX2 texture packs](#pcsx2-texture-packs) |
 | New cars | `cars/` | [Mod cars](#mod-cars) |
 | The parts a mod car comes with, and the parts its owner can buy | `cars/` | [`[parts]`](#parts-the-parts-a-car-comes-with-and-can-buy) |
+| A mod car's working gauges and lap box | `cars/` | [`[dash]` and `[lap_box]`](#dash-and-lap_box-working-gauges) |
 | Liveries and paint colors | `liveries/` | [Liveries](#liveries) |
 | New makers and dealers | `makers/` | [Mod makers](#mod-makers) |
 | New wheels at GT Auto | `wheels/` | [Mod wheels](#mod-wheels) |
@@ -428,6 +429,83 @@ backfire_2 = sounds/pop2.wav         ; optional: a second pop; each time the gam
   turbo make it likelier, a weak car never does it); `backfire` changes the sound only.
 - On Spec II your own car's whistle and valve are heard from the in-car views only: the disc's mix has them at 0 in the chase view.
 - `[sounds]` wins over `[powertrain] sound_id`. A file that is missing or cannot be read gives a warning and the usual sound.
+
+### [dash] and [lap_box]: working gauges
+
+**Needs a version newer than 1.2.0.** Older versions ignore these sections and draw the gauges standing still.
+
+A car with a body of its own can have gauges that work. Every gauge follows the same three steps:
+
+1. In your 3D program, make the part that moves or lights up **its own object**, with a name without spaces.
+2. Export the `.glb`. The dial's face, the screen and the case stay part of the body.
+3. Name the object in the car's `.ini`, as below. Use any of them, in any mix.
+
+**Needle: revs or speed.** Name the objects `tach_needle` and `speed_needle`, modeled pointing at 0.
+
+```ini
+[dash]
+tach_pivot = 0.36 0.82 0.55   ; the middle of the hub: x left, y up, z forward, in metres
+tach_axis = 0 0.26 -0.97      ; the way the dial faces, toward the driver (0 0 -1: straight back)
+tach_sweep_deg = -270         ; from 0 to the last number; negative: clockwise
+tach_max = 9000               ; the last number on the dial
+speed_pivot = 0.24 0.82 0.55
+speed_axis = 0 0.26 -0.97
+speed_sweep_deg = -270
+speed_max = 180
+speed_units = mph             ; kmh, mph, or player (the player's own choice; for digits only)
+```
+
+From Blender (car facing -Y): x is X, y is Z, z is minus Y.
+
+**Dial with uneven numbers.** List `reading:degrees` in place of the sweep and the max:
+
+```ini
+tach_points = 0:0 3000:-50 6000:-140 9000:-240
+```
+
+**Digital speed, revs and gear.** Make one PNG of 11 equal cells side by side, `0 1 2 3 4 5 6 7 8 9 N` (704 x 96 works well), and one flat rectangle for
+each digit, its UV map filling the whole square. List them left to right:
+
+```ini
+digits = images/digits.png
+speed_digits = speed_1 speed_2 speed_3
+rpm_digits = rpm_1 rpm_2 rpm_3 rpm_4 rpm_5
+gear_digit = gear
+gear_reverse = gear_r         ; optional: an R of its own, shown in reverse
+```
+
+**Bar rev counter.** One object for each segment, from the first to light to the last:
+
+```ini
+tach_bar = bar_01 bar_02 bar_03 bar_04 bar_05 bar_06
+tach_bar_range = 2000 8000    ; the revs of the first and the last
+```
+
+**Shift light.**
+
+```ini
+shift_light = shift
+shift_rpm = 8200
+shift_blink = yes             ; no: stays on
+```
+
+**Lap box**, like a Racelogic box: the lap's time and number, with digits as above. The colon, the point and the word "Lap" are part of your model:
+
+```ini
+[lap_box]
+digits = images/box.png
+time_format = m:ss.t          ; also m:ss, m:ss.tt, m:ss.ttt, or mm: for two places of minutes
+time_digits = time_m time_s1 time_s2 time_t
+lap_digits = lap_1 lap_2
+```
+
+**Backlight.** Digits, bars and the shift light glow by themselves. For a dial face or a needle, give it a material with `light` in its name, such as
+`dial_light`: black areas stay black, the marks glow. It is on day and night; for a backlight after dark only, use it just in a second model,
+`[model] night = models/my_car_night.glb`. Pick darker colors, as lamps show about twice as bright in a race.
+
+**Where it is seen.** The usual in-car view draws no car, so no dash. It is seen in Spec II's Interior Camera, in a camera of your own set to *Driver's seat*
+with the car shown, and from outside. The [full guide](DASH_MODS.md) has every setting, uneven dials, backlight and a list of what to check when
+something looks wrong, and [example-car-dash](examples/example-car-dash) is a finished car to copy.
 
 ### [dealer]
 
