@@ -516,16 +516,15 @@ NativePage::Look Creator::look(Panel& p) {
     Details d(*this, p, app_.ui(), {0, 0, 400, 400});
     d.words = &words;
     d.fill();
-    // (a choice's or a slider's control stands where the window does: a page with one has the window for a picture only, and not
-    // while the cursor is on the control)
-    const auto control = [](const PageRow& r) { return r.kind == PageRow::Kind::Choice || r.kind == PageRow::Kind::Slider; };
-    const int at = p.rows.selected;
-    const bool controls = std::any_of(p.rows.rows.begin(), p.rows.rows.end(), control);
-    const bool on_control = at >= 0 && at < int(p.rows.rows.size()) && control(p.rows.rows[size_t(at)]);
+    // (a choice's or a slider's control and the rows' values stand where the window does: a page with a control has no window.
+    // The page before it, where the event or the car is chosen, shows its picture and facts)
+    const bool controls = std::any_of(p.rows.rows.begin(), p.rows.rows.end(), [](const PageRow& r) {
+        return r.kind == PageRow::Kind::Choice || r.kind == PageRow::Kind::Slider;
+    });
     // (words that do not fit under the picture take its place: the facts matter more than the view)
-    if (!controls && words.lines.size() > size_t(menu::rspec::kPictureLines)) words.car.clear(), words.course.clear();
-    l.aside.words = words.car.empty() && words.course.empty(), l.aside.over = controls;
-    l.aside.shown = !(l.aside.words ? controls : on_control) && (!words.name.empty() || !words.lines.empty());
+    if (words.lines.size() > size_t(menu::rspec::kPictureLines)) words.car.clear(), words.course.clear();
+    l.aside.words = words.car.empty() && words.course.empty();
+    l.aside.shown = !controls && (!words.name.empty() || !words.lines.empty());
     l.aside.name = std::move(words.name);
     const size_t room = size_t(l.aside.words ? menu::rspec::kAsideLines : menu::rspec::kPictureLines);
     if (words.lines.size() > room) words.lines.resize(room), words.lines.back() = "...";
