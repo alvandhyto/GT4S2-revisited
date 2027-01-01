@@ -9,7 +9,6 @@
 #include "app/text_keyboard.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <optional>
 
@@ -24,6 +23,7 @@ using menu::KeyboardKey;
 KeyboardKey key_of(const TextKeyboard::Cap& cap) {
     switch (cap.key) {
     case TextKeyboard::kShift: return {KeyboardKey::Shift};
+    case TextKeyboard::kSymbols: return {KeyboardKey::Symbols};
     case TextKeyboard::kSpace: return {KeyboardKey::Space};
     case TextKeyboard::kDelete: return {KeyboardKey::Delete};
     case TextKeyboard::kPaste: return {KeyboardKey::Paste};
@@ -47,11 +47,11 @@ public:
         return menu::kKeyboardRows;
     }
 
-    bool draw(Ui& ui, const std::string& title, const std::string& done, const std::string& text, bool upper, int focus, Caps& caps) override {
+    bool draw(Ui& ui, const std::string& title, const std::string& done, const std::string& text, bool, int focus, Caps& caps) override {
         // (Another keyboard, or another disc, since this one was arranged: its page again.)
         const bool number = std::none_of(caps.begin(), caps.end(), [](const TextKeyboard::Cap& c) { return c.key == TextKeyboard::kShift; });
         if (!ready() || !build(caps, number)) return false;
-        show(title, done, text, upper, focus, caps);
+        show(title, done, text, focus, caps);
         // As the menus' pages are drawn; larger under a finger.
         const float room = ui.height() - 24, scale = ui.touch() ? std::min({1.1f, (ui.width() - 24) / menu::kKeyboardW, room / menu::kKeyboardH}) : float(Ui::kHeight) / 480.0f;
         const float x = ui.width() / 2 - (menu::kKeyboardX + menu::kKeyboardW / 2) * scale;
@@ -111,7 +111,7 @@ private:
         return page_ != nullptr;
     }
 
-    void show(const std::string& title, const std::string& done, const std::string& text, bool upper, int focus, const Caps& caps) {
+    void show(const std::string& title, const std::string& done, const std::string& text, int focus, const Caps& caps) {
         const auto put = [](LiveWidget& w, const char* name, const std::string& s) { w.set_property(name, script::Value::string(menu::LobbyPage::plain(s))); };
         const std::shared_ptr<LiveWidget> board = page_->child("Keyboard"), input = board->child("input");
         put(*board->child("name"), "text", title);
@@ -123,12 +123,13 @@ private:
             std::string words;
             switch (cap.key) {
             case TextKeyboard::kShift: words = "Caps"; break;
+            case TextKeyboard::kSymbols: words = cap.shown == 'A' ? "ABC" : "!@#"; break;
             case TextKeyboard::kSpace: words = "Space"; break;
             case TextKeyboard::kDelete: break; // (its picture's arrow)
             case TextKeyboard::kPaste: words = "Paste"; break;
             case TextKeyboard::kCancel: words = "Cancel"; break;
             case TextKeyboard::kDone: words = done; break;
-            default: words = std::string(1, upper ? char(std::toupper(static_cast<unsigned char>(cap.c))) : cap.c); break;
+            default: words = std::string(1, cap.shown); break; // (its capital or its sign, as it stands)
             }
             const std::shared_ptr<LiveWidget> key = board->child("key_" + std::to_string(i));
             const bool chosen = int(i) == focus;

@@ -75,12 +75,12 @@ KeyboardSpot keyboard_spot(const KeyboardKey& key, bool number) {
     case K::Delete: return at(328, 0, kLong);
     case K::Paste: return at(328, 1, kLong);
     case K::Done: return {336, kTop + 2 * kKeyboardPitch, 64, 62, 2, 2};
-    case K::Shift: return at(kLeft, 4, kLong - 2); // (the sign after it starts on the letters' pitch)
+    case K::Shift: return at(kLeft, 4, kLong - 2); // (the signs' key after it starts on the letters' pitch)
+    case K::Symbols: return at(80, 4, 62);
     case K::Space: return at(144, 4, 182);
     case K::Cancel: return at(328, 4, kLong);
     case K::Char: break;
     }
-    if (key.c == '[' || key.c == ']') return at(key.c == '[' ? 80.0f : 112.0f, 4, kKeyboardPitch);
     static constexpr std::pair<std::string_view, float> kRows[] = {{"1234567890", 0}, {"qwertyuiop", 0}, {"asdfghjkl-", 8}, {"zxcvbnm.:_", 24}};
     for (int row = 0; row < 4; ++row)
         if (const size_t i = kRows[row].first.find(key.c); i != std::string_view::npos) return at(kLeft + kRows[row].second + float(i) * kKeyboardPitch, row, kKeyboardPitch);

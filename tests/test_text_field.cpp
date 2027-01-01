@@ -148,3 +148,34 @@ TEST(achievement_rows_tabs_and_states) {
     rows::add(page, list, rows::kUnlocked, false);
     CHECK(page.rows.size() == 2 && page.rows[1].value == "Unlocked   1 pt");
 }
+
+// The signs' key: every one of them can be typed without a real keyboard, in any text field.
+TEST(text_field_types_symbols) {
+    Page page;
+    CHECK(page.renderer != nullptr);
+    if (!page.renderer) return;
+    gt3r::Ui ui(page.renderer);
+    for (const TextField::Layout layout : {TextField::Layout::Text, TextField::Layout::Password}) {
+        TextField f;
+        f.open("Title", "Done", "", false, layout, true);
+        const gt3r::MenuInput none;
+        CHECK(f.update(nullptr, none, {}) == Result::None);
+        f.draw(ui);
+        float x = 0, y = 0;
+        CHECK(first_key(f, x, y));
+        // Each place of the keyboard pressed in turn until the first key types its sign: that place is the signs' key.
+        bool found = false;
+        for (float ky = 200; ky < 360 && !found; ky += 6)
+            for (float kx = 100; kx < 540 && !found; kx += 12) {
+                TextField g;
+                g.open("Title", "Done", "", false, layout, true);
+                (void)g.update(nullptr, none, {});
+                g.draw(ui);
+                if (!g.keyboard().clickable(kx, ky) || g.update(nullptr, none, {{Action::Kind::Click, kx, ky}}) != Result::None) continue;
+                g.text.clear();
+                (void)g.update(nullptr, none, {{Action::Kind::Click, x, y}});
+                found = g.text == "!";
+            }
+        CHECK(found);
+    }
+}

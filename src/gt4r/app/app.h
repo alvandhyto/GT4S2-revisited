@@ -530,6 +530,7 @@ private:
     std::unique_ptr<gt3r::render::GpuContext> gpu_;
     std::unique_ptr<Ui> ui_;
     gt3r::MenuDevices menu_devices_;
+    gt3r::MenuDevice page_device_ = gt3r::MenuDevice::Auto; // (layout_ui: the one the app's own pages are laid out for)
     double menu_dt_ = 0;
     std::unique_ptr<gt3r::InputManager> input_;
     std::unique_ptr<gt3r::AudioEngine> audio_;

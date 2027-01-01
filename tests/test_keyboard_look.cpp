@@ -17,8 +17,8 @@ namespace {
 
 std::vector<KeyboardKey> keys(bool number) {
     std::vector<KeyboardKey> out;
-    for (const char c : std::string(number ? "1234567890" : "1234567890qwertyuiopasdfghjkl-zxcvbnm.:_[]")) out.push_back({KeyboardKey::Char, c});
-    if (!number) out.push_back({KeyboardKey::Shift, 0}), out.push_back({KeyboardKey::Space, 0});
+    for (const char c : std::string(number ? "1234567890" : "1234567890qwertyuiopasdfghjkl-zxcvbnm.:_")) out.push_back({KeyboardKey::Char, c});
+    if (!number) out.push_back({KeyboardKey::Shift, 0}), out.push_back({KeyboardKey::Symbols, 0}), out.push_back({KeyboardKey::Space, 0});
     for (const auto k : {KeyboardKey::Delete, KeyboardKey::Paste, KeyboardKey::Cancel, KeyboardKey::Done}) out.push_back({k, 0});
     return out;
 }

@@ -299,7 +299,9 @@ void App::layout_ui(bool game, bool view, bool landscape) {
         if (xr_) ww = pw, wh = ph;
 #endif
         const float scale = touch_ui_ && !gt3r::platform::is_mobile() ? float(ph) / 360 : SDL_GetWindowDisplayScale(window_);
-        const gt3r::MenuDevice device = menu_devices_.current(touch_ui_, input_->kind(0) != gt3r::DeviceKind::Keyboard);
+        // (The pages are larger for a controller than for a mouse: not from one to the other under a text being typed.)
+        if (!SDL_TextInputActive(window_) || page_device_ == gt3r::MenuDevice::Auto) page_device_ = menu_devices_.current(touch_ui_, input_->kind(0) != gt3r::DeviceKind::Keyboard);
+        const gt3r::MenuDevice device = page_device_;
         const SDL_FRect safe = touch_ui_ ? safe_area_window() : SDL_FRect{0, 0, float(ww), float(wh)};
         ui_->landscape_layout(pw, ph, ww, wh, safe, device, scale);
         return;
