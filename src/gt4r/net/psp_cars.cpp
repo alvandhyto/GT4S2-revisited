@@ -33,6 +33,13 @@ bool psp_patch_car(std::string_view label) { return std::binary_search(std::begi
 
 bool lm_patch_car(std::string_view label) { return std::binary_search(std::begin(kLmCars), std::end(kLmCars), label); }
 
+bool lm_only_car(std::string_view label) { return lm_patch_car(label) && !psp_patch_car(label); }
+
+bool same_lm_cars(SpecIIDisc a, SpecIIDisc b) {
+    const auto lm = [](SpecIIDisc d) { return d == SpecIIDisc::LmRestoration || d == SpecIIDisc::PspLm; };
+    return lm(a) == lm(b);
+}
+
 int car_version(std::string_view label, SpecIIDisc disc) {
     const bool psp = psp_patch_car(label), lm = lm_patch_car(label);
     const bool has_psp = disc == SpecIIDisc::PspCars || disc == SpecIIDisc::PspLm;

@@ -151,8 +151,11 @@ bool online_setup(App& app) {
     l.top_speed_of = [b](const net::CarChoice& c) { return b->top_speed(c); };
     online_mod_courses(app, l);
     online_mod_cars(app, l);
+    online_car_specs(app, l);
     return true;
 }
+
+const net::CarBuilder* online_builder() { return online_side().builder.get(); }
 
 void online_power_unit(const menu::GameState& g) {
     const menu::GameState::Unit u = g.power_unit();
@@ -274,6 +277,7 @@ public:
         if (!entered_) l.enter_sync(), entered_ = true;
         if (l.synced() && !told_) {
             told_ = true;
+            if (l.digest_car) choice_.digest = l.digest_car(choice_); // (the host's specifications may have come since)
             l.change([&](net::Member& m) { m.choice = choice_, m.sequence = 8, m.rules = rules_; });
         }
         if (host_ && l.count() >= players_) l.want_race(course_);

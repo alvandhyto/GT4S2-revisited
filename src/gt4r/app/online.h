@@ -31,6 +31,12 @@ net::Lobby::CourseId online_course_id(App& app, const std::string& label, bool t
 // The lobby's part for mod cars (online_mod_cars.cpp): ours described with their packages and offered, another player's that
 // this disc lacks fetched, checked and installed as a mod.
 void online_mod_cars(App& app, net::Lobby& lobby);
+// And for the cars only LM Restoration changes (online_car_specs.cpp): the host's specifications sent, and used here.
+void online_car_specs(App& app, net::Lobby& l);
+// A garage car as it stands by the host's specifications, while they are in use; any other is left as it is.
+void online_host_car(net::CarChoice& c);
+// The open disc's car builder (online_setup); null before.
+const net::CarBuilder* online_builder();
 // And for mod courses: which one a label is here, and the host's installed when this machine lacks it.
 void online_mod_courses(App& app, net::Lobby& l);
 

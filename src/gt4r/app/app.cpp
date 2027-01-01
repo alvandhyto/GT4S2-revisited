@@ -639,6 +639,7 @@ db::SpecDb* App::db() {
         try {
             db_ = std::make_shared<db::SpecDb>([vfs](const std::string& path) { return vfs->read(path); },
                                                [vfs](const std::string& dir) { return vfs->list_dir(dir); });
+            db_->set_rows(host_rows_);
             if (disc_ && disc_->info().game == Game::GT4) try { // (a mod car's maker by its name: the program's makers)
                     const std::shared_ptr<const gt3r::CoreImage> image = disc_->program_image();
                     const menu::ProgramTables names = menu::ProgramTables::of(image);

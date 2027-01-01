@@ -51,7 +51,9 @@ bool pump(std::vector<Machine*> all, const std::function<bool()>& done, int ms =
 struct Pair {
     Machine a, b;
     bool ok = false;
-    Pair() {
+    // `before`: what the machines' lobbies are given before they begin (our_disc, its functions).
+    explicit Pair(const std::function<void(net::Lobby& host, net::Lobby& guest)>& before = {}) {
+        if (before) before(a.lobby, b.lobby);
         Session::set_advertise_lan(false);
         std::string error;
         ok = test::on_free_port([&](u16 port) { return a.session.host(port, "One", "", 0, &error); });
@@ -433,6 +435,57 @@ TEST(net_lobby_lm_restoration_cars) {
             CHECK(x->lobby.patch_problem("nsx_r_02").empty() && x->lobby.car_problem(1).empty());
         }
     }
+}
+
+// The cars only LM Restoration changes race between discs of both makes once the host's specifications have come, on every
+// machine; the cars the PSP patch adds or changes go by the discs as before, and a guest of an older game holds the 11 back.
+TEST(net_lobby_host_specs) {
+    using D = net::SpecIIDisc;
+    net::Member m;
+    m.specs = std::string(64, 'c'), m.disc = D::Plain;
+    for (const bool host : {true, false}) {
+        const std::optional<net::Member> back = net::decode_member(net::encode_member(m, host));
+        CHECK(back && back->specs == m.specs);
+    }
+    struct Case {
+        D host, guest;
+        bool taken, both, psp; // the host's taken; may race: slr_mclaren_03, enzo_ferrari_02
+    };
+    for (const Case& c : {Case{D::LmRestoration, D::Plain, true, false, true}, Case{D::Plain, D::LmRestoration, true, false, true},
+                          Case{D::Plain, D::PspLm, true, false, false}, Case{D::PspLm, D::PspCars, true, true, true},
+                          Case{D::Plain, D::Plain, false, true, true}, Case{D::LmRestoration, D::PspLm, false, true, false}})
+        for (const bool older : {false, true}) {
+            const Bytes sent{1, 2, 3, 4};
+            Bytes came;
+            int used = 0, dropped = 0;
+            Pair p([&](net::Lobby& host, net::Lobby& guest) {
+                host.our_disc = c.host, guest.our_disc = c.guest;
+                host.own_specs = guest.own_specs = [&]() -> std::optional<Bytes> { return sent; };
+                if (older) return;
+                guest.use_specs = [&](ByteSpan b) { return came.assign(b.begin(), b.end()), ++used, std::string(); };
+                guest.drop_specs = [&] { ++dropped; };
+                guest.digest_car = [&](const net::CarChoice&) { return u64(used ? 77 : 7); };
+            });
+            CHECK(p.ok);
+            if (!p.ok) return;
+            p.a.lobby.change([&](net::Member& x) { x.choice = some_choice("rx8_lm_01"), x.sequence = 8; });
+            p.b.lobby.change([&](net::Member& x) { x.choice = some_choice("fto_lm_race_00"), x.sequence = 8; });
+            const bool races = !c.taken || !older;
+            CHECK(pump({&p.a, &p.b}, [&] {
+                return p.a.lobby.member(1).choice && p.b.lobby.member(0).choice && (!c.taken || older || !p.a.lobby.member(1).specs.empty());
+            }));
+            CHECK(used == (c.taken && !older ? 1 : 0) && (!used || came == sent));
+            CHECK(p.a.lobby.member(1).specs == (used ? p.a.lobby.mine().specs : std::string()));
+            if (used) CHECK(p.a.lobby.member(1).choice->digest == 77); // (the guest's car as it is built now)
+            for (Machine* x : {&p.a, &p.b}) {
+                for (const char* car : {"rx8_lm_01", "_350z_lm_us_02"}) CHECK(x->lobby.patch_problem(car).empty() == races);
+                CHECK(x->lobby.patch_problem("a_mod", "rx7_lm_race_00").empty() == races);
+                CHECK(x->lobby.car_problem(0).empty() == races && x->lobby.car_problem(1).empty() == races);
+                CHECK(x->lobby.patch_problem("slr_mclaren_03").empty() == c.both && x->lobby.patch_problem("enzo_ferrari_02").empty() == c.psp);
+            }
+            p.b.lobby.end();
+            CHECK(dropped == used);
+        }
 }
 
 // A mod car goes by the cars it is made of, as those cars themselves do; one made from a car no Spec II disc has never races.

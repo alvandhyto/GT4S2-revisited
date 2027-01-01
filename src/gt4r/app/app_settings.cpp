@@ -584,6 +584,13 @@ void App::rescan_mods() {
     ++mods_generation_;
 }
 
+void App::use_host_rows(std::shared_ptr<const db::RowOverrides> rows) {
+    if (rows == host_rows_) return;
+    host_rows_ = std::move(rows);
+    course_art_.reset(), db_.reset(), db_tried_ = false;
+    ++mods_generation_; // (what is kept of the cars is worked out again)
+}
+
 void App::set_mod_enabled(const std::string& id, bool on) {
     if (!vfs_) return;
     forget_disc_music();

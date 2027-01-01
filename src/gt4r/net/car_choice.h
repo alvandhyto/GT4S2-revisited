@@ -61,6 +61,11 @@ public:
     // FNV-1a of the parameter block (0x1100 bytes) the converter makes of the car on a paved course, and of its condition;
     // 0 when it cannot be built.
     u64 digest(const CarChoice& c) const;
+    // The car as sold, as this disc has it; nullopt when it has none.
+    std::optional<sim::Equipment> stock(const std::string& label) const;
+    // A garage car of another make of this database's car (net/car_specs.h) made one of this: what it has of `was`, the car as
+    // sold there, becomes this database's, and a setting out of its range here goes to the nearest in it.
+    void adopt(CarChoice& c, const sim::Equipment& was) const;
     // Why a car received cannot race here ("" : it can): no such car or paint, a part that does not fit it, another digest
     // than its owner's.
     std::string problem(const CarChoice& c) const;

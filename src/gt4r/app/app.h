@@ -230,6 +230,10 @@ public:
     void set_mod_enabled(const std::string& id, bool on);
     // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
     void apply_mod_shaders();
+    // Rows in place of the disc's in the car database, read again with them (a lobby's host's: net/car_specs.h); null: the disc's
+    // own. The menus keep the database they have.
+    void use_host_rows(std::shared_ptr<const db::RowOverrides> rows);
+    const std::shared_ptr<const db::RowOverrides>& host_rows() const { return host_rows_; }
     // Counts those: the running menus add the mods' cars installed since they last looked (menu::refresh_mod_cars).
     u32 mods_generation() const { return mods_generation_; }
     // The mods' HUDs (race/mod_hud.h), those that are off or do not load among them; read again after the mods change. The one
@@ -504,6 +508,7 @@ private:
     std::unique_ptr<gt3r::Vfs> vfs_;
     race::CourseAhead course_ahead_; // (reads vfs_, builds for gpu_: forgotten before either goes or changes)
     std::shared_ptr<db::SpecDb> db_;
+    std::shared_ptr<const db::RowOverrides> host_rows_;
     std::unique_ptr<menu::CourseArt> course_art_; // (over db_: gone with it)
     std::unique_ptr<audio::AppSound> sound_; // (after audio_ and vfs_: gone before them)
     audio::YourMusic music_;                 // (its measuring reads vfs_: stopped before a disc goes)
