@@ -22,6 +22,7 @@
 #include "app/replay_timeline.h"
 #include "race/replay_scrub.h"
 #include "gt4r/app/app.h"
+#include "gt4r/campaign/campaign.h"
 #include "gt4r/race/gt4_achievements.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/presence.h"
