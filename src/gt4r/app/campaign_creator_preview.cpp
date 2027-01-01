@@ -523,7 +523,7 @@ NativePage::Look Creator::look(Panel& p) {
     const bool on_control = at >= 0 && at < int(p.rows.rows.size()) && control(p.rows.rows[size_t(at)]);
     l.aside.shown = !on_control && (!words.name.empty() || !words.lines.empty()), l.aside.over = controls;
     l.aside.name = std::move(words.name), l.aside.words = words.car.empty() && words.course.empty();
-    const size_t room = size_t(l.aside.words ? rspec::kAsideLines : rspec::kPictureLines);
+    const size_t room = size_t(l.aside.words ? menu::rspec::kAsideLines : menu::rspec::kPictureLines);
     if (words.lines.size() > room) words.lines.resize(room), words.lines.back() = "...";
     l.aside.lines = std::move(words.lines);
     if (!l.aside.words)
