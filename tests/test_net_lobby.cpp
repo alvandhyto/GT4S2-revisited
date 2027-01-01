@@ -469,7 +469,10 @@ TEST(net_lobby_host_specs) {
             CHECK(p.ok);
             if (!p.ok) return;
             p.a.lobby.change([&](net::Member& x) { x.choice = some_choice("rx8_lm_01"), x.sequence = 8; });
-            p.b.lobby.change([&](net::Member& x) { x.choice = some_choice("fto_lm_race_00"), x.sequence = 8; });
+            // (the host's may have come already, or come after: the digest is taken as the car is chosen, as the lobby's pages do)
+            net::CarChoice fto = some_choice("fto_lm_race_00");
+            if (p.b.lobby.digest_car) fto.digest = p.b.lobby.digest_car(fto);
+            p.b.lobby.change([&](net::Member& x) { x.choice = fto, x.sequence = 8; });
             const bool races = !c.taken || !older;
             CHECK(pump({&p.a, &p.b}, [&] {
                 return p.a.lobby.member(1).choice && p.b.lobby.member(0).choice && (!c.taken || older || !p.a.lobby.member(1).specs.empty());
