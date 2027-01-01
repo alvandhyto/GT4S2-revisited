@@ -1028,6 +1028,7 @@ private:
             s.tire_wear = custom_.tire_wear;
             s.fuel_usage = custom_.fuel_usage;
             s.quick_race = true;
+            s.not_started = [this](const std::string& why) { error_ = "The race could not be started: " + why; };
             LOG_INFO("Quick race: custom race at %s, %d laps, %s and %d opponents, the player %d", q.course.c_str(), q.laps, q.car.c_str(), n, s.grid_slots[0] + 1);
             std::unique_ptr<Screen> race = make_race_screen(app, s);
             race_menus_ = std::move(rt);
@@ -1246,6 +1247,7 @@ private:
             s.tire_wear = (e.kind == Kind::Event || e.kind == Kind::Arcade) && !prologue_ ? wear_ : TireWearSetting::Default;
             s.fuel_usage = (e.kind == Kind::Event || e.kind == Kind::Arcade) && !prologue_ ? fuel_usage_ : FuelUsageSetting::Default;
             s.quick_race = true;
+            s.not_started = [this](const std::string& why) { error_ = "The race could not be started: " + why; };
             LOG_INFO("Quick race: %s (%s) at %s with %s, paint %d, %d cars", e.name.c_str(), sequence.c_str(), q.course.c_str(), q.car.c_str(), q.paint, s.cars);
             std::unique_ptr<Screen> race = make_race_screen(app, s);
             race_menus_ = std::move(rt); // (they outlive the race screen: it runs its menus on them)

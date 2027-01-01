@@ -6318,20 +6318,21 @@ public:
         if (menus_ && sequence_ == "photo_develop") {
             // A film's development: its photo at once, its page, then Photo Lab again (0x1C7BF8).
             if (race_ && film_) open_develop(app);
-            if (!photo_) leave_to_menus(app);
+            if (!photo_) leave_when_shown_ = true;
         } else if (menus_ && sequence_ == "replay") {
             // A saved replay: no race menus; the menus again at its end (or at once without it).
-            if ((!saved_replay_ || !race_) && replay_error_.empty()) leave_to_menus(app);
+            if ((!saved_replay_ || !race_) && replay_error_.empty()) leave_when_shown_ = true;
         } else if (menus_ && sequence_ == "race_view") {
             // (mode 4, as the Demonstration: 0x106FE8; the replay's card and cameras on car 0, the car in the player's place)
-            if (!race_) leave_to_menus(app);
+            if (!race_) leave_when_shown_ = true;
             else race_->begin_demonstration();
         } else if (menus_ && race_) {
             make_painter(app);
             enter_quick(0, true, prologue_hud_ && is_license(sequence_)); // (Prologue's lesson: its guide film first)
         } else if (menus_) {
-            leave_to_menus(app);
+            leave_when_shown_ = true;
         }
+        if (chosen) not_started_ = chosen->not_started;
     }
     // Replacement-shell resume constructor: reconstructs RaceScreen from GLCH + optional owned/attached Runtime,
     // starts the world, installs GRCP + GSNP + GBRN/GGHO with hash verification, and opens paused at tick T.
@@ -6583,6 +6584,10 @@ public:
     bool leaves_scene_out() const override { return race_ && !race_->picture_drawn(); }
 
     void update(App& app, double dt) override {
+        if (std::exchange(leave_when_shown_, false)) {
+            if (!race_ && not_started_) not_started_(error_);
+            return leave_to_menus(app);
+        }
         net::relay_directory().poll();
         net::Lobby& public_lobby = net::lobby();
         // (a private lobby stays off the list while it races too: the lobby's setting, kept in the config)
@@ -7138,6 +7143,7 @@ public:
 
     void render(App& app, Ui& ui) override {
         free_photo_hint_ = {}, export_hint_ = {}; // (drawn again below where they are shown)
+        if (leave_when_shown_) return ui.fill(0, 0, ui.width(), Ui::kHeight, Color{0, 0, 0}); // (its one picture)
         if (!replay_error_.empty()) {
             ui.fill(0, 0, ui.width(), Ui::kHeight, Color{12, 14, 20});
             ui.text_center(Ui::kHeight / 2 - 28, "This replay cannot be shown", colors::kAccent);
@@ -10856,6 +10862,10 @@ private:
     std::unique_ptr<MenuPainter> painter_;
     std::vector<u32> replay_picture_; // the run's, for a saved replay (replay_picture.h)
     bool quick_ = false, option_ = false, car_settings_ = false, spectator_ = false;
+    // Nothing to run (the race did not start): the menus again at the first update. Not from the constructor: the screen is not on
+    // the stack yet, and a pop there takes the one below it, whose menus this one still has.
+    bool leave_when_shown_ = false;
+    std::function<void(const std::string&)> not_started_; // (RaceStart's)
     std::optional<bool> start_waits_; // the start asked for (true: to watch) while the smarter drivers still practice
     double clock_ = 0;
     double menus_time_ = 0; // display time not yet stepped by the race's menus (step_menus)

@@ -746,6 +746,8 @@ struct RaceStart {
     bool replay_saved = false;
     std::function<Below()> below;
     std::function<void()> on_replay_saved;
+    // The race could not be started (`why`): called once, before its screen goes back to the one below. (A race with `menus`.)
+    std::function<void(const std::string& why)> not_started;
 };
 std::unique_ptr<Screen> make_race_screen(App& app, const RaceStart& start);
 // Writes a replay among the saved ones (the data folder's replays/), named by its course and the time; its path, "" when it
