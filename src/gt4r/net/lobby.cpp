@@ -993,7 +993,7 @@ bool Lobby::kept_out(const gt3r::net::Player& p) const {
         // (one address is a household's or a loopback's; the public one and the machine's own together are one machine's)
         if (k.hosts.size() > 1 && k.hosts == who.hosts) return true;
         // (the name many never change tells nobody apart where the addresses can)
-        const bool common = k.name == gt3r::to_lower(kDefaultOnlineName) && !k.hosts.empty() && !who.hosts.empty();
+        const bool common = k.name == gt3r::to_lower(kDefaultOnlineName) && !k.hosts.empty() && !who.hosts.empty() && k.hosts != who.hosts;
         return k.name == who.name && !common;
     });
 }
