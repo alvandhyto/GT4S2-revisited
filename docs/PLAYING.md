@@ -157,7 +157,8 @@ options)*: active steering, the GT FORCE and Driving Force steering type (Amateu
 Pro's power assist and force strength; the triggers' effects (a
 DualSense's brake resistance and a buzz under the throttle at the edge of grip, each with its strength, an Xbox pad's
 impulse triggers); tilting a
-controller to steer; for a wheel which of the console's wheels it is, how far it turns, and its force feedback (one
+controller to steer; the left stick as a GT FORCE wheel (*Left stick steers as*), with how far the wheel turns for the stick and how
+fast it turns: the car then steers by the game's own rules for that wheel and its steering type; for a wheel which of the console's wheels it is, how far it turns, and its force feedback (one
 setting with the game's own); what
 each control is bound to; the songs' controls; the menu buttons; and bars that show what the race reads. On a
 control, Cross binds it, Square adds one more input to it, Select (Delete) clears it. *Songs*: the next song of the
@@ -171,6 +172,9 @@ page (a backup first, in the save folder's `backups/`). The rest is kept in `con
 [player1]
 race = modern            ; modern | original
 rumble = auto            ; auto (Modern) | modern | original
+stick_wheel = off        ; on: the left stick turns a GT FORCE wheel ([player2] has its own)
+stick_wheel_sensitivity = 1.00 ; 0.25 to 3: 2 is full lock at half the stick
+stick_wheel_speed = 360  ; degrees a second, 60 to 1440; full lock is 100 degrees from the center
 [wheel]
 kind = driving_force_pro ; driving_force_pro (900 degrees) | driving_force (200 degrees)
 rotation = 900           ; how far your wheel turns, lock to lock, as its own driver has it

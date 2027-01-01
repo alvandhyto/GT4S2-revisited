@@ -745,7 +745,7 @@ public:
         if (!playing_any()) stop_feedback();
         else app.note_driving(); // (mouse steering: the arrow kept in view and in the window)
         if (paused_) {
-            read_controls(app);
+            read_controls(app, dt);
             return update_pause(app, m, dt);
         }
         // The first player's Start opens the pause (the race's virtual 70, 0x32F910: his controller; 0x38B0E0), in the replay too (its
@@ -766,7 +766,7 @@ public:
             } else done = m.pressed(PadButton::Cross);
             if (done) return run_over(app);
         }
-        const std::array<std::pair<u32, u32>, kPlayers> down = read_controls(app);
+        const std::array<std::pair<u32, u32>, kPlayers> down = read_controls(app, dt);
         for (size_t i = 0; i < kPlayers; ++i) {
             if (down[i].first & input::RaceInput::kPlayView) race_->next_view(i);
             race_->set_look_back(i, (inputs_[i].views & (input::RaceInput::kBackView | input::RaceInput::kRearView)) != 0);
@@ -883,10 +883,10 @@ private:
     }
 
     // Each player's controller this frame (inputs_), and its views and menu buttons that went down.
-    std::array<std::pair<u32, u32>, kPlayers> read_controls(App& app) {
+    std::array<std::pair<u32, u32>, kPlayers> read_controls(App& app, double dt) {
         std::array<std::pair<u32, u32>, kPlayers> down{};
         for (size_t i = 0; i < kPlayers; ++i) {
-            inputs_[i] = input::read_player(app.input(), int(i), wheel_, race_->replaying() ? input::Mode::Watch : input::Mode::Drive);
+            inputs_[i] = input::read_player(app.input(), int(i), wheel_, stick_wheels_[i], float(dt), race_->replaying() ? input::Mode::Watch : input::Mode::Drive);
             down[i] = {inputs_[i].views & ~last_views_[i], inputs_[i].menu & ~last_menu_[i]};
             last_views_[i] = inputs_[i].views, last_menu_[i] = inputs_[i].menu;
         }
@@ -1039,6 +1039,7 @@ private:
     std::string error_;
     input::Controllers controllers_;
     input::WheelSettings wheel_;
+    std::array<input::StickWheel, kPlayers> stick_wheels_; // each player's left stick as a wheel
     std::array<input::RaceInput, kPlayers> inputs_;
     std::array<u32, kPlayers> last_views_{}, last_menu_{};
     std::array<input::RaceFeedback, kPlayers> feedback_;

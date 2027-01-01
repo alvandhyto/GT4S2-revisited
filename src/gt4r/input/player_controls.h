@@ -30,9 +30,19 @@ namespace gt4r::input {
 // [wheel] in config.ini: which of the console's wheels a steering wheel is (3 the Driving Force Pro, whose 900 degrees turn
 // the road wheels directly; 2 the Driving Force, whose 200 degrees ask for a lock that depends on the speed), and how far it
 // turns lock to lock, in degrees, as set in its own driver.
+// Ours: a pad's left stick as the console's GT FORCE wheel ([player1] and [player2] stick_wheel, stick_wheel_sensitivity,
+// stick_wheel_speed): the stick says how far the wheel is to be turned, and the wheel turns there at its own speed.
+struct StickWheelSettings {
+    bool on = false;
+    float sensitivity = 1; // the wheel's turn for the stick's: 1 full lock at the stick's end, 2 at half way, 0.5 half the lock at the end
+    float speed = 360;     // degrees a second
+    static constexpr float kSensitivityMin = 0.25f, kSensitivityMax = 3, kSpeedMin = 60, kSpeedMax = 1440;
+};
+
 struct WheelSettings {
     u8 wheel = 3;
     float rotation = 900;
+    std::array<StickWheelSettings, 2> stick{}; // by player
     static WheelSettings load(const gt3r::IniDocument& ini);
     void save(gt3r::IniDocument& ini) const;
 };
@@ -72,6 +82,22 @@ bool console_layout(const gt3r::InputManager& input, int player);
 
 // The controller's answer for a player this frame.
 RaceInput read_player(const gt3r::InputManager& input, int player, const WheelSettings& wheel, Mode mode = Mode::Drive);
+
+// A player's stick as a wheel, from frame to frame (StickWheelSettings).
+class StickWheel {
+public:
+    // The player's answer with its steering as the GT FORCE's (the frame's kind 4, which the race steers by its wheel rules and
+    // the game's steering type), `dt` seconds after the last. The stick, the direction buttons and whatever else steers all
+    // turn the wheel. Settings that are off leave the answer as it is, and the wheel straight.
+    RaceInput turn(RaceInput in, const StickWheelSettings& s, float dt);
+    void reset() { angle_ = 0; }
+    float angle() const { return angle_; } // degrees, + right
+    static constexpr float kLock = 100;    // (the GT FORCE's 200 degrees, lock to lock)
+private:
+    float angle_ = 0;
+};
+// read_player with the player's stick as a wheel where it is set so; a real wheel and Mode::Watch are left alone.
+RaceInput read_player(const gt3r::InputManager& input, int player, const WheelSettings& wheel, StickWheel& stick, float dt, Mode mode = Mode::Drive);
 
 // Its parts, on the engine's pads: `menu` the console's buttons, `race` the race layout's (gt3r::race_action_name).
 GamePort pad_port(const gt3r::PadState& menu, const gt3r::PadState& race);

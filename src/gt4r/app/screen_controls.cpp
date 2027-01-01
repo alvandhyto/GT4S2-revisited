@@ -39,6 +39,7 @@ public:
     bool holds_dynamic_resolution() const override { return NativePage::on(); }
 
     void update(App& app, double dt) override {
+        now_ = input::read_player(app.input(), player_, wheel_, stick_wheel_, float(dt));
         gt3r::InputManager& in = app.input();
         if (note_left_ > 0 && (note_left_ -= dt) <= 0) note_.clear();
         if (test_left_ > 0) { // the motors' test
@@ -115,7 +116,7 @@ public:
         {
             gt3r::MenuClip clip(ui, side);
             // What the race would be given now.
-            const input::RaceInput now = input::read_player(in, player_, wheel_);
+            const input::RaceInput& now = now_;
             const sim::rules::PadFrame& f = now.frame;
             const float x = side.x + 14, w = side.w - 28;
             const float top = side.y + 8 - meters_.offset();
@@ -197,7 +198,7 @@ private:
         NativePage::Look l;
         l.place = "controls/" + std::to_string(player_), l.title = "Player " + std::to_string(player_ + 1) + "'s Controls", l.side = in.device_name(player_);
         l.back = to_game_ ? "Back to game" : "Back";
-        const input::RaceInput now = input::read_player(in, player_, wheel_);
+        const input::RaceInput& now = now_;
         const sim::rules::PadFrame& f = now.frame;
         const auto pedal = [](bool analog, int v) { return percent(analog ? float(v) / 4096.0f : v ? 1.0f : 0.0f); };
         const float steer = f.flags & 1 ? -float(f.steer) / 4096.0f : f.steer > 0 ? -1.0f : f.steer < 0 ? 1.0f : 0.0f;
@@ -354,6 +355,19 @@ private:
                          return std::string(b);
                      },
                      [&in, p](float v) { in.set_steering_curve(p, v); });
+        if (!wheel) {
+            // Ours: the stick turns the console's GT FORCE wheel (input::StickWheel).
+            input::StickWheelSettings& s = wheel_.stick[size_t(p)];
+            using S = input::StickWheelSettings;
+            rows_.pick("Left stick steers as", {{"off", "A stick"}, {"on", "A GT FORCE wheel"}}, s.on ? "on" : "off", [&s](const std::string& v) { s.on = v == "on"; }).help =
+                "A GT FORCE wheel: the stick turns a steering wheel, and the car steers as it does with one. The steering type below (Amateur to Simulation) applies to it.";
+            if (s.on) {
+                rows_.slider("Stick wheel sensitivity", s.sensitivity, S::kSensitivityMin, S::kSensitivityMax, 0.05f, percent, [&s](float v) { s.sensitivity = v; }).help =
+                    "How far the wheel turns for the stick. 100%: full lock with the stick all the way over. 200%: with the stick half way. 50%: only half of the lock.";
+                rows_.slider("Stick wheel turn speed", s.speed, S::kSpeedMin, S::kSpeedMax, 20, [](float v) { return std::to_string(int(std::lround(v))) + " degrees a second"; },
+                             [&s](float v) { s.speed = v; }).help = "How fast the wheel follows the stick, and comes back to the center. It is 100 degrees from the center to full lock.";
+            }
+        }
 #if !GT3R_XR
         // Mouse steering (ours, the engine's as GT3 Revisited has it; computers): the arrow's place across the window steers like
         // a wheel, its middle straight ahead; with the pedals, the left button accelerates and the right one brakes. It adds to
@@ -582,6 +596,8 @@ private:
     std::string note_;                      // why the last input was not bound, for note_left_ seconds
     double note_left_ = 0;
     input::WheelSettings wheel_;
+    input::StickWheel stick_wheel_;         // the left stick as a wheel, turning as it would in a race
+    input::RaceInput now_;                  // what the race would be given now
     PageRows rows_;
     NativePage native_;
     PageQuestion question_;

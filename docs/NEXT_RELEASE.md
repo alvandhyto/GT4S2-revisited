@@ -16,6 +16,9 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **Smarter drivers**: opponents that practice the course and then race on their own line, at four levels (Easy, Normal, Hard, Professional). They learn a new course while you are on the race's page, with a progress bar if you start early, and what they learned is kept for next time. Events from the Event creator can have them too (*Smarter drivers* on the event's page), and so can campaigns (**Settings → Views & replays**). Tarmac courses only
 - Both are off until you choose them, and both are based on [VeganPizza40](https://github.com/VeganPizza40)'s work in [GT3 Race Edition](https://github.com/VeganPizza40/GT3-Race-Edition). Thank you!
 
+### Controls
+- **Steer with the left stick as a GT FORCE wheel**: the stick turns a steering wheel, and the car steers by the game's own rules for it. Turn it on in Controls (*Left stick steers as*), and set its sensitivity and how fast it turns. Each player has their own
+
 ### Online
 - **Time of day online**: the host picks the time of day and how fast it goes by under Race Rules, and everyone races under the same sky, spectators included. Players on an older version can still join, and see the course's own light
 - **The car picker only shows cars the lobby allows**: the host's power limit, tires, favorites and garage rules, and the PSP cars and LM Restoration patches. It follows along while it is open when the host changes a rule or a player comes or goes. The CPU cars' picker lists the cars everyone in the lobby has

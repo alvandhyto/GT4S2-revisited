@@ -6838,7 +6838,7 @@ public:
             return;
         }
         if (paused_) {
-            read_controls(app, false); // (what is held as the pause ends is not pressed anew)
+            read_controls(app, false, dt); // (what is held as the pause ends is not pressed anew)
             if (online_) player_input_ = {}, run_steps(app, dt); // (an online race waits for nobody)
             return update_pause(app, m, dt);
         }
@@ -6893,7 +6893,7 @@ public:
         }
         if (monitor_) monitor_->advance(float(dt));
         // The player's controls: the views and the pause by the controller's own buttons, as they go down.
-        const auto [views, menu_buttons] = read_controls(app, pit_menu);
+        const auto [views, menu_buttons] = read_controls(app, pit_menu, dt);
         const bool mine = !race_->watched() && !race_->replaying();
         if (mine ? (views & input::RaceInput::kPlayView) != 0 && !race_->viewing() : !race_->watched() && !race_->viewing() && (m.pressed(PadButton::R1) || m.pressed(PadButton::Select))) {
             race_->next_view(); // (nothing during the opening shots)
@@ -7118,9 +7118,9 @@ public:
     }
 
     // The player's controller this frame (player_input_), and its views and menu buttons that went down.
-    std::pair<u32, u32> read_controls(App& app, bool directions_taken) {
+    std::pair<u32, u32> read_controls(App& app, bool directions_taken, double dt) {
         const bool mine = !race_->watched() && !race_->replaying();
-        player_input_ = input::read_player(app.input(), 0, wheel_, !mine ? input::Mode::Watch : directions_taken ? input::Mode::DriveNoDirections : input::Mode::Drive);
+        player_input_ = input::read_player(app.input(), 0, wheel_, stick_wheel_, float(dt), !mine ? input::Mode::Watch : directions_taken ? input::Mode::DriveNoDirections : input::Mode::Drive);
         if (mine && app.touch_camera()) player_input_.views |= input::RaceInput::kPlayView; // (the on-screen CAM, on every layout)
         if (mine && app.touch_look_back()) player_input_.views |= input::RaceInput::kBackView; // (and REAR)
         touch_look_ = mine && app.touch_look();
@@ -10743,6 +10743,7 @@ private:
     // The player's controls and what is sent back to them (src/gt4r/input).
     input::Controllers controllers_;
     input::WheelSettings wheel_;
+    input::StickWheel stick_wheel_; // the left stick as a wheel
     input::RaceInput player_input_;
     u32 last_special_ = 0;
     bool loading_ghost_ = false; // the race's menus' Load Best Lap Replay page is up

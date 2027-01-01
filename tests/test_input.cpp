@@ -331,6 +331,43 @@ TEST(input_wheel) {
     CHECK(WheelSettings::load(gt3r::IniDocument::parse("[wheel]\nrotation = 5\n")).rotation == 90);
 }
 
+TEST(input_stick_wheel) {
+    // The left stick as a GT FORCE wheel: a wheel's frame (kind 4), turning at its speed and no further than the stick asks.
+    StickWheelSettings s;
+    StickWheel wheel;
+    const auto stick = [](float x) { return modern_input({}, pad_of({}, x)); };
+    CHECK(wheel.turn(stick(1), s, 0.1f).frame.kind == 2); // (off: the stick's own frame)
+    s.on = true, s.speed = 200;
+    RaceInput in = wheel.turn(stick(1), s, 0.1f); // 20 of 100 degrees
+    CHECK(in.frame.kind == 4 && (in.frame.flags & 1) && std::abs(in.frame.steer + 819) <= 1);
+    for (int i = 0; i < 10; ++i) in = wheel.turn(stick(1), s, 0.1f);
+    CHECK(in.frame.steer == -4096);
+    in = wheel.turn(stick(0), s, 0.1f); // let go: back at the same speed, a wheel's frame still
+    CHECK(in.frame.kind == 4 && (in.frame.flags & 1) && std::abs(in.frame.steer + 3277) <= 1);
+    for (int i = 0; i < 10; ++i) in = wheel.turn(stick(0), s, 0.1f);
+    CHECK(in.frame.steer == 0 && (in.frame.flags & 1));
+    // The sensitivity: half the stick is the whole lock at 2, the whole stick half of it at 0.5.
+    s.sensitivity = 2;
+    for (int i = 0; i < 10; ++i) in = wheel.turn(stick(-0.5f), s, 0.1f);
+    CHECK(in.frame.steer > 4090);
+    s.sensitivity = 0.5f;
+    for (int i = 0; i < 10; ++i) in = wheel.turn(stick(-1), s, 0.1f);
+    CHECK(std::abs(in.frame.steer - 2048) <= 2);
+    // A direction button turns the same wheel; the pedals stay the pad's.
+    s.sensitivity = 1;
+    wheel.reset();
+    in = wheel.turn(modern_input({}, pad_of({PadButton::Left, PadButton::Cross})), s, 0.1f);
+    CHECK(in.frame.kind == 4 && std::abs(in.frame.steer - 819) <= 1 && in.frame.throttle != 0);
+    // Kept by player.
+    WheelSettings w;
+    w.stick[1] = {true, 1.45f, 500};
+    gt3r::IniDocument ini;
+    w.save(ini);
+    const WheelSettings back = WheelSettings::load(ini);
+    CHECK(!back.stick[0].on && back.stick[1].on && std::fabs(back.stick[1].sensitivity - 1.45f) < 0.001f && back.stick[1].speed == 500);
+    CHECK(WheelSettings::load(gt3r::IniDocument::parse("[player1]\nstick_wheel_speed = 5\n")).stick[0].speed == StickWheelSettings::kSpeedMin);
+}
+
 TEST(input_config_words) {
     gt3r::IniDocument ini = gt3r::IniDocument::parse("[player1]\nrace = original\nrumble = original\n[ffb]\nwheel_mode = modern\n");
     translate_config(ini);
