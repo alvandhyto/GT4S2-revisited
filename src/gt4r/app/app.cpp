@@ -596,7 +596,7 @@ std::string App::open_disc(const std::string& path) {
     gt3r::ui_font::set_borrowed_font({});
     vfs_.reset();
     mod_huds_read_.reset(); // (another disc has its own choice of mods)
-    course_art_.reset(), db_.reset(), db_tried_ = false;
+    forget_db();
     campaigns_.reset(), playing_campaign_.reset();
     achievements.close_disc();
     disc_ = std::move(disc);
@@ -1373,7 +1373,7 @@ void App::shutdown() {
     sound_.reset();
     audio_.reset();
     race::set_livery_chips(nullptr); // (its thread)
-    course_art_.reset(), db_.reset();
+    forget_db();
     gt3r::texture_pack::set_pack(nullptr);
     gt3r::ui_font::set_borrowed_font({});
     vfs_.reset();

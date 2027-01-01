@@ -23,7 +23,7 @@ void App::play_campaign(std::shared_ptr<const campaign::Resolved> campaign) {
     if (campaign && !playing_campaign_) achievements.close_disc();
     playing_campaign_ = std::move(campaign);
     load_achievements_ = !playing_campaign_;
-    db_.reset(), db_tried_ = false;
+    forget_db();
 }
 
 namespace campaign {

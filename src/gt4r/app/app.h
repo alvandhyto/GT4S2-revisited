@@ -355,6 +355,9 @@ public:
     // The same, for what keeps it: a mod installed (another player's car, in a lobby) puts a new database in its place, and
     // whoever still works with this one holds it until done.
     std::shared_ptr<db::SpecDb> shared_db() { return db(), db_; }
+    // The database goes, and what is made over it first; the next db() reads it anew. The one way to let go of it: what is left
+    // behind would read freed memory (a campaign's start left the courses' pictures).
+    void forget_db() { course_art_.reset(), db_.reset(), db_tried_ = false; }
     // The mod courses' pictures (menu/course_art.h); null without a database.
     menu::CourseArt* course_art();
     gt3r::InputManager& input() { return *input_; }

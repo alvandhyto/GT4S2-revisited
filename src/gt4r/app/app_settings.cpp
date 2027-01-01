@@ -645,7 +645,7 @@ void App::rescan_mods(std::vector<gt3r::ModInfo>* scanned) {
     pcsx2_relister_.start(*vfs_);
     use_texture_packs();
     sound_.reset(); // (its banks are read again, as the database is)
-    course_art_.reset(), db_.reset(), db_tried_ = false;
+    forget_db();
     ++mods_generation_;
 }
 
@@ -660,7 +660,7 @@ void App::set_mod_enabled(const std::string& id, bool on) {
     apply_mod_effects();
     use_texture_packs();
     sound_.reset(); // (its banks are read again, as the database is)
-    course_art_.reset(), db_.reset(), db_tried_ = false;
+    forget_db();
     ++mods_generation_;
 }
 
