@@ -10,6 +10,7 @@
 // bounds a car can have; its other files exactly the bodies and pictures it names, PNG of at most 2048 a side. The install writes the
 // pictures as our own encoding (install_mod_package), never the sender's bytes.
 
+#include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/specdb.h"
 #include "gt4r/net/psp_cars.h"
 
