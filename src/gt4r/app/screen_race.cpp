@@ -7232,6 +7232,8 @@ public:
                 const float w = Ui::text_width(told) + 24;
                 ui.fill_round((ui.width() - w) / 2, 8, w, 20, 5, colors::kPanel);
                 ui.text_center(14, told, colors::kText);
+            } else if (!start_waits_) {
+                draw_practice_note(ui);
             }
             if (upload_question_.open()) upload_question_.render(ui);
             if (start_waits_) draw_start_wait(ui);
@@ -9124,6 +9126,18 @@ private:
     }
     // (a race begun without its page, or watched, where the player's car learns too)
     bool practice_holds() const { return race_ && !online_ && !benchmark_ && !export_ && race_->world().practicing(); }
+    // On the race's page: how far the smarter drivers' practice behind it is, and that they are ready (it is often done before
+    // Start is pressed, and nothing else would tell of it).
+    void draw_practice_note(Ui& ui) const {
+        if (!race_ || online_ || !race_->world().smart_drivers()) return;
+        const bool learning = race_->world().practicing();
+        const float share = learning ? std::clamp(race_->world().practice_progress(), 0.0f, 1.0f) : 1.0f;
+        const std::string text = learning ? "Opponents are learning the course: " + std::to_string(int(share * 100)) + " %" : "Smarter drivers: opponents know the course";
+        const float w = Ui::text_width(text) + 24, x = (ui.width() - w) / 2;
+        ui.fill_round(x, 8, w, 20, 5, colors::kPanel);
+        if (learning) ui.fill(x + 6, 25, (w - 12) * share, 2, colors::kAccent);
+        ui.text_center(14, text, colors::kText);
+    }
     void draw_start_wait(Ui& ui, bool on_page = true) const {
         const float share = std::clamp(race_->world().practice_progress(), 0.0f, 1.0f), w = 360, x = (ui.width() - w) / 2, y = float(Ui::kHeight) / 2 - 40;
         ui.fill(0, 0, ui.width(), Ui::kHeight, Color{0, 0, 0, 150});
