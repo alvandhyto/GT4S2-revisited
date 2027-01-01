@@ -312,8 +312,8 @@ void Creator::Details::stock() {
         title(view.id.empty() ? "Mod dealerships" : editor.counter_name(view.id, view.key));
         for (const auto& counter : editor.mod_dealers()) {
             if (counter.maker != view.id || counter.page != view.key) continue;
-            for (size_t i = 0; i < std::min<size_t>(counter.cars.size(), 12); ++i) fact(editor.cars_->name(counter.cars[i]), "");
-            if (counter.cars.size() > 12) fact("and " + std::to_string(counter.cars.size() - 12) + " more", "");
+            for (size_t i = 0; i < std::min<size_t>(counter.cars.size(), 12); ++i) note(editor.cars_->name(counter.cars[i]));
+            if (counter.cars.size() > 12) note("and " + std::to_string(counter.cars.size() - 12) + " more");
         }
         note("Installed mod cars, at the dealers that sell them in the normal game. Anyone who plays this campaign needs the same mods. Prices and unlocks are set on each stock list.");
         break;

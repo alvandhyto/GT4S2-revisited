@@ -67,7 +67,7 @@ const std::vector<ModCounter>& Creator::mod_dealers() {
 
 void Creator::stock_mod_dealers(const std::vector<ModCounter>& counters, bool sell) {
     auto edit = mod_dealer_edit(*draft_, *career_, counters, sell);
-    if (edit.empty()) return;
+    if (edit.empty()) return say(sell ? "All of these mod cars are for sale already." : "None of these mod cars is for sale.");
     if (apply(std::move(edit))) say(sell ? "Mod cars added. Players need these mods too." : "Mod cars removed.");
 }
 
@@ -79,10 +79,9 @@ void Creator::mod_dealer_rows(PageRows& r) {
         r.info("No mod cars", "Install car mods first");
         return undo(r);
     }
-    const bool all = std::all_of(counters.begin(), counters.end(), [&](const auto& x) { return stocked(c, x) == x.cars.size(); });
-    const bool none = std::all_of(counters.begin(), counters.end(), [&](const auto& x) { return stocked(c, x) == 0; });
-    if (!all) button(r, "Add all", "", "Sell every installed mod car at its dealer", [this] { stock_mod_dealers(mod_dealers(), true); });
-    if (!none) button(r, "Remove all", "", "Take every mod car off the dealers", [this] { stock_mod_dealers(mod_dealers(), false); });
+    // (both always there: a row that came and went would move the dealership under the cursor)
+    button(r, "Add all", "", "Sell every installed mod car at its dealer", [this] { stock_mod_dealers(mod_dealers(), true); });
+    button(r, "Remove all", "", "Take every mod car off the dealers", [this] { stock_mod_dealers(mod_dealers(), false); });
     for (const bool mod_maker : {true, false}) {
         bool first = true;
         for (const auto& counter : counters) {
