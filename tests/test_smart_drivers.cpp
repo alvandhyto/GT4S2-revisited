@@ -134,7 +134,7 @@ TEST(smart_drivers_option) {
         CHECK(sim::ai::SmartOption::level(options) == level);
         if (level) CHECK(sim::ai::pace_level_share(level - 1) < sim::ai::pace_level_share(level));
     }
-    for (s32 bad : {0, 100, 105, 9901, -1}) {
+    for (s32 bad : {0, 100, 101, 105, 9901, -1}) {
         options[sim::ai::SmartOption::kKey] = bad;
         CHECK(sim::ai::SmartOption::level(options) == -1);
     }
@@ -187,6 +187,37 @@ TEST(smart_drivers_kept_line) {
     CHECK(sim::ai::load_plan(file, path.p.size()) == nullptr);
     std::remove(file.c_str());
     CHECK(!sim::ai::load_line(file).ok());
+}
+
+TEST(smart_drivers_disc_practice_behind) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
+    sim::ai::clear_practice();
+    const std::string label = "nsx_r_02";
+    const auto begin = [&] { // (what the practice is set up from is gone when this returns)
+        const std::unique_ptr<sim::Session> race = sim::Session::open(*disc, "tsukuba", std::span<const std::string>(&label, 1));
+        const size_t car[1] = {0};
+        const std::unique_ptr<sim::ai::Field> field = sim::ai::Field::open(*disc, "tsukuba", *race, car, {});
+        const std::optional<course::AiData> data = sim::ai::Field::read(*disc, "tsukuba");
+        const sim::Program program = sim::Program::load(*disc);
+        sim::ai::SmartSetup s;
+        s.race = race.get(), s.field = field.get(), s.data = &*data, s.program = &program, s.cars = {0}, s.threads = 2;
+        s.alone = [&](size_t) { return sim::Session::open(*disc, "tsukuba", std::span<const std::string>(&label, 1)); };
+        auto p = std::make_unique<sim::ai::SmartPractice>(s);
+        p->start();
+        return p;
+    };
+    std::unique_ptr<sim::ai::SmartPractice> left = begin();
+    CHECK(!left->done() && left->cars_learning() == 1 && left->progress() < 0.5f);
+    std::unique_ptr<sim::ai::SmartPractice> stays = begin();
+    CHECK(left->same(*stays));
+    left.reset(); // (a race left early: it stops, and does not wait for its laps)
+    CHECK(!stays->done());
+    const std::shared_ptr<const sim::ai::PaceShared> plans = stays->finish();
+    CHECK(stays->done() && stays->progress() == 1.0f);
+    CHECK(plans && plans->cars.size() == 1 && plans->cars[0] != nullptr);
+    CHECK(begin()->done()); // (kept: the next race with it is ready at once)
+    sim::ai::clear_practice();
 }
 
 TEST(smart_drivers_disc_race) {

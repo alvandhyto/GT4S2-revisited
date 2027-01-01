@@ -974,6 +974,7 @@ void RaceWorld::build_simulation() {
 // The smarter drivers (sim/ai/pace_ai.h) for the computer's cars, where the race's options ask for them (Quick race's): a
 // single race's only, never an online one's.
 void RaceWorld::smart_field(const sim::Program& program, const std::vector<sim::Entry>& entries) {
+    std::unique_ptr<sim::ai::SmartPractice> practice_was = std::move(practice_);
     const int level = sim::ai::SmartOption::level(setup_.options);
     if (level < 0 || !program.known() || setup_.conductor != race::Conductor::Other || setup_.pace.solo || setup_.lan_wear >= 0) return;
     if (std::any_of(setup_.entries.begin(), setup_.entries.end(), [](const WorldEntry& e) { return e.remote; })) return;
@@ -1005,23 +1006,48 @@ void RaceWorld::smart_field(const sim::Program& program, const std::vector<sim::
         const gt3r::SourceInfo& source = gt3r::build_info().source;
         s.store = app_.data_dir() + "smart_drivers";
         s.build = gt3r::app_identity().version + " " + source.revision + (source.state == gt3r::TreeState::Clean ? "" : " " + gt3r::build_info().built);
-        // (the practice takes a while: the window keeps answering the system)
-        if (SDL_IsMainThread()) s.waiting = [](size_t, size_t) { SDL_PumpEvents(); };
-        const auto from = std::chrono::steady_clock::now();
-        std::shared_ptr<const sim::ai::PaceShared> plans = sim::ai::smart_plans(s);
+        s.thread_begins = [] { SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW); };
+        // (the practice goes on behind the race's page; a race set up again meanwhile, as at its start, keeps it)
+        auto practice = std::make_unique<sim::ai::SmartPractice>(s);
+        if (practice_was && practice_was->same(*practice)) practice = std::move(practice_was);
+        else practice_from_ = SDL_GetTicksNS();
+        practice_ = std::move(practice), smart_level_ = level;
+        practice_->start();
+        if (practice_->done()) finish_practice();
+    } catch (const std::exception& e) {
+        practice_.reset();
+        LOG_WARN("Drive: no smarter drivers (%s)", e.what());
+    }
+}
+
+// The practice's plans to the drivers, before the race's first step: waits for them when they are not there yet.
+void RaceWorld::finish_practice() {
+    if (!practice_) return;
+    const std::unique_ptr<sim::ai::SmartPractice> practice = std::move(practice_);
+    if (!field_) return;
+    try {
+        if (!practice->done()) LOG_INFO("Drive: waiting for the smarter drivers' practice");
+        while (!practice->done()) { // (a race started without its page: the window keeps answering the system)
+            if (SDL_IsMainThread()) SDL_PumpEvents();
+            SDL_Delay(10);
+        }
+        std::shared_ptr<const sim::ai::PaceShared> plans = practice->finish();
         if (!plans) return LOG_INFO("Drive: no smarter drivers on %s", setup_.course.c_str());
+        const size_t cars = size_t(std::count_if(plans->cars.begin(), plans->cars.end(), [](const auto& p) { return p != nullptr; }));
         std::vector<const void*> different;
         for (const auto& p : plans->cars)
             if (p && std::find(different.begin(), different.end(), p.get()) == different.end()) different.push_back(p.get());
         field_->set_smart(std::move(plans));
-        LOG_INFO("Drive: smarter drivers (%s), %zu cars of %zu kinds, made ready in %.1f s", sim::ai::pace_level_name(level), s.cars.size(), different.size(),
-                 std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count());
+        LOG_INFO("Drive: smarter drivers (%s), %zu cars of %zu kinds, %zu new, ready after %.1f s", sim::ai::pace_level_name(smart_level_), cars, different.size(),
+                 practice->cars_learning(), double(SDL_GetTicksNS() - practice_from_) / 1e9);
     } catch (const std::exception& e) {
         LOG_WARN("Drive: no smarter drivers (%s)", e.what());
     }
 }
 
-bool RaceWorld::smart_drivers() const { return field_ && field_->smart(); }
+bool RaceWorld::smart_drivers() const { return field_ && (practice_ || field_->smart()); }
+bool RaceWorld::practicing() const { return practice_ && !practice_->done(); }
+float RaceWorld::practice_progress() const { return practice_ ? practice_->progress() : 1.0f; }
 
 // The cars' starts by the race's rule, into the session's entries.
 void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>& entries) {
@@ -1170,6 +1196,7 @@ void RaceWorld::animate_on(int steps, std::span<const race::CarState> cars) {
 }
 
 void RaceWorld::step(std::span<const race::CarInput> inputs, bool hold, bool player_by_computer, u32 hold_left) {
+    if (practice_) finish_practice(); // (the screen waits for it first, with its progress shown)
     bool logged = false;
     if (const LogScope log(*this); log.outer) log_.step(inputs, hold, player_by_computer, hold_left), logged = true;
     // The computer drivers write their own cars' inputs (the player's too while they drive it).
@@ -1335,7 +1362,7 @@ std::pair<u32, Bytes> RaceWorld::encoded_record() const {
 
 bool RaceWorld::suspend_capture_possible() const {
     // (the snapshot has no place for the smarter drivers' state)
-    return session_ && sim_ == session_.get() && session_->gt4_rules() && field_ && !field_->smart() && recordable() && !playing_;
+    return session_ && sim_ == session_.get() && session_->gt4_rules() && field_ && !smart_drivers() && recordable() && !playing_;
 }
 
 bool RaceWorld::fill_suspension(sim::suspend::RaceSnapshot& out, bool check_log) const {

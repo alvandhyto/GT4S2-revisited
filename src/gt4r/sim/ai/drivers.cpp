@@ -2120,7 +2120,7 @@ void Field::set_smart(std::shared_ptr<const PaceShared> plan) {
     smart_cars_.assign(smart_ ? drivers_.size() : 0, {});
 }
 
-PacePath Field::smart_path(unsigned threads) const {
+PacePath Field::smart_path(unsigned threads, const std::atomic<bool>* stop) const {
     const int line = lines_.resolve(CourseLines::kMain);
     if (prologue_ || line < 0 || line == CourseLines::kPitLane || line == CourseLines::kPitStop) return {};
     const std::vector<LinePoint>& pts = lines_.line(line);
@@ -2145,7 +2145,7 @@ PacePath Field::smart_path(unsigned threads) const {
     }
     const RoadGround& ground = session_->ground();
     PaceRoad road;
-    road.threads = threads;
+    road.threads = threads, road.stop = stop;
     road.ground = [&ground](F px, F py, F ph, PaceRoad::Ground& out) {
         const F from[3] = {px, ph + F(2.5f), -py};
         GroundHit hit;
@@ -2224,11 +2224,21 @@ bool Field::smart_drive(Driver& d) {
     if (rw < 0) rw = fw;
     const auto share = [&](int w, F slip, F peak) { return peak <= slip ? kOne : rules::table(curve(w), slip) / rules::table(curve(w), peak); };
     self.used_front = share(fw, self.slip_front, self.peak_front), self.used_rear = share(rw, self.slip_rear, self.peak_rear);
-    {
+    // (kept with the car while the curve and its peak stay the same: nearly every step)
+    PaceCar::SlipTable& kept = st.kept_slip;
+    const ex::Table<8>& front_curve = curve(fw);
+    const auto same_curve = [](const ex::Table<8>& a, const ex::Table<8>& b) {
+        for (size_t i = 0; i < a.x.size(); ++i)
+            if (a.x[i].bits != b.x[i].bits || a.y[i].bits != b.y[i].bits) return false;
+        return a.n == b.n;
+    };
+    if (kept.set && kept.peak.bits == self.peak_front.bits && same_curve(kept.curve, front_curve)) self.slip_at = kept.slip_at;
+    else {
         F was, at;
         size_t k = 1;
+        const F at_peak = rules::table(front_curve, self.peak_front);
         for (int i = 1; i <= 32 && k < self.slip_at.size(); ++i) {
-            const F x = self.peak_front * int_f(i) / int_f(32), now = share(fw, x, self.peak_front);
+            const F x = self.peak_front * int_f(i) / int_f(32), now = self.peak_front <= x ? kOne : rules::table(front_curve, x) / at_peak;
             for (; k < self.slip_at.size() && int_f(s32(k)) <= now * int_f(10); ++k) {
                 const F u = was < now ? (int_f(s32(k)) / int_f(10) - was) / (now - was) : kOne;
                 self.slip_at[k] = at + (x - at) * u;
@@ -2236,6 +2246,7 @@ bool Field::smart_drive(Driver& d) {
             was = now, at = x;
         }
         for (; k < self.slip_at.size(); ++k) self.slip_at[k] = self.peak_front;
+        kept.set = true, kept.peak = self.peak_front, kept.curve = front_curve, kept.slip_at = self.slip_at;
     }
     std::vector<PaceOther> cars(session_->size());
     for (size_t i = 0; i < cars.size(); ++i) {

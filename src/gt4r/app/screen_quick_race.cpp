@@ -269,18 +269,6 @@ public:
             return edit(app);
         }
         if (!error_.empty() && app.menu().pressed(PadButton::Cross)) error_.clear();
-        if (after_notice_) { // (its notice drawn first: the race's set-up holds the screen while the cars practice)
-            if (++notice_frames_ < 3) {
-                Page& p = pages_.back();
-                Preview preview;
-                build(p, preview);
-                if (native()) native_.update(app, dt, look(p), p.rows, false);
-                return;
-            }
-            const std::function<void()> go = std::exchange(after_notice_, {});
-            go();
-            return;
-        }
         if (script_start_) {
             script_start_ = false;
             start(app);
@@ -363,7 +351,6 @@ public:
         app.set_back_button(back);
         auto area = gt3r::menu_body(ui);
         if (name_field_.active()) area = gt3r::menu_message(ui, area, "Race name   " + name_field_.text + "_");
-        else if (after_notice_) area = gt3r::menu_message(ui, area, kPracticing);
         else if (!error_.empty()) area = gt3r::menu_message(ui, area, error_, true);
         const auto& palette = ui.palette();
         const float w = std::clamp(area.w * .36f, 170.0f, 330.0f);
@@ -471,7 +458,6 @@ private:
             add(field <= 1 ? std::string("This course races one car.") : "Up to " + std::to_string(field) + " cars on this course.");
             add(custom_.opponents.empty() ? "You race alone." : "The opponents drive as in Arcade's single race: its difficulty chooses which cars race, not how well each drives.");
         }
-        if (after_notice_) l.message = kPracticing, l.bad = false;
         if (name_field_.active()) l.typing = "Name of this race", l.typed = name_field_.text;
         return l;
     }
@@ -723,21 +709,14 @@ private:
         r.action("Start", "", "start the race", [this] { begin_event(); });
     }
     bool smart_applies(const QuickEvent& e) const { return !prologue_ && (e.kind == Kind::Arcade || (e.kind == Kind::Event && e.grid > 1 && !alone_)); }
-    void begin_event() {
-        begin(smart_applies(events_[size_t(event_)]) ? smart_ : SmartChoice{}, [this] { start(app_); });
-    }
+    void begin_event() { go_ = [this] { start(app_); }; }
     void begin_custom() {
-        begin(custom_.opponents.empty() ? SmartChoice{} : custom_.smart, [this] { start_custom(app_); });
+        go_ = [this] { start_custom(app_); };
     }
     void smart_row(PageRows& r, SmartChoice now, std::function<void(SmartChoice)> set) {
         std::vector<std::string> names;
         for (int i = 0; i <= sim::ai::kPaceLevels; ++i) names.push_back(SmartChoice::name(i));
         r.choice("Smarter drivers", names, size_t(now.choice), [set](size_t i) { set({int(i)}); });
-    }
-    // Starts the race, the smarter drivers' notice first.
-    void begin(SmartChoice smart, std::function<void()> start) {
-        if (smart.choice == 0) go_ = std::move(start);
-        else after_notice_ = std::move(start), notice_frames_ = 0;
     }
     // The time of day's rows; a course made for the evening or the night keeps its own.
     void day_rows(PageRows& r, const std::string& course, DayChoice now, std::function<void(DayChoice)> set) {
@@ -1382,9 +1361,6 @@ private:
     DayChoice day_;
     std::map<std::string, bool> day_courses_; // whether each course can take another time of day (day_course)
     SmartChoice smart_;
-    std::function<void()> after_notice_; // a race to start once its notice is drawn
-    int notice_frames_ = 0;
-    static constexpr const char* kPracticing = "Your opponents are practicing on the course. This can take a while the first time with these cars here.";
     std::map<std::string, bool> has_races_;
     std::unique_ptr<menu::Runtime> probe_;      // menus for the natives' answers on the setup page
     std::unique_ptr<menu::Runtime> race_menus_; // the last race's
