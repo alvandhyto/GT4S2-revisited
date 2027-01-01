@@ -769,7 +769,7 @@ private:
             const std::vector<std::string> names = tab_names(app);
             for (int i = 0; i <= kInstalledTab; ++i) {
                 tabs_[i] = {x, 25, ui.tab_width(names[size_t(i)]), 17};
-                ui.tab(x, 25, 17, names[size_t(i)], i == tab_, false);
+                ui.button(tabs_[i], names[size_t(i)], i == tab_, false);
                 x += tabs_[i].w + 4;
             }
         }
