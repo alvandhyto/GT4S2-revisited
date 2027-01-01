@@ -6,6 +6,7 @@
 #include "gt4r/audio/car_sound.h"
 #include "gt4r/audio/mod_car_sound.h"
 #include "gt4r/formats/db/mod_cars.h"
+#include "gt4r/net/mod_car_package.h"
 #include "gt4r/sim/car_spec.h"
 
 #include "formats/ps_adpcm.h"
@@ -101,6 +102,15 @@ Bytes sine_wav(int rate, int frames, double hz) {
 }
 
 } // namespace
+
+// The disc's cars a mod car is made of, for the lobby's rule about the players' discs: each once.
+TEST(mod_car_bases) {
+    CHECK(net::car_bases(read("").def).cars == std::vector<std::string>{"y"} && !net::car_bases(read("").def).foreign);
+    db::ModCarDef d = read("model = rx8_lm_01\nengine_fits_donor = y\n[parts]\ndonor = enzo_ferrari_02\n").def;
+    CHECK(net::car_bases(d).cars == (std::vector<std::string>{"y", "rx8_lm_01", "enzo_ferrari_02"}));
+    d.imported = true;
+    CHECK(net::car_bases(d).foreign);
+}
 
 TEST(mod_car_parts_file) {
     // Without the section: the donor's parts, everything sold.

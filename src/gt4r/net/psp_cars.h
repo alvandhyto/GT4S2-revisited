@@ -6,7 +6,9 @@
 
 #include "gt4r/base/types.h"
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace gt4r::net {
 
@@ -19,5 +21,11 @@ bool psp_patch_car(std::string_view label);
 bool lm_patch_car(std::string_view label);
 // Which make of the car a disc has: equal numbers build it alike (0: Spec II v1.10's, or none for a car only a patch has).
 int car_version(std::string_view label, SpecIIDisc disc);
+
+// What a mod car is made of, for the same rule (mod_car_package.h, car_bases).
+struct CarBases {
+    bool foreign = false;          // made from the records of a car this Spec II disc does not have
+    std::vector<std::string> cars; // the disc's cars its data, body and parts are taken from
+};
 
 } // namespace gt4r::net

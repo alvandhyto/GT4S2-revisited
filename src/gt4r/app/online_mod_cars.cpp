@@ -41,6 +41,12 @@ void online_mod_cars(App& app, net::Lobby& l) {
             }
             c.package = it->second.first, c.package_size = it->second.second, c.donor = def->donor;
         };
+    if (!l.car_bases)
+        l.car_bases = [a](const std::string& label) -> std::optional<net::CarBases> {
+            db::SpecDb* sdb = a->db();
+            const db::ModCarDef* def = sdb ? sdb->mod_cars().def(label) : nullptr;
+            return def ? std::optional(net::car_bases(*def)) : std::nullopt;
+        };
     if (!l.wants_package)
         l.wants_package = [a](const net::CarChoice& c) {
             db::SpecDb* sdb = a->db();

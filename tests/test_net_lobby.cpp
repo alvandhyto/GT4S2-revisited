@@ -435,6 +435,45 @@ TEST(net_lobby_lm_restoration_cars) {
     }
 }
 
+// A mod car goes by the cars it is made of, as those cars themselves do; one made from a car no Spec II disc has never races.
+TEST(net_lobby_mod_car_bases) {
+    using D = net::SpecIIDisc;
+    struct Case {
+        D host, guest;
+        bool psp, lm; // may race: a mod made from enzo_ferrari_02, from rx8_lm_01
+    };
+    for (const Case& c : {Case{D::Plain, D::Plain, true, true}, Case{D::PspCars, D::Plain, false, true}, Case{D::Plain, D::PspCars, false, true},
+                          Case{D::PspCars, D::PspCars, true, true}, Case{D::LmRestoration, D::Plain, true, false},
+                          Case{D::LmRestoration, D::LmRestoration, true, true}, Case{D::PspLm, D::PspCars, true, false}}) {
+        Pair p;
+        CHECK(p.ok);
+        if (!p.ok) return;
+        p.a.lobby.our_disc = c.host, p.b.lobby.our_disc = c.guest;
+        // The host has the mods installed; the guest knows the donor by the record alone.
+        p.a.lobby.car_bases = [](const std::string& label) -> std::optional<net::CarBases> {
+            if (label == "mod_plain") return net::CarBases{false, {"nsx_r_02"}};
+            if (label == "mod_psp") return net::CarBases{false, {"enzo_ferrari_02"}};
+            if (label == "mod_body") return net::CarBases{false, {"nsx_r_02", "enzo_ferrari_02"}};
+            if (label == "mod_lm") return net::CarBases{false, {"rx8_lm_01"}};
+            if (label == "mod_foreign") return net::CarBases{true, {"_328ci_00"}};
+            return std::nullopt;
+        };
+        net::CarChoice mod = some_choice("mod_psp");
+        mod.package = std::string(64, 'a'), mod.package_size = 1, mod.donor = "enzo_ferrari_02";
+        p.a.lobby.change([&](net::Member& x) { x.disc = c.host, x.choice = mod, x.sequence = 8; });
+        p.b.lobby.change([&](net::Member& x) { x.disc = c.guest, x.choice = some_choice(), x.sequence = 8; });
+        CHECK(pump({&p.a, &p.b}, [&] { return p.a.lobby.member(1).choice && p.b.lobby.member(0).choice; }));
+        net::Lobby& a = p.a.lobby;
+        CHECK(a.patch_problem("mod_plain").empty() && a.patch_problem("nsx_r_02").empty());
+        CHECK(a.patch_problem("mod_psp").empty() == c.psp && a.patch_problem("mod_body").empty() == c.psp);
+        CHECK(a.patch_problem("mod_lm").empty() == c.lm && !a.patch_problem("mod_foreign").empty());
+        CHECK(p.b.lobby.patch_problem("mod_psp", "enzo_ferrari_02").empty() == c.psp);
+        for (Machine* x : {&p.a, &p.b}) CHECK(x->lobby.car_problem(0).empty() == c.psp && x->lobby.car_problem(1).empty());
+        a.set_cpu_cars({some_choice("mod_plain"), some_choice("mod_lm")});
+        CHECK(a.cpu_problem().empty() == c.lm);
+    }
+}
+
 TEST(net_lobby_host_leaves) {
     Pair p;
     CHECK(p.ok);

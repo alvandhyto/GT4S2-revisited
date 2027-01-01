@@ -196,7 +196,10 @@ public:
     // Our Spec II disc, by whoever has it (before begin: our record carries it).
     SpecIIDisc our_disc = SpecIIDisc::None;
     // Why a car may not race because the players' discs, by their patches, have other makes of it ("" : it may).
-    std::string patch_problem(const std::string& label) const;
+    // A mod car goes by the cars of the disc it is made of too: `car_bases` names them, by whoever has the database (nullopt: not
+    // a mod car installed here); for one not installed here, `donor` is the one its owner's record names.
+    std::string patch_problem(const std::string& label, const std::string& donor = {}) const;
+    std::function<std::optional<CarBases>(const std::string& label)> car_bases;
     // Mod courses: the digest and the name of this machine's mod course of a label (both empty for a course of the disc or one it
     // lacks), by whoever has the disc; asked every frame, so kept there. The race starts only with the same course everywhere.
     // `to_send` (the host's): its package made too.
@@ -244,6 +247,7 @@ public:
     std::string disc_id; // the disc's id for a race's card (net::online_disc), by whoever has the disc
 
 private:
+    std::string disc_car_problem(const std::string& label) const;
     void publish();
     void refresh(); // the others' records out of the session's car info
     void take_chat(u8 id, const Member& m); // a record's chat lines not seen yet, into the history

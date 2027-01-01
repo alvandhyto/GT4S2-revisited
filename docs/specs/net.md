@@ -461,6 +461,9 @@ or with the music patch, 2 PSP cars, 3 LM Restoration, 4 PSP cars and LM Restora
 goes by the car's digest alone); the car pages leave out the cars that may not race, a car already chosen is named with the
 reason, and the race does not start. The same holds for the host's CPU cars. ❓ A changed car does not cross to another disc:
 every machine builds it, its parts and its tuning from its own database, which the other disc's car is not in.
+A mod car goes by the same rule as the cars it is made of (`car_bases`: its donor, and the cars its body, engine upgrades and
+parts come from; on a machine that has not installed it, the donor its record names). One made from the records of a car
+this Spec II disc does not have (an exported car, docs/formats/database.md) races in no lobby.
 
 ### The car
 

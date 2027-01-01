@@ -761,7 +761,8 @@ bool Lobby::synced() const {
 
 bool Lobby::heard(int index) const { return members_.count(id_of(index)) != 0; }
 
-std::string Lobby::patch_problem(const std::string& label) const {
+// One car of a disc: "" when every player's disc has the same make of it, else when it may race.
+std::string Lobby::disc_car_problem(const std::string& label) const {
     const bool psp = psp_patch_car(label), lm = lm_patch_car(label);
     if (!psp && !lm) return {};
     int version = -1;
@@ -776,6 +777,15 @@ std::string Lobby::patch_problem(const std::string& label) const {
     if (!differs) return {};
     if (psp && lm) return "only when every player has the PSP cars or LM Restoration patch, or nobody has";
     return psp ? "only when every player has the PSP cars patch" : "only when every player has the LM Restoration patch, or nobody has";
+}
+
+std::string Lobby::patch_problem(const std::string& label, const std::string& donor) const {
+    if (std::string why = disc_car_problem(label); !why.empty()) return why;
+    const std::optional<CarBases> bases = car_bases ? car_bases(label) : std::nullopt;
+    if (bases && bases->foreign) return "a mod made from a car Spec II does not have";
+    for (const std::string& car : bases ? bases->cars : std::vector<std::string>{donor})
+        if (const std::string why = disc_car_problem(car); !why.empty()) return "a mod made from " + car + ": " + why;
+    return {};
 }
 
 std::string Lobby::course_problem(int index) const {
@@ -801,14 +811,14 @@ std::string Lobby::course_problem(int index) const {
 
 std::string Lobby::cpu_problem() const {
     for (size_t i = 0; i < cpu_cars_.size(); ++i)
-        if (const std::string why = patch_problem(cpu_cars_[i].label); !why.empty()) return "CPU " + std::to_string(i + 1) + "'s car: " + why;
+        if (const std::string why = patch_problem(cpu_cars_[i].label, cpu_cars_[i].donor); !why.empty()) return "CPU " + std::to_string(i + 1) + "'s car: " + why;
     return {};
 }
 
 std::string Lobby::car_problem(int index) {
     const Member& m = member(index);
     if (!m.choice) return {};
-    if (std::string why = patch_problem(m.choice->label); !why.empty()) return why;
+    if (std::string why = patch_problem(m.choice->label, m.choice->donor); !why.empty()) return why;
     if (!check_car) return {};
     if (!(problems_for_ == host_member().limits)) problems_.clear(), problems_for_ = host_member().limits;
     if (const auto p = packages_.find(m.choice->package); !m.choice->package.empty() && p != packages_.end()) {

@@ -217,6 +217,14 @@ std::string package_donor(const gt3r::game::ModPackage& p) {
     return d ? d->donor : std::string();
 }
 
+CarBases car_bases(const db::ModCarDef& d) {
+    CarBases b;
+    b.foreign = d.imported;
+    for (const std::string& car : {d.donor, d.body, d.engine_fits_donor, d.parts.donor})
+        if (!car.empty() && std::find(b.cars.begin(), b.cars.end(), car) == b.cars.end()) b.cars.push_back(car);
+    return b;
+}
+
 bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std::string& expected_label, std::string* error) {
     if (p.label != expected_label) return fail(error, "the package is " + p.label + "'s, not " + expected_label + "'s");
     const std::optional<db::ModCarDef> d = definition(p, error);
