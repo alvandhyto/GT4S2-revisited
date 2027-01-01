@@ -86,7 +86,8 @@ language, and the options' Language changes it.
    Gran Turismo mode, in online races (the host sets it, below), and in their replays. The courses made for the evening or the night (Special Stage Route 5, Hong Kong,
    Seattle, Motegi and others) keep their own light, and so do the license tests and the missions. The shadows
    on the ground are part of the course and do not turn with the sun; they darken with it.
-   *Smarter drivers* gives your opponents another driver than the game's: Easy, Normal, Hard or Professional (Off is the game's
+   *Smarter drivers* (also on an event's page in the Event creator, and for campaigns under **Settings → Views & replays**) gives your opponents
+   another driver than the game's: Easy, Normal, Hard or Professional (Off is the game's
    own). They learn the course while the race's own page is up; if you start before they are done, a bar shows how
    far they are and the race begins by itself. A first race with
    new cars or on a new course takes a while, longer with

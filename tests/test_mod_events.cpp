@@ -1040,6 +1040,21 @@ TEST(mod_event_tire_wear_scale_roundtrip) {
     CHECK(!warnings.empty());
 }
 
+TEST(mod_event_smart_drivers_roundtrip) {
+    const std::string body = "[event]\ntitle = Smart\n[race1]\ncourse = tsukuba\nlaps = 1\n";
+    std::string error;
+    auto d = db::parse_event(body, "smart", &error);
+    CHECK(d && d->smart_drivers.empty() && db::format_event(*d).find("smart_drivers") == std::string::npos);
+    for (const char* word : {"off", "easy", "normal", "hard", "professional"}) {
+        d->smart_drivers = word;
+        const auto again = db::parse_event(db::format_event(*d), "smart", &error);
+        CHECK(again && again->smart_drivers == word);
+    }
+    std::vector<std::string> warnings;
+    const auto bad = db::parse_event("[event]\nsmart_drivers = genius\ntitle = Smart\n[race1]\ncourse = tsukuba\nlaps = 1\n", "smart", &error, &warnings);
+    CHECK(bad && bad->smart_drivers.empty() && warnings.size() == 1);
+}
+
 TEST(mod_event_fuel_usage_scale_roundtrip) {
     db::EventDefinition d;
     d.title = "Fuel Cup", d.league = "r/beginner/beginner";

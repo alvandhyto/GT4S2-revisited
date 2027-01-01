@@ -76,6 +76,7 @@ constexpr Help kHelp[] = {
     {"Phone vibration", "Lets the phone or handheld itself vibrate when its own controls have no motor."},
     // Views & replays
     {"Views", "Which views the view button goes through in a race."},
+    {"Smarter drivers", "In custom campaigns, opponents that practice the course first. An event with its own choice keeps it. Such a race cannot be suspended."},
     {"In-car camera", "Whether the view from inside the car shakes with the road."},
     {"New camera", "Makes a view of your own, on a car of your choice."},
     {"Import cameras", "Adds the cameras of a file."},

@@ -141,7 +141,7 @@ Ini changed_fields(Ini placement, const EventEdit& edit, const db::EventDefiniti
             std::erase_if(placement.sections(), [&](const auto& s) { return s.name == sec; });
             continue;
         }
-        if (!value && (k == "start" || k == "tire_wear" || k == "catch_up" || k == "tires")) placement.remove(target, k);
+        if (!value && (k == "start" || k == "tire_wear" || k == "catch_up" || k == "tires" || k == "smart_drivers")) placement.remove(target, k);
         else if (!value && k == "time_limit") {
             placement.remove(target, k);
             placement.set(target, "laps", after.get(sec, "laps").value_or("1"));

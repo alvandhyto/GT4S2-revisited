@@ -32,6 +32,8 @@ struct EventDefinition : gt3r::data::ModEventDef {
     u32 remember(EventPaint ref);
     int pick(u32 color) const;
     std::vector<EventPaint> liveries;
+    // [event] smart_drivers: the smarter drivers' level ("easy" .. "professional") or "off"; "" when the file does not say.
+    std::string smart_drivers;
     // Each race's [raceN] tire_wear_scale and fuel_usage_scale (Default past the end).
     TireWearSetting race_tire_wear(size_t race) const {
         return race < races.size() ? tire_wear_from_scale(races[race].tire_wear_scale) : TireWearSetting::Default;

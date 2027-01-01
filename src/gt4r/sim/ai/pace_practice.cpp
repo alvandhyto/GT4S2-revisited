@@ -104,6 +104,20 @@ std::vector<u32> read_words(const std::string& file) {
 
 } // namespace
 
+std::string SmartOption::word(int level) {
+    if (level < 0) return "off";
+    std::string s = pace_level_name(level);
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return s;
+}
+
+int SmartOption::named(const std::string& word) {
+    for (int i = 0; i < kPaceLevels; ++i)
+        if (word == SmartOption::word(i)) return i;
+    return -1;
+}
+
 int SmartOption::level(const std::map<std::string, std::variant<s32, float, std::string>>& options) {
     const auto it = options.find(kKey);
     if (it == options.end()) return -1;

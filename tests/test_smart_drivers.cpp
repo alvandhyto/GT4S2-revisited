@@ -138,6 +138,8 @@ TEST(smart_drivers_option) {
         options[sim::ai::SmartOption::kKey] = bad;
         CHECK(sim::ai::SmartOption::level(options) == -1);
     }
+    for (int level = -1; level < sim::ai::kPaceLevels; ++level) CHECK(sim::ai::SmartOption::named(sim::ai::SmartOption::word(level)) == level);
+    CHECK(sim::ai::SmartOption::named("on") == -1);
     options[sim::ai::SmartOption::kKey] = std::string("101");
     CHECK(sim::ai::SmartOption::level(options) == -1);
 }

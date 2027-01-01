@@ -183,6 +183,7 @@ constexpr int kSlotLogo = 49;              // the course's logo (Tex1)
 constexpr int kSlotScenic = 48;            // the course's scenic shots (REP4): behind the race's menus
 
 struct Setup {
+    int smart_level = -1; // the smarter drivers in an event of Gran Turismo mode (event_smart_level; -1 off)
     std::string course = "tsukuba";
     std::string car;
     int cars = 6;
@@ -311,6 +312,9 @@ void online_set_up(Setup& setup, const std::shared_ptr<const net::OnlineRace>& o
 WorldSetup::Options world_options(const Setup& setup) {
     WorldSetup::Options options = setup.options;
     if (setup.online) race::TimeOfDay::put(options, setup.online->rules.day_time, setup.online->rules.day_speed);
+    // (Quick race puts its own choice in the options; a Free Qualify and the license tests keep the game's drivers)
+    else if (setup.smart_level >= 0 && !setup.is_quick_race && !setup.qualify && (setup.sequence == "solo_event" || setup.sequence == "championship"))
+        options[sim::ai::SmartOption::kKey] = sim::ai::SmartOption::value(setup.smart_level);
     return options;
 }
 
@@ -975,6 +979,15 @@ std::shared_ptr<audio::RacePlaylist> new_game_playlist(App& app) {
 }
 
 namespace {
+
+// The smarter drivers' level in an event of Gran Turismo mode (-1 none): what the event's file says (smart_drivers), else in a
+// custom campaign the player's own choice. The game's own events keep its drivers.
+int event_smart_level(App& app, const std::string& race_code) {
+    if (!race_code.empty() && app.db())
+        if (const db::ModRaceRules* r = app.db()->mod_events().rules(race_code); r && !r->smart_drivers.empty())
+            return sim::ai::SmartOption::named(r->smart_drivers);
+    return app.playing_campaign() ? sim::ai::SmartOption::named(gt3r::to_lower(app.config().get("race", "smart_campaigns").value_or("off"))) : -1;
+}
 
 // The current race's tire wear: a Quick Race choice other than Default wins; otherwise the mod event race's own scale
 // applies. A saved replay keeps the setting its record carries.
@@ -6164,6 +6177,8 @@ public:
                     }
                 }
             }
+        // (A resumed race comes by the other constructor: it keeps the drivers it was suspended with, the game's.)
+        setup_.smart_level = event_smart_level(app, setup_.race);
         read_catalog(app);
         // A scripted run with the race's menus: menus of its own, booted as the game's.
         if (!chosen && !setup_.sequence.empty() && !menu::quick_project(setup_.sequence).empty()) {

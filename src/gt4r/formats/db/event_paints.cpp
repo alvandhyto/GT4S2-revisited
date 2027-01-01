@@ -2,6 +2,7 @@
 
 #include "base/config.h"
 #include "game/data/mod_events.h"
+#include "gt4r/sim/ai/pace_practice.h"
 #include "race/custom_paints.h"
 
 #include <algorithm>
@@ -80,6 +81,9 @@ std::optional<EventDefinition> parse_event(std::string_view text, const std::str
     EventDefinition d(std::move(*base));
     auto ini = gt3r::IniDocument::parse(text);
     ini.drop_value_comments();
+    if (const std::string smart = gt3r::to_lower(gt3r::trim(ini.get("event", "smart_drivers").value_or(""))); smart == "off" || sim::ai::SmartOption::named(smart) >= 0)
+        d.smart_drivers = smart;
+    else if (!smart.empty() && warnings) warnings->push_back("[event] smart_drivers: off, easy, normal, hard or professional, not '" + smart + "'");
     std::string bad;
     std::set<std::string> seen;
     each_lineup(d, [&](const std::string& section, auto& entries) {
@@ -122,6 +126,10 @@ std::string format_event(const EventDefinition& def) {
             }
     });
     std::string text = gt3r::data::format_mod_event(d);
+    if (!d.smart_drivers.empty()) {
+        const std::string head = "[event]\n";
+        if (const size_t at = text.find(head); at != std::string::npos) text.insert(at + head.size(), "smart_drivers = " + d.smart_drivers + "\n");
+    }
     if (!refs.sections().empty()) text += "\n" + refs.serialize();
     return text;
 }

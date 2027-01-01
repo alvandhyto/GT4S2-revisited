@@ -83,6 +83,7 @@ struct ModRaceRules {
     TireWearSetting tire_wear = TireWearSetting::Default; // the file's tire_wear_scale
     FuelUsageSetting fuel_usage = FuelUsageSetting::Default; // the file's fuel_usage_scale
     gt3r::rules::Options behavior;
+    std::string smart_drivers; // the event's (EventDefinition::smart_drivers)
 };
 
 class ModEvents {

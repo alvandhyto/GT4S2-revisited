@@ -36,6 +36,7 @@
 #include "gt4r/formats/db/race_labels.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/save_editor.h"
+#include "gt4r/sim/ai/pace_practice.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -558,6 +559,13 @@ private:
         r.action("Opponents", separate ? "Set per race" : count_of(ed_.field.size(), "car", "cars"),
                  separate ? "Choose a lineup to edit" : "Edit opponents and liveries",
                  [this, separate] { open(separate ? Page::Lineups : Page::Pool); });
+        // (Without a word in the file, a campaign's event follows the player's own setting, any other has the game's drivers.)
+        std::vector<std::pair<std::string, std::string>> smart;
+        if (campaign_) smart.emplace_back("", "Player's setting");
+        smart.emplace_back(campaign_ ? "off" : "", "Off");
+        for (int i = 0; i < sim::ai::kPaceLevels; ++i) smart.emplace_back(sim::ai::SmartOption::word(i), sim::ai::pace_level_name(i));
+        r.pick("Smarter drivers", smart, !campaign_ && ed_.smart_drivers == "off" ? "" : ed_.smart_drivers,
+               [this](const std::string& word) { ed_.smart_drivers = word, dirty_ = true; });
         r.heading("Races");
         for (size_t k = 0; k < ed_.races.size(); ++k) {
             const ModEventRace& race = ed_.races[k];

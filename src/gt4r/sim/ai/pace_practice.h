@@ -28,6 +28,9 @@ struct SmartOption {
     static s32 value(int level) { return 100 * kRules + level + 1; }
     // The level asked for, -1 off (an unknown version's too).
     static int level(const std::map<std::string, std::variant<s32, float, std::string>>& options);
+    // A level's word in the app's settings ("easy"), and the level of one; -1: "off", and any other word.
+    static std::string word(int level);
+    static int named(const std::string& word);
 };
 
 struct SmartSetup {

@@ -3,6 +3,7 @@
 // applied at once, except where a row says when.
 
 #include "gt4r/app/app.h"
+#include "gt4r/sim/ai/pace_practice.h"
 #include "gt4r/app/car_picker.h"
 #include "gt4r/campaign/campaign.h"
 #include "gt4r/formats/db/mod_cars.h"
@@ -942,6 +943,10 @@ private:
         rows_.heading("Races");
         config_row(app, "Views", "cameras", "race_views", {{"original", "The game's three"}, {"all", "All"}}, "original");
         config_row(app, "In-car camera", "cameras", "in_car_shake", {{"off", "Steady"}, {"on", "Shakes as the game's"}}, "on");
+        rows_.heading("Campaigns");
+        std::vector<std::pair<std::string, std::string>> smart{{"off", "Off"}};
+        for (int i = 0; i < sim::ai::kPaceLevels; ++i) smart.emplace_back(sim::ai::SmartOption::word(i), sim::ai::pace_level_name(i));
+        config_row(app, "Smarter drivers", "race", "smart_campaigns", smart, "off");
         your_cameras(app, cams);
         rows_.heading("Replays");
         // (screen_race.cpp: on, the Replay Theater's and the photo drive's Select opens Gran Turismo 4's own photo pause, as the

@@ -1,6 +1,6 @@
 # The smarter drivers
 
-Ours, not the game's: an option of Quick race, off by default. The driving is VeganPizza40's Pace AI from
+Ours, not the game's: an option of Quick race, the Event creator's events and campaigns, off by default. The driving is VeganPizza40's Pace AI from
 [GT3 Race Edition](https://github.com/VeganPizza40/GT3-Race-Edition) (`src/sim/exact/pace_ai.*`, `race.cpp`; MIT), ported to
 Gran Turismo 4's cars, tires and roads.
 
@@ -42,7 +42,10 @@ It judges a spin by the angle to its own line; while a smarter driver has the ca
 
 ## Where it applies
 
-Quick race's Arcade races, Gran Turismo mode events with opponents and custom races, for the computer's cars. Not on dirt or
+Quick race's Arcade races, Gran Turismo mode events with opponents and custom races, for the computer's cars. An event made in
+the Event creator has them in Gran Turismo mode by its file's `[event] smart_drivers` (off, easy, normal, hard, professional). In a
+custom campaign an event without that key follows the player's Settings → Views & replays → Campaigns (`[race] smart_campaigns`).
+The game's own events outside a campaign keep its drivers. Not on dirt or
 snow, on a course without a lap or a drag strip, in license tests, missions, online races or Gran Turismo 4 Prologue.
 
 ## Replays

@@ -609,7 +609,7 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
             if (!pool.bytes.empty()) out.pools_[race_id] = pool.bytes;
             for (const auto& [slot, paint] : pool.paints) out.liveries_[{race_id, slot}] = paint;
             out.rules_[code] = ModRaceRules{std::clamp(r.start, -1, 1), r.grid ? 1 : 0, r.place,
-                                            def->race_tire_wear(race), def->race_fuel_usage(race), r.rules};
+                                            def->race_tire_wear(race), def->race_fuel_usage(race), r.rules, def->smart_drivers};
         };
         char code[96];
         const size_t count = std::min<size_t>(built.size(), 99);
