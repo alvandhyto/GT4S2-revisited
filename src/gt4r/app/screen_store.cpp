@@ -267,14 +267,14 @@ private:
         const float x = at.x + 3 + StarRow::width(size) + 4;
         ui.text(x, y + (h - 8) / 2, words ? store::stars_text(m.rating) + "   " + store::votes_text(m.votes) : Ui::clip("(" + store::count_text(m.votes) + ")", at.x + at.w - x), Color{225, 225, 230});
     }
-    static std::string rating_text(const Mod& m) { return !m.votes ? "Not rated yet" : store::stars_text(m.rating) + " of 5 stars, " + store::votes_text(m.votes); }
+    static std::string rating_text(const Mod& m) { return !m.votes ? "Not rated yet" : store::stars_text(m.rating) + " (" + store::votes_text(m.votes) + ")"; }
     void rate_row(App& app, const Mod& m) {
         const store::Store::Vote v = shop(app).vote(m.slug);
         rows_.info("Rating", rating_text(m));
         if (v.sending) return void(rows_.info("Your rating", "sending..."));
         rows_.action("Your rating", v.stars ? std::to_string(v.stars) + (v.stars == 1 ? " star" : " stars") : "none yet", v.stars ? "change it" : "rate it", [this, a = &app, m, now = v.stars] {
             rate_.ask(m.name, now, [this, a, m](int stars) { message_.clear(), voted_ = m.slug, shop(*a).rate(m, stars); });
-        }).help = "Give this mod 1 to 5 stars. gtmods.site counts one rating from this copy of the game; it is not told who you are.";
+        }).help = "Give this mod 1 to 5 stars. The site is not told who you are.";
     }
     void follow_vote(App& app) {
         if (voted_.empty()) return;
