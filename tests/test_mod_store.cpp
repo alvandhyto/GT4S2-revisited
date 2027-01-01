@@ -4,6 +4,7 @@
 #include "test_framework.h"
 
 #include "base/sha256.h"
+#include "gt4r/app/new_pad.h"
 #include "gt4r/save/host_files.h"
 #include "gt4r/store/match.h"
 #include "gt4r/store/store.h"
@@ -181,6 +182,44 @@ TEST(store_search_and_sort) {
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "route") == (V{2})); // (every type)
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "zzz").empty());
     CHECK(store::choose(mods, store::Type::Cars, Sort::Name, "   ") == (V{3, 1, 0}));
+}
+
+TEST(store_cards_stay_in_the_list) {
+    using store::Shelf;
+    const auto moved = [](Shelf at, int by, int count) { return store::shelf_moved(at, by, count, 3, 3); };
+    // A page up from the first line stays there (it once left the first line at -3, and the cards were read before the list).
+    CHECK(moved({0, 0}, -9, 100) == (Shelf{0, 0}));
+    CHECK(moved({2, 0}, -9, 100) == (Shelf{2, 0}));
+    CHECK(moved({0, -3}, -9, 100) == (Shelf{0, 0}));
+    CHECK(moved({4, 0}, 9, 100) == (Shelf{13, 3}));
+    CHECK(moved({99, 31}, 9, 100) == (Shelf{99, 31}));
+    CHECK(moved({0, 0}, 9, 2) == (Shelf{1, 0}));
+    CHECK(moved({-1, 0}, -9, 0) == (Shelf{-1, 0}));
+    CHECK(moved({6, 0}, 3, 100) == (Shelf{9, 1}));
+    CHECK(moved({5, 0}, 3, 7) == (Shelf{6, 0}));
+    CHECK(moved({6, 0}, 3, 7) == (Shelf{6, 0}));
+    for (int count = 0; count < 40; ++count)
+        for (int cursor = 0; cursor < count; ++cursor)
+            for (int first = 0; first < 14; ++first)
+                for (const int by : {-9, -3, -1, 1, 3, 9}) {
+                    const Shelf s = moved({cursor, first}, by, count);
+                    CHECK(s.cursor >= 0 && s.cursor < count && s.first >= 0 && s.first * 3 <= s.cursor && s.cursor < (s.first + 3) * 3);
+                }
+}
+
+TEST(menus_wait_for_a_new_pad_to_rest) {
+    NewPad guard;
+    gt3r::PadState rest, held;
+    held.buttons = 1;
+    CHECK(guard.filter(held, 0.1).buttons == 1); // (no pad is new)
+    guard.connected();
+    CHECK(guard.filter(held, 0.5).buttons == 0);
+    CHECK(guard.filter(held, 0.7).buttons == 0); // still held
+    CHECK(guard.filter(rest, 0.1).buttons == 0);
+    CHECK(guard.filter(held, 0.1).buttons == 1);
+    guard.connected();
+    CHECK(guard.filter(held, 2.9).buttons == 0);
+    CHECK(guard.filter(held, 0.2).buttons == 1); // (not for ever)
 }
 
 TEST(store_texts) {

@@ -194,18 +194,9 @@ private:
         ++moved_;
     }
     void move(App& app, int by) {
-        const int count = int(chosen_.size());
-        if (!count) return;
-        int to = cursor_ + by;
-        if (std::abs(by) >= kCards) {
-            first_ += by / kColumns;
-            to = std::clamp(to, cursor_ % kColumns, count - 1);
-        } else if (to >= count) {
-            if (cursor_ / kColumns == (count - 1) / kColumns) return;
-            to = count - 1;
-        }
-        if (to < 0 || to == cursor_) return;
-        cursor_ = to, settle(app);
+        const store::Shelf was{cursor_, first_}, now = store::shelf_moved(was, by, int(chosen_.size()), kColumns, kLines);
+        if (now == was) return;
+        cursor_ = now.cursor, first_ = now.first, settle(app);
     }
     // The wheel or a finger: the cards move, the cursor stays in view.
     void roll(App& app, int by) {

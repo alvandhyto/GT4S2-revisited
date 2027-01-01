@@ -950,13 +950,14 @@ SDL_AppResult App::iterate() {
     pointer_actions_ = pointer_.take();
     pointer_actions_.insert(pointer_actions_.end(), scripted_pointer_.begin(), scripted_pointer_.end());
     scripted_pointer_.clear();
-    if (!menu_pad_.connected) menu_pad_ = input_->menu_pad();
+    NewPad quiet = new_pad_; // (the same moment for both pads read here)
+    if (!menu_pad_.connected) menu_pad_ = quiet.filter(input_->menu_pad(), dt);
     const bool sticks = drive_.sticks[0] != 0 || drive_.sticks[1] != 0;
     {
         Screen* top = screens_.empty() ? nullptr : screens_.back().get();
         // The script's presses on top of the menu pad, not in its place: a control held by the script (gas=1) stays
         // down under a key pressed meanwhile, where dropping it for a frame made a press of its own afterwards.
-        gt3r::PadState pad = top && top->menu_input_any_device() ? input_->any_device_pad() : input_->menu_pad();
+        gt3r::PadState pad = new_pad_.filter(top && top->menu_input_any_device() ? input_->any_device_pad() : input_->menu_pad(), dt);
         pad.buttons |= scripted.buttons;
         for (size_t b = 0; b < pad.pressure.size(); ++b) pad.pressure[b] = std::max(pad.pressure[b], scripted.pressure[b]);
         if (sticks) pad.set_axis(gt3r::PadAxis::LX, drive_.sticks[0]), pad.set_axis(gt3r::PadAxis::LY, drive_.sticks[1]);
@@ -1195,6 +1196,7 @@ SDL_AppResult App::event(const SDL_Event& e) {
         return SDL_APP_CONTINUE;
     }
     input_->handle_event(e);
+    if (e.type == SDL_EVENT_JOYSTICK_ADDED) new_pad_.connected();
     // Back in front: the controllers' motors as they should be now (a stop sent while away can be lost).
     if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) input_->window_focus_gained();
     if (audio_ && (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED)) audio_->device_event(e);

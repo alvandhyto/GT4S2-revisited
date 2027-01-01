@@ -9,6 +9,7 @@
 #include "audio/audio_engine.h"
 #include "base/config.h"
 #include "gt4r/app/benchmark.h"
+#include "gt4r/app/new_pad.h"
 #include "gt4r/app/performance_hint.h"
 #include "gt4r/video/video_recorder.h"
 #include "gt4r/audio/app_sound.h"
@@ -390,6 +391,7 @@ private:
     void apply_screen_changes();
     void save_screenshot(const std::string& path);
     gt3r::PadState menu_pad_; // pad()
+    NewPad new_pad_;
     gt3r::PadState scripted_keys(); // this frame's --keys press, none when the script is done
     void write_stats(double frame_ms);
     // (app_settings.cpp)

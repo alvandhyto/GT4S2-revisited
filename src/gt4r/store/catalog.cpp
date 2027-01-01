@@ -213,6 +213,23 @@ Details parse_details(std::string_view json) {
     return d;
 }
 
+Shelf shelf_moved(Shelf at, int by, int count, int columns, int lines) {
+    if (count <= 0) return {};
+    const int all = (count + columns - 1) / columns;
+    at.cursor = std::clamp(at.cursor, 0, count - 1);
+    int to = at.cursor + by;
+    if (std::abs(by) >= columns * lines) {
+        at.first += by / columns;
+        to = std::clamp(to, at.cursor % columns, count - 1);
+    } else if (to >= count) {
+        to = at.cursor / columns == all - 1 ? at.cursor : count - 1;
+    }
+    if (to >= 0) at.cursor = to;
+    at.first = std::clamp(at.first, 0, std::max(0, all - lines));
+    at.first = std::clamp(at.first, std::max(0, at.cursor / columns - lines + 1), at.cursor / columns);
+    return at;
+}
+
 std::vector<int> choose(const std::vector<Mod>& mods, Type type, Sort sort, std::string_view search) {
     std::vector<std::string> words;
     const std::string wanted = folded(search);

@@ -70,6 +70,14 @@ const char* sort_name(Sort s);
 // in `mods`. A search looks through every type.
 std::vector<int> choose(const std::vector<Mod>& mods, Type type, Sort sort, std::string_view search);
 
+// Where the cards stand: the cursor's card and the first line shown, of `count` cards in lines of `columns`, `lines` of them in view.
+struct Shelf {
+    int cursor = -1, first = 0;
+    bool operator==(const Shelf&) const = default;
+};
+// The cursor moved `by` cards, a whole view of them turning the page. The first line is one there is, whatever it was before.
+Shelf shelf_moved(Shelf at, int by, int count, int columns, int lines);
+
 // Whether `a` is a newer version than `b`: 1.10 over 1.9, 2.0 over 2.0-rc1, v1.1 over 1.0; not 1.0.0 over 1.0.
 bool newer_version(std::string_view a, std::string_view b);
 
