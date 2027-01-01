@@ -308,6 +308,16 @@ void Creator::Details::stock() {
         fact("Custom weeks", std::to_string(rules.weeks.size()));
         break;
     }
+    case Page::ModDealers: {
+        title(view.id.empty() ? "Mod dealerships" : editor.counter_name(view.id, view.key));
+        for (const auto& counter : editor.mod_dealers()) {
+            if (counter.maker != view.id || counter.page != view.key) continue;
+            for (size_t i = 0; i < std::min<size_t>(counter.cars.size(), 12); ++i) fact(editor.cars_->name(counter.cars[i]), "");
+            if (counter.cars.size() > 12) fact("and " + std::to_string(counter.cars.size() - 12) + " more", "");
+        }
+        note("Installed mod cars, at the dealers that sell them in the normal game. Anyone who plays this campaign needs the same mods. Prices and unlocks are set on each stock list.");
+        break;
+    }
     case Page::Dealer:
     case Page::Offer: {
         const auto* dealer = c.dealer(view.id);
@@ -495,7 +505,7 @@ void Creator::Details::fill() {
     case Page::List: case Page::Create: return setup();
     case Page::Hall: case Page::Halls: return hall();
     case Page::Event: case Page::Round: case Page::Overrides: return event();
-    case Page::Dealers: case Page::Dealer: case Page::Offer:
+    case Page::Dealers: case Page::ModDealers: case Page::Dealer: case Page::Offer:
     case Page::Used: case Page::Week: case Page::UsedOffer: return stock();
     default: return campaign();
     }

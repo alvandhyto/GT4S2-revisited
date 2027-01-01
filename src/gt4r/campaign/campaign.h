@@ -170,6 +170,8 @@ struct RaceDefaults {
     int laps = 1;       // the laps multiplier, 1 to 8
     int tire_wear = 0;  // tire wear scale: 0 each event's own, 1, 2 or 4
     int fuel_usage = 0; // fuel usage scale: 0 each event's own, 1, 2 or 4
+    std::string smart;  // the smarter drivers' level ("easy" .. "professional") or "off"; "" the player's setting. No row's
+                        // value: an event without its own word asks it as its race starts, so it is not in any()
     bool any() const { return cars >= 0 || place > 0 || laps > 1 || tire_wear || fuel_usage; }
 };
 struct Rules {

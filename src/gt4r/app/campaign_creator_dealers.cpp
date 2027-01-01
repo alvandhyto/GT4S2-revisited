@@ -4,6 +4,7 @@
 #include "gt4r/formats/db/specdb.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace gt4r::campaign {
 
@@ -45,7 +46,56 @@ void Creator::add_dealer(std::string maker, std::string page, std::string source
         if (d.maker == maker && d.page == page) return say("This dealer already has that stock list.", true);
     const auto id = unique_id(*draft_, "dealers", maker + "_" + page);
     const auto file = "dealers/" + id + ".ini";
-    if (apply({{file, dealer_reference(id, source, maker, page)}})) open(Page::Dealer, counter_name(maker, page), id);
+    auto text = dealer_reference(id, source, maker, page);
+    // A mod maker's list starts with its cars; the disc's own start as the disc has them.
+    if (source == "none")
+        for (const auto& c : mod_dealers())
+            if (c.mod_maker && c.maker == maker && c.page == page) {
+                auto doc = Ini::parse(text);
+                Dealer fresh;
+                fresh.source = source;
+                set_stock(doc, fresh, c.cars);
+                text = doc.serialize();
+            }
+    if (apply({{file, text}})) open(Page::Dealer, counter_name(maker, page), id);
+}
+
+const std::vector<ModCounter>& Creator::mod_dealers() {
+    if (!counters_) counters_ = app_.db() ? mod_counters(*catalog_, *app_.db()) : std::vector<ModCounter>{};
+    return *counters_;
+}
+
+void Creator::stock_mod_dealers(const std::vector<ModCounter>& counters, bool sell) {
+    auto edit = mod_dealer_edit(*draft_, *career_, counters, sell);
+    if (edit.empty()) return;
+    if (apply(std::move(edit))) say(sell ? "Mod cars added. Players need these mods too." : "Mod cars removed.");
+}
+
+// Each dealer the installed mods' cars would be sold at outside a campaign.
+void Creator::mod_dealer_rows(PageRows& r) {
+    const auto& counters = mod_dealers();
+    const auto& c = *career_;
+    if (counters.empty()) {
+        r.info("No mod cars", "Install car mods first");
+        return undo(r);
+    }
+    const bool all = std::all_of(counters.begin(), counters.end(), [&](const auto& x) { return stocked(c, x) == x.cars.size(); });
+    const bool none = std::all_of(counters.begin(), counters.end(), [&](const auto& x) { return stocked(c, x) == 0; });
+    if (!all) button(r, "Add all", "", "Sell every installed mod car at its dealer", [this] { stock_mod_dealers(mod_dealers(), true); });
+    if (!none) button(r, "Remove all", "", "Take every mod car off the dealers", [this] { stock_mod_dealers(mod_dealers(), false); });
+    for (const bool mod_maker : {true, false}) {
+        bool first = true;
+        for (const auto& counter : counters) {
+            if (counter.mod_maker != mod_maker) continue;
+            if (std::exchange(first, false)) r.heading(mod_maker ? "Mod dealerships" : "Mod cars at the disc's dealers");
+            const size_t now = stocked(c, counter), of = counter.cars.size();
+            const auto cars = std::to_string(of) + (of == 1 ? " car" : " cars");
+            button(r, counter_name(counter.maker, counter.page), now == of ? "On    " + cars : now ? "On    " + std::to_string(now) + " of " + cars : "Off    " + cars,
+                   now == of ? "Take these mod cars out" : "Sell these mod cars", [this, counter, sell = now < of] { stock_mod_dealers({counter}, sell); });
+            if (focused(r)) preview_ = {Page::ModDealers, counter.maker, counter.page};
+        }
+    }
+    undo(r);
 }
 
 void Creator::list_cars(const Dealer& d, std::vector<std::string> cars) {
@@ -120,6 +170,12 @@ void Creator::dealer_pages(Panel& p) {
                 add_dealer(key.substr(0, split), key.substr(split + 1), catalog_->dealer(key) ? "disc:" + key : "none");
             });
         });
+        if (const auto& counters = mod_dealers(); !counters.empty()) {
+            const auto on = std::count_if(counters.begin(), counters.end(), [&](const auto& x) { return stocked(*career_, x) > 0; });
+            button(r, "Mod dealerships", std::to_string(on) + " of " + std::to_string(counters.size()) + " on", "Choose which installed mod cars are for sale",
+                   [this] { open(Page::ModDealers, "Mod dealerships"); });
+            if (focused(r)) preview_ = {Page::ModDealers};
+        }
         r.heading("Dealer stock");
         for (const auto& d : career_->dealers) {
             const auto name = counter_name(d.maker, d.page);
@@ -129,6 +185,7 @@ void Creator::dealer_pages(Panel& p) {
         undo(r);
         return;
     }
+    if (p.page == Page::ModDealers) return mod_dealer_rows(r);
     if (p.page == Page::Used) {
         r.choice("Default stock", {"Empty lots", "Disc schedule"}, size_t(rules.used), [this](size_t i) {
             set(kProgress, "progression", "used", i ? "disc" : "none");

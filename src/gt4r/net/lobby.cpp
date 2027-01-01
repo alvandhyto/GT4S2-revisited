@@ -4,6 +4,7 @@
 #include "gt4r/net/spectate.h"
 #include "gt4r/race/time_of_day.h"
 
+#include "base/config.h"
 #include "base/log.h"
 
 #include <algorithm>
@@ -14,6 +15,8 @@
 namespace gt4r::net {
 
 namespace {
+
+constexpr const char* kKeptOut = "The host has kicked you until after the next race."; // (shown as it is, by older versions too)
 
 constexpr u8 kRecordVersion = 2; // protocol 8: the car choice carries wheel offers
 constexpr size_t kDayRules = 2;   // the bytes of the time of day ('D')
@@ -332,7 +335,7 @@ void Lobby::begin(const std::string& account) {
     chat_history_.clear(), chat_seen_.clear(), chat_sent_.clear();
     chat_sequence_ = u16(session_.now() / 1000.0) | 1; // (not 0, and not where a last visit left it)
     ++chat_version_;
-    last_result_.clear(), ++sessions_;
+    last_result_.clear(), kept_out_.clear(), ++sessions_;
     next_round_ = 0;
     wanted_.reset(), race_.reset();
     error_.clear();
@@ -615,6 +618,12 @@ void Lobby::package_came(const std::string& hash, const Bytes& blob) {
 void Lobby::poll() {
     if (!begun_ || racing_) return;
     if (session_.active()) session_.poll();
+    if (!kept_out_.empty() && session_.is_host()) { // (before anyone hears of them: a kick takes them off the roster at once)
+        std::vector<u8> back;
+        for (const gt3r::net::Player& p : session_.players())
+            if (p.id != 0 && kept_out(p)) back.push_back(p.id);
+        for (const u8 id : back) session_.kick(id, kKeptOut);
+    }
     while (const std::optional<gt3r::net::Event> e = session_.next_event()) on_event(*e);
     if (!session_.active()) {
         if (!closed_) closed_ = true;
@@ -971,7 +980,30 @@ std::optional<OnlineRace> Lobby::take_race() {
     return std::exchange(race_, std::nullopt);
 }
 
+Lobby::KeptOut Lobby::identity_of(const gt3r::net::Player& p) {
+    KeptOut k{gt3r::to_lower(std::string(gt3r::trim(p.name))), {}};
+    if (!p.relayed)
+        for (const std::string& ep : p.endpoints) k.hosts.insert(ep.substr(0, ep.rfind(':')));
+    return k;
+}
+
+bool Lobby::kept_out(const gt3r::net::Player& p) const {
+    const KeptOut who = identity_of(p);
+    return std::any_of(kept_out_.begin(), kept_out_.end(), [&](const KeptOut& k) {
+        // (one address is a household's or a loopback's; the public one and the machine's own together are one machine's)
+        return k.name == who.name || (k.hosts.size() > 1 && k.hosts == who.hosts);
+    });
+}
+
+void Lobby::remove_player(u8 id, bool until_raced) {
+    const gt3r::net::Player* p = session_.player(id);
+    if (!host() || id == 0 || !p) return;
+    if (until_raced && !kept_out(*p)) kept_out_.push_back(identity_of(*p));
+    session_.kick(id, until_raced ? kKeptOut : "removed by the host");
+}
+
 void Lobby::end_race() {
+    kept_out_.clear();
     LOG_INFO("Online: lobby: back from the race (session %s)", session_.active() ? "open" : "closed");
     racing_ = false, loading_ = false;
     wanted_.reset(), race_.reset();

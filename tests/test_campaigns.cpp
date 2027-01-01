@@ -17,6 +17,7 @@
 #include "gt4r/save/host_files.h"
 #include "gt4r/save/save_edit.h"
 #include "formats/png_writer.h"
+#include "gt4r/campaign/mod_dealers.h"
 #include "vfs/mod_archive.h"
 #include "vfs/vfs.h"
 
@@ -1737,4 +1738,42 @@ TEST(campaign_randomized_event_trophies) {
         }
         CHECK(flow.clean());
     }
+}
+
+// The mods' dealerships in a campaign's stock (campaign/mod_dealers.h): added, half there already, taken out; no disc needed.
+TEST(campaign_mod_dealerships) {
+    CampaignFolder f("mod_dealers");
+    Manifest m;
+    m.id = m.mod = "shop", m.root = f.dir + "/mods/shop/campaigns/shop";
+    f.put(m.root + "/dealers/honda.ini", dealer_reference("honda", "disc:honda.new", "honda", "new"));
+    Draft draft(m);
+    Resolved c;
+    c.manifest = m;
+    Dealer honda;
+    honda.id = "honda", honda.source = "disc:honda.new", honda.file = "dealers/honda.ini", honda.maker = "honda", honda.page = "new";
+    honda.cars = {{"civic", {}, {}}, {"crx_mod", {}, {}}};
+    c.dealers = {honda};
+    const std::vector<ModCounter> counters{{"honda", "new", false, {"crx_mod", "crx_mod_b"}}, {"voltra", "new", true, {"voltra_one"}}};
+    CHECK(stocked(c, counters[0]) == 1 && stocked(c, counters[1]) == 0);
+
+    const auto on = mod_dealer_edit(draft, c, counters, true);
+    CHECK(on.size() == 2 && on.count("dealers/honda.ini") && on.count("dealers/voltra_new.ini"));
+    if (on.size() != 2 || !on.begin()->second || !on.rbegin()->second) return;
+    const auto added = gt3r::IniDocument::parse(*on.at("dealers/honda.ini")), voltra = gt3r::IniDocument::parse(*on.at("dealers/voltra_new.ini"));
+    CHECK(added.get("dealer", "add") == "crx_mod_b" && !added.get("dealer", "cars")); // (the disc's stock stays the source)
+    CHECK(voltra.get("dealer", "cars") == "voltra_one" && voltra.get("dealer", "source") == "none" && voltra.get("dealer", "maker") == "voltra");
+
+    Dealer own;
+    own.id = "voltra_new", own.source = "none", own.file = "dealers/voltra_new.ini", own.maker = "voltra", own.page = "new", own.cars = {{"voltra_one", {}, {}}};
+    c.dealers.push_back(own);
+    const auto off = mod_dealer_edit(draft, c, counters, false);
+    CHECK(off.size() == 2 && off.count("dealers/voltra_new.ini") && !off.at("dealers/voltra_new.ini") && off.at("dealers/honda.ini"));
+    CHECK(mod_dealer_edit(draft, c, {counters[1]}, true).empty());
+
+    // A kit is chosen on its car's page only where both are sold.
+    const db::KitGroups all{{"crx_mod", {{"crx_mod", "Stock"}, {"crx_mod_b", "Kit B"}, {"crx_mod_c", "Kit C"}}}};
+    CHECK(campaign_kits(c.dealers, all).empty());
+    c.dealers[0].cars.push_back({"crx_mod_b", {}, {}});
+    const auto kits = campaign_kits(c.dealers, all);
+    CHECK(kits.size() == 1 && kits.at("crx_mod").size() == 2 && kits.at("crx_mod")[1].label == "crx_mod_b");
 }

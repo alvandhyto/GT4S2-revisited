@@ -53,6 +53,7 @@ void Creator::reload() {
     if (mods_seen_ != app_.mods_generation() || makers_.empty()) {
         course_.reset();
         car_preview_.reset();
+        counters_.reset();
         makers_.clear();
         for (const auto& car : cars_->cars())
             if (!car.maker.empty()) makers_.try_emplace(car.maker_key, car.maker);
@@ -328,7 +329,7 @@ void Creator::build(Panel& p) {
 
 void Creator::new_campaign() {
     source_ = Template::Disc, name_ = "My campaign", id_ = "my_campaign", parent_.clear();
-    custom_id_ = false;
+    custom_id_ = false, with_mod_dealers_ = false;
     for (int n = 2; host::exists(app_.mods_dir() + "/" + id_); ++n) {
         name_ = "My campaign " + std::to_string(n);
         id_ = "my_campaign_" + std::to_string(n);
@@ -365,6 +366,8 @@ void Creator::setup(PageRows& r) {
         for (const auto& m : installed_) if (m.problem.empty()) bases.emplace_back(m.id, m.name);
         r.pick("Base campaign", bases, parent_, [this](const auto& id) { parent_ = id; });
     }
+    if (!mod_dealers().empty())
+        r.choice("Mod dealerships", {"Leave out", "All installed"}, size_t(with_mod_dealers_), [this](size_t i) { with_mod_dealers_ = i != 0; });
     r.info("Required disc", catalog_->disc.key);
     r.heading("Campaign details");
     button(r, "Name", name_, "Rename campaign", [this] {
@@ -401,6 +404,7 @@ void Creator::create_draft() {
     if (it == installed_.end()) return say("Campaign created. Enable " + id_ + " in Mods to edit it.", true);
     back();
     select_draft(*it);
+    if (with_mod_dealers_ && draft_) stock_mod_dealers(mod_dealers(), true);
 }
 
 void Creator::select_draft(const Manifest& m) {

@@ -561,7 +561,7 @@ private:
                  [this, separate] { open(separate ? Page::Lineups : Page::Pool); });
         // (Without a word in the file, a campaign's event follows the player's own setting, any other has the game's drivers.)
         std::vector<std::pair<std::string, std::string>> smart;
-        if (campaign_) smart.emplace_back("", "Player's setting");
+        if (campaign_) smart.emplace_back("", "Campaign's setting");
         smart.emplace_back(campaign_ ? "off" : "", "Off");
         for (int i = 0; i < sim::ai::kPaceLevels; ++i) smart.emplace_back(sim::ai::SmartOption::word(i), sim::ai::pace_level_name(i));
         r.pick("Smarter drivers", smart, !campaign_ && ed_.smart_drivers == "off" ? "" : ed_.smart_drivers,

@@ -8,6 +8,7 @@
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/app/text_field.h"
 #include "gt4r/campaign/edit_event.h"
+#include "gt4r/campaign/mod_dealers.h"
 
 namespace gt4r::campaign {
 
@@ -31,7 +32,7 @@ private:
         List, Create, Overview, Settings, Summary, Check, Pick, Gate,
         Halls, Hall, Event, Round, Overrides, Sources,
         Progression, Licenses, Missions, Milestones, Reward,
-        Dealers, Dealer, Offer, Used, Week, UsedOffer
+        Dealers, ModDealers, Dealer, Offer, Used, Week, UsedOffer
     };
     using Action = std::function<void()>;
     using Set = std::function<void(std::string)>;
@@ -89,6 +90,8 @@ private:
     Gate gate_;
     std::string gate_path_, gate_section_;
     std::map<int, std::vector<UsedOffer>> stock_;
+    std::optional<std::vector<ModCounter>> counters_; // the mods' dealerships, read at the first need after a reload
+    bool with_mod_dealers_ = false; // a new campaign's choice
 
     void reload();
     void open(Page page, std::string title, std::string id = {}, std::string key = {});
@@ -163,6 +166,9 @@ private:
     void dealer_pages(Panel& panel);
     void dealer(PageRows& r, const Dealer& d);
     void add_dealer(std::string maker, std::string page, std::string source);
+    const std::vector<ModCounter>& mod_dealers();
+    void stock_mod_dealers(const std::vector<ModCounter>& counters, bool sell);
+    void mod_dealer_rows(PageRows& r);
     void list_cars(const Dealer& d, std::vector<std::string> cars);
     void week(PageRows& r, int week);
     void used_offer(PageRows& r, int week, int slot);

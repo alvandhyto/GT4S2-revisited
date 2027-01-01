@@ -19,6 +19,7 @@
 // page (ArcadeProject::MakerRoot) lists MakerData `<nation>_makers` that have cars: the key goes on its country's. Spec II's
 // dealer page has photos of each dealer too, and its prize randomizer a list of every car (count_dealer_photos, add_to_prizes).
 
+#include "gt4r/campaign/mod_dealers.h"
 #include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/mod_events.h"
 #include "gt4r/formats/db/mod_makers.h"
@@ -303,16 +304,17 @@ void add_mod_cars_to_lists(GameNatives& n, const std::shared_ptr<Module>& into) 
         const std::shared_ptr<script::Variable> data = into->find(name);
         return data ? data->value.as<Module>() : nullptr;
     };
-    if (n.config.campaign && (module("NewCarData") || module("LegendCarData") || module("CompleteCarData"))) {
-        campaign_dealers(n, into);
-        return;
-    }
     Database& d = n.db();
     if (d.db) {
         const db::ModCars& mods = d.db->mod_cars();
         std::vector<const db::ModCarDef*> defs;
         for (const std::string& label : mods.labels()) defs.push_back(mods.def(label));
         d.kits = db::kit_groups(defs, [&d](const std::string& label) { return d.car(label) != nullptr; });
+    }
+    if (n.config.campaign && (module("NewCarData") || module("LegendCarData") || module("CompleteCarData"))) {
+        d.kits = campaign::campaign_kits(n.config.campaign->dealers, d.kits);
+        campaign_dealers(n, into);
+        return;
     }
     for (const bool kits : {false, true}) add_to(n, module("NewCarData"), module("LegendCarData"), module("CompleteCarData"), module("CarData"), kits);
     add_to_prizes(n, into);

@@ -1,9 +1,11 @@
 #include "gt4r/menu/campaign_menus.h"
 
+#include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/runtime_internal.h"
 
 #include <algorithm>
 #include <charconv>
+#include <set>
 
 namespace gt4r::menu {
 using script::Module;
@@ -49,6 +51,11 @@ std::string used_lock(GameNatives& n, int row) {
 } // namespace
 
 void campaign_dealers(GameNatives& n, const std::shared_ptr<Module>& into) {
+    // A car's body kits stand at its dealer in its place (menu/dealer_kits.h), not beside it.
+    std::set<std::string> kits;
+    for (const auto& [base, group] : n.db().kits)
+        for (const auto& k : group)
+            if (k.label != base) kits.insert(k.label);
     for (const std::string page : {"new", "legendary", "complete"}) {
         const auto var = into->find(campaign::page_module(page));
         const auto data = var ? var->value.as<Module>() : nullptr;
@@ -63,9 +70,15 @@ void campaign_dealers(GameNatives& n, const std::shared_ptr<Module>& into) {
         for (const auto& d : n.config.campaign->dealers) {
             if (page != d.page) continue;
             std::vector<Value> cars;
-            for (const auto& o : d.cars) cars.push_back(Value::string(o.car));
+            for (const auto& o : d.cars)
+                if (!kits.count(o.car)) cars.push_back(Value::string(o.car));
             replace(data, d.maker, std::move(cars));
         }
+        // Spec II's dealer page asks for both the New and the Legendary list of a dealer while it makes its buttons, and stops
+        // at one that is missing: a mod maker's has an empty one beside the one the campaign fills.
+        if (page == "complete") continue;
+        for (const auto& d : n.config.campaign->dealers)
+            if (d.page != "complete" && (!data->find(d.maker + "_carlist") || !data->find(d.maker + "_carnum"))) replace(data, d.maker, {});
     }
 }
 

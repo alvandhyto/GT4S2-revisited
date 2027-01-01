@@ -3,6 +3,7 @@
 
 #include "gt4r/formats/db/mod_events.h"
 #include "game/data/mod_events.h"
+#include "gt4r/sim/ai/pace_practice.h"
 
 #include <algorithm>
 
@@ -57,6 +58,11 @@ void Resolver::race_defaults(const Ini& ini) {
         std::string n = gt3r::to_lower(*v);
         if (n.ends_with('x')) n.pop_back();
         d.laps = v->empty() ? 1 : number(n, "races laps_scale", 1, 8);
+    }
+    if (const auto v = value("smart_drivers")) {
+        const auto word = gt3r::to_lower(*v);
+        if (word.empty() || word == "off" || sim::ai::SmartOption::named(word) >= 0) d.smart = word;
+        else issue("races smart_drivers", "Expected default, off, easy, normal, hard or professional, got '" + *v + "'");
     }
     for (auto [key, scale] : {std::pair{"tire_wear_scale", &d.tire_wear}, {"fuel_usage_scale", &d.fuel_usage}})
         if (const auto v = value(key)) {

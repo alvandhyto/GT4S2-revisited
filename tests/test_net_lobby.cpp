@@ -559,6 +559,37 @@ TEST(net_lobby_host_leaves) {
     CHECK(!p.b.lobby.take_error().empty() && p.b.lobby.take_error().empty());
 }
 
+// A player kicked until after the next race stays out under that name, comes back after it; a plain kick keeps nobody out.
+TEST(net_lobby_kicked_until_raced) {
+    Pair p;
+    CHECK(p.ok);
+    if (!p.ok) return;
+    const auto join = [&](Machine& m, const char* name) {
+        std::string error;
+        CHECK(m.session.join("127.0.0.1:" + std::to_string(p.a.session.port()), name, "", 0, &error));
+        m.lobby.begin(name);
+    };
+    p.a.lobby.remove_player(1);
+    CHECK(pump({&p.a, &p.b}, [&] { return p.b.lobby.closed(); }) && p.a.lobby.kept_out_count() == 0);
+    p.b.lobby.end();
+    join(p.b, "Two");
+    CHECK(pump({&p.a, &p.b}, [&] { return p.a.lobby.count() == 2 && p.b.lobby.active() && p.b.lobby.count() == 2; }));
+    p.a.lobby.remove_player(1, true);
+    CHECK(p.a.lobby.count() == 1 && p.a.lobby.kept_out_count() == 1);
+    CHECK(pump({&p.a, &p.b}, [&] { return p.b.lobby.closed(); }));
+    CHECK(p.b.lobby.take_error().find("until after the next race") != std::string::npos);
+    p.b.lobby.end();
+    Machine again, other;
+    join(again, "TWO");
+    CHECK(pump({&p.a, &again}, [&] { return again.lobby.closed(); }) && p.a.lobby.count() == 1);
+    join(other, "Three");
+    CHECK(pump({&p.a, &other}, [&] { return p.a.lobby.count() == 2 && other.lobby.active() && other.lobby.count() == 2; }));
+    p.a.lobby.end_race();
+    CHECK(p.a.lobby.kept_out_count() == 0);
+    join(p.b, "Two");
+    CHECK(pump({&p.a, &other, &p.b}, [&] { return p.a.lobby.count() == 3 && p.b.lobby.active(); }));
+}
+
 // A player joining while the others are past the matching page; the seventeenth, over the lobby limit; one the host
 // removes; two of one name.
 TEST(net_lobby_comers) {

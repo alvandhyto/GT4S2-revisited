@@ -7,6 +7,8 @@
 #include "gt4r/formats/db/specdb.h"
 #include "gt4r/save/host_files.h"
 #include "vfs/vfs.h"
+#include "gt4r/sim/ai/pace_ai.h"
+#include "gt4r/sim/ai/pace_practice.h"
 
 #include <algorithm>
 
@@ -216,6 +218,14 @@ void Creator::event_changes(PageRows& r, const Event& event) {
     undo(r);
 }
 
+namespace {
+Options smart_levels(const std::string& unset) {
+    Options out{{"", unset}, {"off", "Off"}};
+    for (int i = 0; i < sim::ai::kPaceLevels; ++i) out.emplace_back(sim::ai::SmartOption::word(i), sim::ai::pace_level_name(i));
+    return out;
+}
+} // namespace
+
 Creator::RaceLength Creator::race_length(const Event& event, const DiscEvent* base, size_t index) {
     // A disc reference only stores the race length when the author changes it.
     const auto section = "race" + std::to_string(index + 1);
@@ -253,6 +263,7 @@ void Creator::event_pages(Panel& p) {
         r.pick("Laps", laps, d.laps > 1 ? std::to_string(d.laps) + "x" : "", races("laps_scale"));
         r.pick("Tire wear", scales, d.tire_wear ? gt3r::data::mod_event_scale_key(d.tire_wear) : "", races("tire_wear_scale"));
         r.pick("Fuel usage", scales, d.fuel_usage ? gt3r::data::mod_event_scale_key(d.fuel_usage) : "", races("fuel_usage_scale"));
+        r.pick("Smarter drivers", smart_levels("Player's setting"), d.smart, races("smart_drivers"));
         r.heading("Halls");
         bool dealers = false;
         std::map<std::string, int> count;
@@ -391,6 +402,9 @@ void Creator::event_pages(Panel& p) {
     if (r.selected >= first_prize_row && r.selected < int(r.rows.size())) preview_ = {Page::Event, id, "prizes"};
     for (const auto& reward : c.rules.rewards)
         if (c.bonus_event(reward) == e) reward_row(r, reward, "Bonus car");
+    r.pick("Smarter drivers", smart_levels(c.rules.races.smart.empty() ? "Player's setting" : "Campaign's setting"), e->def.smart_drivers, [this, file](const std::string& word) {
+        set(file, "event", "smart_drivers", word.empty() ? std::nullopt : std::optional(word));
+    });
     r.heading("Location and requirements");
     button(r, "Hall", hall_name(e->hall), "move without losing results", [this, file] {
         choose("Move to hall", halls(), [this, file](const auto& hall) {

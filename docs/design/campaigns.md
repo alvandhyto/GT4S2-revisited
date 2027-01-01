@@ -101,6 +101,11 @@ as their sources do.
 
 ### Set up the rest of GT Mode
 
+- **Dealers → Mod dealerships** puts the installed mods' cars for sale at the dealers that have them in the normal game:
+  all of them, or one dealership at a time. Every mod whose car is for sale becomes a requirement of the campaign. A new
+  campaign can start with all of them. Body kits sold beside their car are chosen on the car's page.
+- **Events → All races → Smarter drivers** sets them for the whole campaign (`[races] smart_drivers`), an event's own page
+  for that event. Without either, each player's own setting counts.
 - **Dealers** controls the new, legendary and complete car lists, prices, purchase
   requirements and weekly used cars. For an empty start, make at least one car
   affordable and available.

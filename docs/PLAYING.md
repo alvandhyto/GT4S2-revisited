@@ -86,7 +86,7 @@ language, and the options' Language changes it.
    Gran Turismo mode, in online races (the host sets it, below), and in their replays. The courses made for the evening or the night (Special Stage Route 5, Hong Kong,
    Seattle, Motegi and others) keep their own light, and so do the license tests and the missions. The shadows
    on the ground are part of the course and do not turn with the sun; they darken with it.
-   *Smarter drivers* (also on an event's page in the Event creator, and for campaigns under **Settings → Views & replays**) gives your opponents
+   *Smarter drivers* (also on an event's page in the Event creator and the campaign creator, for a whole campaign under its **Events → All races**, and for campaigns that do not say under **Settings → Views & replays**) gives your opponents
    another driver than the game's: Easy, Normal, Hard or Professional (Off is the game's
    own). They learn the course while the race's own page is up; if you start before they are done, a bar shows how
    far they are and the race begins by itself. A first race with
@@ -721,7 +721,7 @@ Gran Turismo 4: Prologue has no such race. Leaving the lobby goes back to where 
 4. Each guest readies up; the host's *Start race* begins once everyone is ready and every car races on every copy (a car
    another copy's disc builds differently is named). A mod course under 32 MB is sent
    to the players who lack it while the lobby waits; a larger one must be installed by everyone beforehand, and the lobby says
-   who lacks it. *Remove a player* is the host's.
+   who lacks it. The host can *Kick* a player from their card, or *Kick until after the next race*: they cannot come back before it is over.
 5. The race goes on for nobody's pause: Start opens the game's dialog box over it, to race on or leave. The names stand over the cars, the map has the
    players' letters, the list at the right the order. A player whose connection goes leaves the race; the others race on.
 6. After the results everyone is back in the lobby for another race.

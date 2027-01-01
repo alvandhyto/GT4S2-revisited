@@ -986,6 +986,7 @@ int event_smart_level(App& app, const std::string& race_code) {
     if (!race_code.empty() && app.db())
         if (const db::ModRaceRules* r = app.db()->mod_events().rules(race_code); r && !r->smart_drivers.empty())
             return sim::ai::SmartOption::named(r->smart_drivers);
+    if (const auto& c = app.playing_campaign(); c && !c->rules.races.smart.empty()) return sim::ai::SmartOption::named(c->rules.races.smart);
     return app.playing_campaign() ? sim::ai::SmartOption::named(gt3r::to_lower(app.config().get("race", "smart_campaigns").value_or("off"))) : -1;
 }
 

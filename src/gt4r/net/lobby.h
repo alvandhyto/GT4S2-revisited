@@ -265,6 +265,11 @@ public:
     void note_result(std::vector<u8> ids) { last_result_ = std::move(ids); }
     // The starting grid as the race will have it (the lobby's preview and the race alike), car ids pole first.
     std::vector<u8> grid_for_race() const;
+    // The host removes a player. `until_raced`: and keeps them out until the lobby's next race is over, by their online name or,
+    // under another one, by their machine's addresses (only told apart when the relay does not carry them).
+    void remove_player(u8 id, bool until_raced = false);
+    bool kept_out(const gt3r::net::Player& p) const;
+    size_t kept_out_count() const { return kept_out_.size(); }
     // The race is over: the host takes everyone back (Session::lobby), a new round.
     void end_race();
     bool racing() const { return racing_; }
@@ -309,6 +314,12 @@ private:
     std::vector<u8> default_grid() const;
     void update_grid();
     std::vector<u8> last_result_;
+    struct KeptOut {
+        std::string name;             // lower case
+        std::set<std::string> hosts;  // its addresses without their ports; empty: not known
+    };
+    static KeptOut identity_of(const gt3r::net::Player& p);
+    std::vector<KeptOut> kept_out_; // the host's, until end_race
     u32 sessions_ = 0;
     LobbyLimits problems_for_;
     u64 version_ = 0, version_seen_ = 0;

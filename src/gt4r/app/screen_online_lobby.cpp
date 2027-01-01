@@ -3137,7 +3137,7 @@ private:
                     r.extra = std::string(link.direct ? "P2P " : link.relay ? "Relay " : "Host ") + std::to_string(int(link.rtt_ms + 0.5));
                     if (ghosts && link.rtt_ms > ghosts && !r.warn) r.note = "A ghost car in the race: its ping is above the host's limit.";
                 }
-            if (host && p.id != 0) r.choices = {"View cars", "Remove " + p.name};
+            if (host && p.id != 0) r.choices = {"View cars", "Kick " + p.name, "Kick until after the next race"};
             if (me && last_replay_) {
                 r.choices = {"View cars", "Watch the last race's replay"};
                 if (!replay_saved_) r.choices.push_back("Save the last race's replay");
@@ -3713,13 +3713,15 @@ private:
             else save_replay();
         } else if (who >= kFaceCpu) open_cpu_car_picker(who - kFaceCpu);
         else if (const rv::Player* p = net::lobby().session().player(u8(who)); p && net::lobby().session().is_host() && who != 0) {
-            face_ask_ = Question{"Remove a player", "Remove " + p->name + " from the lobby?", warnings_of(net::lobby().session(), p->id), "", "Remove", "Cancel", [this, id = p->id] {
+            const bool keep_out = choice == 2;
+            face_ask_ = Question{"Kick a player", "Kick " + p->name + " from the lobby?", keep_out ? "They can join again after the next race." : "They can join again at once.",
+                                 warnings_of(net::lobby().session(), p->id), "Kick", "Cancel", [this, id = p->id, keep_out] {
                 rv::Session& ns = net::lobby().session();
                 const rv::Player* gone = ns.player(id); // (it may have left meanwhile)
                 if (!ns.is_host() || !gone) return;
                 const std::string name = gone->name;
-                ns.kick(id);
-                status("Removed " + name, false);
+                net::lobby().remove_player(id, keep_out);
+                status(keep_out ? "Kicked " + name + " until after the next race" : "Kicked " + name, false);
             }};
         }
     }
