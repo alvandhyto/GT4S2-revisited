@@ -5,6 +5,7 @@
 #include "gt4r/app/suspend_resume.h"
 #include "gt4r/settings/wheel_choice.h"
 #include "gt4r/app/screen_saves.h"
+#include "gt4r/app/mod_store.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/race/suspend_ux.h"
@@ -87,7 +88,10 @@ public:
             suspend_next_ = now + 500;
         }
         suspend_seen_ = now;
-        if (items_.empty() || disc_ != app.disc() || stamp != suspend_stamp_) {
+        if (!developer_) mod_store().may_install();
+        const std::string store_note = developer_ ? std::string() : mod_store().note(app);
+        if (items_.empty() || disc_ != app.disc() || stamp != suspend_stamp_ || store_note != store_note_) {
+            store_note_ = store_note;
             suspend_stamp_ = stamp;
             build(app);
         }
@@ -167,6 +171,7 @@ private:
             case 27: app.push(make_database_screen(app)); break;
             case 20: app.push(make_settings_screen(app)); break;
             case 21: app.push(make_settings_screen(app, kModsPage)); break;
+            case 34: app.push(make_store_screen(app)); break;
             case 23: app.push(make_hub_screen(true)); break;
             case 25: app.push(make_settings_screen(app, kDiscPage)); break;
             case 24: app.pop(); return;
@@ -194,7 +199,7 @@ private:
             {30, 0, "image/gtmode/home/diary.png", 48},    {28, 0, "image/option/Language.png"},       {9, 1, "image/gtmode/home/save.png", 49},
             {22, 1, "image/gtmode/home/status.png", 45},   {27, 1, "image/gtmode/home/garage.png", 48},    {25, 1, "image/gtmode/home/trade.png", 49},
             {20, 2, "image/gtmode/home/option.png", 48}, {8, 2, "image/option/JP/Controller.png"}, {21, 2, "image/gtmode/home/oil_icon.png", 26},
-            {23, 2, "image/option/Unit.png"},
+            {34, 2, "image/gtmode/home/album.png"}, {23, 2, "image/option/Unit.png"},
         };
         const DiscInfo& d = app.disc()->info();
         menu::LobbyView v;
@@ -215,7 +220,8 @@ private:
             for (const Tile& t : kTiles) {
                 if (t.action != item.action) continue;
                 menu::LobbyRow& r = groups[t.group].emplace_back();
-                r.label = item.label, r.image = t.icon, r.state = t.width;
+                // (the store's word on the tile itself: that there are updates is seen without going there)
+                r.label = item.action == 34 && !item.note.empty() ? (item.note[0] <= '9' ? "Mod store: " : "") + item.note : item.label, r.image = t.icon, r.state = t.width;
                 r.note = (item.note.empty() ? std::string() : item.note + ".   ") + item.help;
                 if (item.action == 7) r.note += "   " + plain_prompts(way_back(app));
                 if (item.action == 25) r.note = disc_line(d) + ".   " + r.note;
@@ -292,6 +298,7 @@ private:
             items_.push_back({"Settings", "", "Display, sound, both players' controls, views and replays, the disc and the save folder.", 20});
             items_.push_back({"Controls", app.touch_ui() && app.input().device_name(0) == "Keyboard" ? std::string("Touch screen") : app.input().device_name(0), "Which controller drives, the race controls and your own bindings, steering, rumble, triggers and a wheel's force feedback.", 8});
             items_.push_back({"Mods", app.vfs()->mods().empty() ? std::string() : std::to_string(app.vfs()->mods().size()), "Install mods and texture packs, and choose which are used.", 21});
+            items_.push_back({"Mod store", store_note_, "Find, install and update other players' cars, courses and texture packs.", 34});
             items_.push_back({"Car database", "", "Every car of the disc: its specifications, power and torque, the tune shops' parts and the events it may enter.", 27});
             items_.push_back({"Save editor", "", "Change a saved game: credits, the garage, licenses, events and more. The save as it was is kept.", 22});
             items_.push_back({"Discs...", "", "Your disc library: switch to another disc, or add one.", 25});
@@ -330,7 +337,7 @@ private:
     bool developer_ = false;
     std::vector<Item> items_;
     const Disc* disc_ = nullptr;
-    std::string suspend_stamp_;
+    std::string suspend_stamp_, store_note_;
     Uint64 suspend_seen_ = 0, suspend_next_ = 0; // (ms: the last update, and when the files are looked at again)
     RowPointer mouse_;
     NativePage native_;

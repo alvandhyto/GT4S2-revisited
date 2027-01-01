@@ -34,7 +34,9 @@ working on it, copy the folder itself into `mods` in the game's data folder (**M
 that is) and restart the game after each change.
 
 **To share it:** zip the folder, so that the `.zip` holds `my_mod/` with `mod.ini` inside. Do not put a `.zip` inside
-another `.zip`: the game cannot install that.
+another `.zip`: the game cannot install that. On gtmods.site, players of GT4 R-Spec can then install it from the game's own
+mod store, and are told when you upload a newer version. Keep the folder's name the same from version to version, and add a
+picture: the store shows it.
 
 **Rules for every mod**
 

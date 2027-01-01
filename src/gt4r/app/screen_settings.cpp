@@ -13,6 +13,7 @@
 #include "gt4r/app/screen_saves.h"
 #include "gt4r/app/settings_help.h"
 #include "gt4r/app/settings_vr.h"
+#include "gt4r/app/mod_store.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/presence.h"
 #include "gt4r/app/rspec_face.h"
@@ -1320,6 +1321,8 @@ private:
     void mods(App& app) {
         App* a = &app;
         rows_.action("Install a mod", gt3r::platform::is_mobile() ? ".zip" : ".zip, or drop it on the window", "choose the file", [this, a] { archive_.open_file(*a, kZipFilters, SDL_arraysize(kZipFilters)); });
+        rows_.action("Mod store", mod_store().note(app).empty() ? "gtmods.site" : mod_store().note(app), "open it", [a] { a->push(make_store_screen(*a)); }).help =
+            "Cars, courses, texture packs and more by other players: look through them, install them and keep them up to date.";
         rows_.action("Mods folder", app.mods_dir(), "open it", [this, a] { show(*a, a->mods_dir()); });
         {
             const settings::Video v = app.video();

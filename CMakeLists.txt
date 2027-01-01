@@ -202,6 +202,12 @@ add_custom_command(OUTPUT ${GT4R_MENU_PROJECTS_SRC}
           ${GT3R_DIR}/cmake/EmbedFiles.cmake
   COMMENT "Embedding the menu projects"
   VERBATIM)
+# The mod store's HTTPS (src/gt4r/store/http_*.cpp): the system's own library. (libcurl on Linux and macOS is loaded when first used.)
+if(WIN32)
+  target_link_libraries(gt4r_engine PUBLIC winhttp)
+elseif(IOS)
+  target_link_libraries(gt4r_engine PUBLIC "-framework CFNetwork" "-framework CoreFoundation")
+endif()
 add_library(gt4r_menu_projects STATIC ${GT4R_MENU_PROJECTS_SRC})
 target_link_libraries(gt4r_engine PUBLIC gt3r_engine PRIVATE speexdec gt4r_menu_projects)
 if(IOS)

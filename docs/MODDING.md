@@ -33,8 +33,10 @@ Not read by this game yet: **menu music** recordings and **electric** cars. See 
 
 ## Installing and managing mods
 
-Mods are folders in `mods/` in the game's data folder. **Settings → Mods** lists them:
+Mods are folders in `mods/` in the game's data folder. **R-Spec Menu → Mod store** installs those of gtmods.site
+([PLAYING.md](PLAYING.md#the-mod-store)). **Settings → Mods** lists all of them:
 
+- **Mod store** opens the store.
 - **Install a mod** takes a `.zip` (dropping a `.zip` on the game's window does the same). A `.zip` can hold one mod or
   several. A mod is a folder with a `mod.ini`. A `.zip` without one is still a mod when its top level (or its only top
   folder) has `files/`, `cars/`, `makers/`, `events/`, `wheels/`, `courses/`, `huds/`, `textures/` or `replacements/`.
@@ -47,6 +49,14 @@ Mods are folders in `mods/` in the game's data folder. **Settings → Mods** lis
   from a mod that is off is kept in the save and comes back with the mod.
 
 To share a mod, zip its folder (`my_mod/` with its `mod.ini` inside).
+
+On gtmods.site such a `.zip` can be installed from the game's mod store. What the store needs of it:
+
+- A layout **Install a mod** takes. A `.zip` inside a `.zip`, or an archive of tools, is refused with the reason.
+- The same folder name in every version, so that a new version takes the old one's place.
+- A higher `version` in `mod.ini` and on the site with every upload.
+- Car labels that stay the same: players who installed your mod by hand are told of updates by them.
+- At least one picture on the site: it is the mod's card.
 
 ### Layout
 

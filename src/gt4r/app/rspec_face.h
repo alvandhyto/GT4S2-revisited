@@ -102,6 +102,7 @@ public:
             std::array<float, 4> bars{-1, -1, -1, -1};
         } aside;
         bool graph = false;
+        bool cut = false; // the page comes at once, without the game's page change
         RspecFace::Paint paint;
         std::vector<std::pair<std::string, std::string>> hints; // more of them: "{Select|Delete}", what it does
     };
@@ -121,6 +122,8 @@ public:
     Did update(App& app, double dt, const Look& look, PageRows& rows, bool keys = true);
     // A view of the screen's own (the menu's tiles).
     std::vector<RspecFace::Act> update(App& app, double dt, menu::LobbyView view, bool keys = true);
+    // What draws in the places of a view of the screen's own (Look::paint has a page of rows').
+    void paint(RspecFace::Paint p) { paint_ = std::move(p); }
     void render(App& app, Ui& ui);
 
 private:

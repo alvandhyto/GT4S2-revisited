@@ -110,7 +110,7 @@ void RspecFace::update(App& app, double dt, LobbyView view, bool keys) {
         // (something else was on the screen meanwhile, a race or the game's menus: this page at once, not after the one left here)
         const bool back = SDL_GetTicks() - updated_ > 400;
         updated_ = SDL_GetTicks();
-        view.number["cut"] = back;
+        view.number["cut"] = back || view.number["cut"];
         page_.show(std::move(view));
         if (back) steps(app, 4, false);
         else if (keys) {
@@ -279,7 +279,7 @@ NativePage::Did NativePage::update(App& app, double dt, const Look& look, PageRo
     v.text["typing"] = look.typing, v.text["typed"] = look.typed;
     v.text["work"] = look.work, v.text["work_title"] = look.work_title, v.text["work_hint"] = look.work_hint, v.number["work_part"] = int(std::clamp(look.work_part, 0.0f, 1.0f) * 1000.0f);
     v.number["page_serial"] = page_, v.number["focus_serial"] = moved_, v.number["focus"] = at, v.number["tab"] = look.tab;
-    paint_ = look.paint;
+    paint_ = look.paint, v.number["cut"] = look.cut;
     v.text["car"] = look.car, v.number["graph"] = look.graph, v.number["aside"] = !look.aside.shown ? 0 : look.aside.over ? 2 : 1;
     if (look.aside.shown) {
         v.text["aside_name"] = look.aside.name;

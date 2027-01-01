@@ -274,6 +274,73 @@ rows = page("Rows", [
 ])
 
 
+# ---- The mod store: cards of mods, and what the one with the cursor is, beside them (docs/specs/mod-store.md).
+
+COLUMNS, LINES = 3, 3       # (rspec.ad has them too)
+CARD_W, CARD_H, PICTURE_H = 126, 92, 60
+GRID_W, INFO_W = COLUMNS * CARD_W + 10, 204
+GRID_WIDER = 0.6            # of WIDER, the cards' part
+TOOLS_H = 24
+BODY = 20 + TOOLS_H
+
+
+def card(i):
+    r, c = divmod(i, COLUMNS)
+    more = GRID_WIDER / COLUMNS
+    return wide(box("C%d" % i, (2 + c * CARD_W, r * CARD_H, CARD_W - 2, CARD_H - 2), [
+        color("bg", None, (196, 196, 201, 235), (196, 196, 201, 235), (160, 160, 166, 235), (160, 160, 166, 235)),
+        color("bga", None, GOLD + (90,), hidden=True),
+        color("bgf", None, GOLD + (235,), state="focus"),
+        wide(color("dark", (3, 3, CARD_W - 8, PICTURE_H), (30, 30, 34)), 0, more),
+        wide(picture("card%d" % i, (3, 3, CARD_W - 8, PICTURE_H)), 0, more),
+        wide(text("name", (4, PICTURE_H + 3, CARD_W - 10, 15), "", "hm_16", 3, BLACK, 0.85), 0, more),
+        wide(text("about", (4, PICTURE_H + 16, CARD_W - 10, 13), "", "hn_14", 3, (40, 40, 46), 0.85), 0, more),
+        wide(box("Badge", (CARD_W - 68, 5, 61, 14), [color("bg", None, GOLD + (240,)), color("bad", None, (120, 26, 18, 240), hidden=True),
+                                                      text("text", (2, 0, 57, 14), "", "hn_14", 4, WHITE, 0.85)], hidden=True), more),
+    ], focus=True, hidden=True), c * more, more)
+
+
+def tool(name, x, w, at, more):
+    return wide(box(name, (x, 21, w, 22), [
+        wide(color("bg", (0, 0, w, 21), (240, 239, 236), (240, 239, 236), (214, 214, 212), (214, 214, 212)), 0, more),
+        wide(color("bgf", (0, 0, w, 21), GOLD + (200,), state="focus"), 0, more),
+        wide(text("label", (8, 0, w - 16, 21), "", "hm_16", 3, BLACK, 0.9), 0, more)], focus=True), at, more)
+
+
+INFO_LINES, INFO_ABOUT = 5, 6
+STORE_H = 20 + ROWS * ROW_H + 34
+info_x = GRID_W + 2
+store = page("Store", [
+    title("Title", (30, 8, 580, 40), 1.0),
+    wide(text("Side", (384, 32, 236, 16), "", "hm_16", 5, WHITE, 0.8, shadow=(1, (0, 0, 0, 152))), WIDER / 2),
+    wide(box("Tabs", (22, 50, PANE_W, 22), [tab(i) for i in range(10)]), -WIDER / 2, WIDER),
+    wide(box("Pane", (22, 76, PANE_W, STORE_H), [
+        wide(plate("shadow", (2.25, 2.43, PANE_W, STORE_H), (0, 0, 0, 127)), 0, WIDER),
+        wide(plate("titlebg", (0, 0, PANE_W, 20), (41, 34, 29), bottom=False), 0, WIDER),
+        wide(text("title", (0, 1, PANE_W, 20), "", "hm_16", 4, PALE, 0.875), 0, WIDER),
+        wide(color("under", (0, 20, PANE_W, ROWS * ROW_H), (120, 120, 127, 225)), 0, WIDER),
+        tool("Sort", 2, 160, 0, GRID_WIDER * 0.4),
+        tool("Find", 164, GRID_W - 176, GRID_WIDER * 0.4, GRID_WIDER * 0.6),
+        wide(text("empty", (20, 120, GRID_W - 40, 28), "", "hc_20", 4, WHITE, 0.9), 0, GRID_WIDER),
+        wide(text("empty2", (20, 146, GRID_W - 40, 20), "", "hm_16", 4, PALE, 0.9), 0, GRID_WIDER),
+        wide(box("Grid", (0, BODY + 2, GRID_W - 10, LINES * CARD_H), [card(i) for i in range(COLUMNS * LINES)]), 0, GRID_WIDER),
+        wide(color("base", (GRID_W - 8, BODY + 2, 6, LINES * CARD_H - 4), (77, 77, 77, 203), (100, 100, 100, 152), (100, 100, 100, 178), (77, 77, 77, 203)), GRID_WIDER),
+        wide(color("pinch", (GRID_W - 8, BODY + 2, 6, 40), (212, 212, 212), (170, 170, 172), (170, 170, 172), (212, 212, 212)), GRID_WIDER),
+        wide(box("Info", (info_x, 20, PANE_W - info_x, ROWS * ROW_H), [
+            wide(color("bg", (0, 0, PANE_W - info_x, ROWS * ROW_H), (58, 58, 64), (58, 58, 64), (30, 30, 34), (30, 30, 34)), 0, WIDER - GRID_WIDER),
+            wide(picture("preview", (4, 4, INFO_W - 8, 116)), 0, WIDER - GRID_WIDER),
+            wide(text("name", (8, 122, INFO_W - 16, 20), "", "hm_16", 3, WHITE, 1.0), 0, WIDER - GRID_WIDER)] + [
+            wide(text("line%d" % i, (8, 142 + i * 14, INFO_W - 16, 15), "", "hm_16", 3, PALE, 0.8), 0, WIDER - GRID_WIDER) for i in range(INFO_LINES)] + [
+            wide(color("rule", (8, 215, INFO_W - 16, 1), (110, 110, 118)), 0, WIDER - GRID_WIDER)] + [
+            wide(text("about%d" % i, (8, 217 + i * 13, INFO_W - 16, 14), "", "hn_14", 3, (200, 200, 204), 0.9), 0, WIDER - GRID_WIDER) for i in range(INFO_ABOUT)]),
+            GRID_WIDER, WIDER - GRID_WIDER),
+        wide(plate("foot", (0, 20 + ROWS * ROW_H, PANE_W, 34), (171, 171, 178, 235), top=False), 0, WIDER),
+        wide(box("Hints", (0, 21 + ROWS * ROW_H, PANE_W - 120, 32), [hint(i) for i in range(6)]), 0, WIDER),
+        wide(pill("Back", (PANE_W - 112, 21 + ROWS * ROW_H, 106, 32), "Back"), WIDER),
+    ]), -WIDER / 2, WIDER),
+])
+
+
 # ---- Over both: a choice's list, the text being typed, work being done, the line of help.
 
 def panel(w, h):
@@ -309,7 +376,7 @@ choice = wide(box("ChoiceRow", (0, 0, 268, 24), [
 
 # One root: each page a part of it, shown alone; the script opens the root again to go from one to another.
 root = W("RootWindow", "RspecRoot", None, ["has_script digit {1}", "wide_page digit {240}", "wide_side digit {0}", "navigate_wraparound digit {0}"],
-         backdrop() + [menu, rows] + over + [box("hidden", (0, 0, 640, 480), [row(), choice], hidden=True)])
+         backdrop() + [menu, rows, store] + over + [box("hidden", (0, 0, 640, 480), [row(), choice], hidden=True)])
 out = ["Project {", '\tname string {"RspecProject"}', "\thas_script digit {1}", "\tchildren [1] {"]
 root.write(out, 2)
 out += ["\t}", "}", ""]
