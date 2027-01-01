@@ -991,7 +991,10 @@ bool Lobby::kept_out(const gt3r::net::Player& p) const {
     const KeptOut who = identity_of(p);
     return std::any_of(kept_out_.begin(), kept_out_.end(), [&](const KeptOut& k) {
         // (one address is a household's or a loopback's; the public one and the machine's own together are one machine's)
-        return k.name == who.name || (k.hosts.size() > 1 && k.hosts == who.hosts);
+        if (k.hosts.size() > 1 && k.hosts == who.hosts) return true;
+        // (the name many never change tells nobody apart where the addresses can)
+        const bool common = k.name == gt3r::to_lower(kDefaultOnlineName) && !k.hosts.empty() && !who.hosts.empty();
+        return k.name == who.name && !common;
     });
 }
 
