@@ -53,7 +53,7 @@ public:
     void event(const SDL_Event& e) {
         if (!active_) return;
         if (e.type == SDL_EVENT_TEXT_INPUT) keys_.close(); // (a real keyboard types: ours is not needed)
-        if (const Result r = gt3r::text_field_event(e, text, !keys_.is_open()); r != Result::None) typed_ = r;
+        if (const Result r = gt3r::text_field_event(e, text, !keys_.is_open(), layout_ == Layout::Password); r != Result::None) typed_ = r;
     }
     // Once per update while active; Done or Cancel as it closes.
     Result update(SDL_Window* window, const MenuInput& menu, const std::vector<gt3r::PointerInput::Action>& pointer) {
@@ -70,13 +70,19 @@ public:
             if (a.kind == gt3r::PointerInput::Action::Kind::Back && r == Result::None) r = Result::Cancel; // (the mouse's right button)
         if (layout_ == Layout::Number) std::erase_if(text, [](char c) { return !std::isdigit(static_cast<unsigned char>(c)); });
         if (r == Result::None) return r;
-        active_ = false;
-        keys_.close();
-        gt3r::stop_text_input(std::exchange(window_, nullptr));
+        cancel();
         return r;
     }
+    // Closed without an answer (its screen goes).
+    void cancel() {
+        active_ = false;
+        keys_.close();
+        if (window_) gt3r::stop_text_input(std::exchange(window_, nullptr));
+    }
     Result update(App& app) { return update(SDL_GetRenderWindow(app.renderer()), app.menu(), app.pointer()); }
-    void draw(Ui& ui) { keys_.draw(ui, text); }
+    // The text as it may be seen: a password's letters are stars.
+    std::string shown() const { return layout_ == Layout::Password ? std::string(text.size(), '*') : text; }
+    void draw(Ui& ui) { keys_.draw(ui, shown()); }
 
 private:
     gt3r::TextKeyboard keys_;

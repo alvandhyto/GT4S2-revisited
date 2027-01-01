@@ -51,6 +51,7 @@ L1 / R1 change the tab, Triangle and Circle go back.
 | Controls | rows | the live bars become a row |
 | Saved games, Resume race, Developer tools, Car wheel texture choice | rows | |
 | Save editor, Car database, Quick race, Event creator | rows | |
+| RetroAchievements | rows | signing in; All, Locked, Unlocked and Account are its tabs |
 | Questions and notices | dialog | native before this |
 | Setup without a disc | old | there is nothing to draw it from |
 | File browser | old | it opens before a disc is chosen |
@@ -77,6 +78,13 @@ Opened from the title's R-Spec Settings (right above Options), the R-Spec button
 Play; Resume race (with a suspended race); Quick race; Event creator; Online battle (a disc that has it); Saved games; Save
 editor; Car database; Discs; Settings; Controls (the device in use); Mods (how many); Developer tools; Exit Game, the red sign (not on iOS); Go Back, the green sign, to the title or the map the menu was opened from; the
 version; the disc's name; how to come back here from the game; the disc's problem; the last error.
+
+### RetroAchievements
+- Signed out: Username; Password (stars); Remember me; Sign in; what signing in shares.
+- Signed in with this disc's achievements: a row for each, its state and points, what it asks for under its name and in the line of
+  help; over them how many are unlocked; the tabs All, Locked, Unlocked and Account.
+- Account: the name; the mode; Try again where the achievements could not be loaded; Sign out, asked first.
+- [ ] Not seen with a real account here: pictures are of made-up achievements.
 
 ### Settings
 - **Display**: Screen; Aspect ratio; Two-player split; Game menus; Stretch images to 16:9; VSync; Frame rate; Thermal control
