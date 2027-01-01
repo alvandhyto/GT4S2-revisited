@@ -522,6 +522,8 @@ NativePage::Look Creator::look(Panel& p) {
     const int at = p.rows.selected;
     const bool controls = std::any_of(p.rows.rows.begin(), p.rows.rows.end(), control);
     const bool on_control = at >= 0 && at < int(p.rows.rows.size()) && control(p.rows.rows[size_t(at)]);
+    // (words that do not fit under the picture take its place: the facts matter more than the view)
+    if (!controls && words.lines.size() > size_t(menu::rspec::kPictureLines)) words.car.clear(), words.course.clear();
     l.aside.words = words.car.empty() && words.course.empty(), l.aside.over = controls;
     l.aside.shown = !(l.aside.words ? controls : on_control) && (!words.name.empty() || !words.lines.empty());
     l.aside.name = std::move(words.name);
