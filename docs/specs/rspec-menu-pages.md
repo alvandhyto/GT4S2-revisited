@@ -16,12 +16,13 @@ pictures that are loaded from the disc when a page opens.
   the whole R-Spec Menu, kept while any of its pages is open, so going from one to the next is a page change of the game's.
 - The script (`rspec.ad`) keeps nothing: it reads a view (`main::lobby`, as the lobby's does) and says what the player did.
 
-The project has two pages:
+The project has three pages:
 
 | Page | From the disc's | Used for |
 | --- | --- | --- |
 | Menu | Options' first page: tiles in groups, the exit sign | the R-Spec Menu |
 | Rows | an Options window: title bar, striped rows, pull-down lists, sliders | everything else |
+| Store | the same window, with cards in it and a panel beside them | the mod store's lists (`mod-store.md`) |
 
 Rows has, from the top: the title, a line of tabs where the page has some, the window with its rows (ten are seen, the rest
 scroll), a line of button hints, and the game's line of help.
@@ -48,6 +49,7 @@ L1 / R1 change the tab, Triangle and Circle go back.
 | --- | --- | --- |
 | R-Spec Menu | tiles | |
 | Settings, six tabs and their pages (benchmark results, song list, a camera, a mod, a track's times) | rows | |
+| Mod store | store; rows for a mod's page and what is installed | the pictures are drawn by the app in the page's places |
 | Controls | rows | the live bars become a row |
 | Saved games, Resume race, Developer tools, Car wheel texture choice | rows | |
 | Save editor, Car database, Quick race, Event creator | rows | |

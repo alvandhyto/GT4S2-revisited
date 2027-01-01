@@ -1,0 +1,28 @@
+--- a/src/vfs/mod_archive.h
++++ b/src/vfs/mod_archive.h
+@@ -84,6 +84,7 @@
+ 
+ struct ModInstallProgress {
+     std::atomic<u64> done{0}, total{0}; // bytes unpacked / to unpack
++    std::atomic<bool> cancel{false};    // set by the player: the unpacking ends, nothing installed (too late once mods move in)
+ };
+ 
+ // Unpacks every planned mod into `staging_dir` (wiped first and removed after), then moves each
+--- a/src/vfs/mod_archive.cpp
++++ b/src/vfs/mod_archive.cpp
+@@ -508,6 +508,7 @@
+             const bool ok = zip.read(
+                 *e,
+                 [&](const u8* p, size_t n) {
++                    if (progress && progress->cancel) return false;
+                     if (SDL_WriteIO(io, p, n) != n) {
+                         write_failed = true;
+                         return false;
+@@ -517,6 +518,7 @@
+                 },
+                 &err);
+             const bool closed = SDL_CloseIO(io);
++            if (progress && progress->cancel) return fail(error, "cancelled");
+             if (write_failed || (ok && !closed)) return fail(error, "cannot write " + rel + " (is the storage full?)");
+             if (!ok) return fail(error, err);
+         }

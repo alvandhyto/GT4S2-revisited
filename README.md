@@ -82,6 +82,7 @@ All of it is optional.
   questions; export to and import from PlayStation 2 memory card images (PCSX2 and ARMSX2); a save editor.
 
 **Mods**
+- A mod store in the game: the cars, courses, texture packs and other mods of [gtmods.site](https://gtmods.site) with pictures, search and one-press installs. It tells you when a mod you installed has a newer version.
 - Mods layered over the disc's files, and texture packs.
 - Mod cars (with their own wheels, liveries and tuning) and mod courses (made in a 3D program, with their own weather and AI lines). See [MODDING.md](docs/MODDING.md).
 

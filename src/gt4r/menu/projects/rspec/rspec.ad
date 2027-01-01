@@ -1,5 +1,5 @@
-// The R-Spec Menu and its pages as pages of the game's own menus (docs/specs/rspec-menu-pages.md): the menu's tiles, and one page of
-// rows that shows any of the app's lists. Written for GT4 R-Spec; runs in its menu runtime beside the disc's projects.
+// The R-Spec Menu and its pages as pages of the game's own menus (docs/specs/rspec-menu-pages.md): the menu's tiles, one page of
+// rows that shows any of the app's lists, and the mod store's cards. Written for GT4 R-Spec; runs in its menu runtime beside the disc's projects.
 //
 // It keeps nothing of what it shows: that is main::lobby's (src/gt4r/menu/lobby_page.h), and what the player does is told to it (act).
 // The pictures are the player's own disc's: the Options' and its other projects'.
@@ -22,8 +22,13 @@
 #define TABS (10)
 #define HINTS (6)
 #define GROUPS (3)
-#define TILES (5)
+#define TILES (6)
 #define ASIDE_LINES (16)
+#define COLUMNS (3)
+#define CARDS (9)
+#define INFO_LINES (5)
+#define INFO_ABOUT (6)
+#define GRID_HEIGHT (272.0)
 
 // A row's kind
 #define ROW_INFO (0)
@@ -77,7 +82,7 @@ module RspecProject
 
 module RspecProject::RspecRoot
 {
-    static page = "";         // menu, rows
+    static page = "";         // menu, rows, store
     static place = "";        // which of the app's pages it is: another one is a page change
     static serial = -1;       // main::lobby's as last shown, and its lists'
     static page_serial = -1;
@@ -92,6 +97,7 @@ module RspecProject::RspecRoot
     static side = 0;          // how far the page reaches past its 640 on each side, as it was laid out
     static menu_at = "T00";   // the menu's tile, for coming back to it
     static seen = nil;        // the focus the line of help was last written for
+    static cards_serial = -1;
     static drop_row = -1;     // the row whose choices are open
     static before_drop = nil;
 
@@ -178,8 +184,17 @@ module RspecProject::RspecRoot
                 var wide = lobby.getState(name, i);
                 if (wide <= 0)
                     wide = 99;
+                // (a picture wider than the tile: smaller, its shape kept)
+                var high = 45.0;
+                if (wide > 84)
+                {
+                    high = 45.0 * 84 / wide;
+                    wide = 84;
+                }
                 tile["icon"].w = wide;
-                tile["icon"].x = (99.0 - wide) / 2;
+                tile["icon"].h = high;
+                tile["icon"].x = (84.0 - wide) / 2;
+                tile["icon"].y = 9 + (45.0 - high) / 2;
                 tile["icon"].doInitialize(context);
             }
         }
@@ -386,11 +401,17 @@ module RspecProject::RspecRoot
         seen = nil;
     }
 
+    // The two pages with tabs over them and hints at the foot have the same of both.
+    function tabBar()
+    {
+        return page == "store" ? Store::Tabs : Rows::Tabs;
+    }
+
     function showTabs(context)
     {
         var lobby = main::lobby;
         var count = lobby.count("tabs");
-        var bar = Rows::Tabs;
+        var bar = tabBar();
         bar.visible = count > 0;
         if (count == 0)
             return;
@@ -442,7 +463,7 @@ module RspecProject::RspecRoot
         var room = 476.0 + 1.2 * side;
         for (var i = 0; i < HINTS; i++)
         {
-            var part = Rows::Pane::Hints["Hint" + i.toString()];
+            var part = page == "store" ? Store::Pane::Hints["Hint" + i.toString()] : Rows::Pane::Hints["Hint" + i.toString()];
             var there = i < lobby.count("hints");
             part.visible = there;
             if (!there)
@@ -586,7 +607,7 @@ module RspecProject::RspecRoot
     function tabIndex(widget)
     {
         for (var i = 0; i < main::lobby.count("tabs"); i++)
-            if (widget == Rows::Tabs["Tab" + i.toString()])
+            if (widget == tabBar()["Tab" + i.toString()])
                 return i;
         return -1;
     }
@@ -704,6 +725,224 @@ module RspecProject::RspecRoot
         seen = nil;
     }
 
+    // ---- The mod store's cards: main::lobby has the nine to show, and which of them has the cursor ----
+
+    function cardOf(k)
+    {
+        return Store::Pane::Grid["C" + k.toString()];
+    }
+
+    // The card a widget is, -1 none.
+    function cardIndex(widget)
+    {
+        for (var k = 0; k < main::lobby.count("cards"); k++)
+            if (widget == cardOf(k))
+                return k;
+        return -1;
+    }
+
+    function showInfo()
+    {
+        var lobby = main::lobby;
+        var info = Store::Pane::Info;
+        setLabel(info["name"], lobby.text("info_name"));
+        for (var i = 0; i < INFO_LINES; i++)
+            setLabel(info["line" + i.toString()], lobby.text("info_line" + i.toString()));
+        for (var i = 0; i < INFO_ABOUT; i++)
+            setLabel(info["about" + i.toString()], lobby.text("info_about" + i.toString()));
+        info["rule"].visible = lobby.word("info_about0") != "";
+    }
+
+    function showStore(context, fresh)
+    {
+        var lobby = main::lobby;
+        var turned = RspecRoot.wide_side != side;
+        side = RspecRoot.wide_side;
+        var another = fresh || lobby.number("page_serial") != page_serial;
+        var moved = another || lobby.number("focus_serial") != focus_serial;
+        page_serial = lobby.number("page_serial");
+        focus_serial = lobby.number("focus_serial");
+        setLabel(Store::Title, lobby.text("title"));
+        setLabel(Store::Side, lobby.text("side"));
+        setLabel(Store::Pane::title, lobby.text("window"));
+        setLabel(Store::Pane::empty, lobby.text("empty"));
+        setLabel(Store::Pane::empty2, lobby.text("empty2"));
+        setLabel(Store::Pane::Back::label, lobby.text("back"));
+        setLabel(Store::Pane::Sort::label, lobby.text("sort"));
+        setLabel(Store::Pane::Find::label, lobby.text("find"));
+        if (another || turned || lobby.listSerial("tabs") != tabs_serial)
+        {
+            tabs_serial = lobby.listSerial("tabs");
+            showTabs(context);
+        }
+        if (another || turned || lobby.listSerial("hints") != hints_serial)
+        {
+            hints_serial = lobby.listSerial("hints");
+            showHints();
+        }
+        var count = lobby.count("cards");
+        for (var k = 0; k < CARDS; k++)
+        {
+            var card = cardOf(k);
+            card.visible = k < count;
+            if (k < count)
+                card["bga"].visible = k == lobby.number("cursor");
+        }
+        if (another || turned || lobby.listSerial("cards") != cards_serial)
+        {
+            cards_serial = lobby.listSerial("cards");
+            for (var k = 0; k < count; k++)
+            {
+                var card = cardOf(k);
+                card["name"].text = lobby.getLabel("cards", k);
+                card["name"].abbreviate();
+                card["about"].text = lobby.getValue("cards", k);
+                card["about"].abbreviate();
+                var said = lobby.getDetail("cards", k);
+                card["Badge"].visible = said != "";
+                card["Badge"]["bad"].visible = lobby.warns("cards", k);
+                setLabel(card["Badge"]["text"], said);
+            }
+        }
+        showInfo();
+        // (the bar: of 1000)
+        var part = lobby.number("bar_part");
+        Store::Pane::base.visible = part < 1000;
+        Store::Pane::pinch.visible = part < 1000;
+        Store::Pane::pinch.h = GRID_HEIGHT * part / 1000.0;
+        Store::Pane::pinch.y = Store::Pane::base.y + GRID_HEIGHT * lobby.number("bar_from") / 1000.0;
+        var focus = RspecRoot.getFocusedWidget();
+        if (another && !fresh && focus != nil && isTab(focus))
+            RspecRoot.setFocus(tabBar()["Tab" + lobby.number("tab").toString()]);
+        else if (moved || (focus != nil && !focus.visible))
+        {
+            if (moved && !another)
+                main::sound.play("select");
+            if (count > 0 && lobby.number("cursor") >= 0)
+                RspecRoot.setFocus(cardOf(lobby.number("cursor")));
+            else if (another || focus == nil || !focus.visible)
+                RspecRoot.setFocus(Store::Pane::Find);
+        }
+        seen = nil;
+    }
+
+    // A card the pointer went to: told, as a row's focus is.
+    function followStore()
+    {
+        var focus = RspecRoot.getFocusedWidget();
+        if (focus == nil || focus == seen)
+            return;
+        seen = focus;
+        var k = cardIndex(focus);
+        if (k >= 0)
+        {
+            if (k != main::lobby.number("cursor"))
+                act("cards", k, "focus", 0);
+            setTip(main::lobby.text("tip"));
+        }
+        else if (focus == Store::Pane::Sort)
+            setTip(main::lobby.text("sort_tip"));
+        else if (focus == Store::Pane::Find)
+            setTip(main::lobby.text("find_tip"));
+        else if (isTab(focus))
+            setTip(main::lobby.getNote("tabs", tabIndex(focus)));
+        else
+            setTip("");
+    }
+
+    function pressStore()
+    {
+        var focus = RspecRoot.getFocusedWidget();
+        var k = cardIndex(focus);
+        main::sound.play("ok");
+        if (k >= 0)
+            act("cards", k, "press", 0);
+        else if (focus == Store::Pane::Sort)
+            act("", 0, "sort", 0);
+        else if (focus == Store::Pane::Find)
+            act("", 0, "find", 0);
+        else if (isTab(focus))
+            act("tabs", tabIndex(focus), "press", 0);
+    }
+
+    // The keys on the store's page; whether it was one of its own.
+    function stepStore(key)
+    {
+        var lobby = main::lobby;
+        var focus = RspecRoot.getFocusedWidget();
+        var k = cardIndex(focus);
+        if (key == PS2_PAD_CTRL_L1 || key == PS2_PAD_CTRL_R1)
+        {
+            turnTab(key == PS2_PAD_CTRL_L1 ? -1 : 1);
+            return true;
+        }
+        if (key == PS2_PAD_CTRL_SELECT || key == PS2_PAD_CTRL_START)
+        {
+            main::sound.play("ok");
+            act("", 0, key == PS2_PAD_CTRL_START ? "find" : "sort", 0);
+            return true;
+        }
+        if (key == PS2_PAD_CTRL_L2 || key == PS2_PAD_CTRL_R2)
+        {
+            act("", 0, "move", key == PS2_PAD_CTRL_L2 ? -CARDS : CARDS);
+            return true;
+        }
+        if (key == KEY_SQUARE)
+        {
+            if (k >= 0)
+                act("cards", k, "other", 0);
+            return true;
+        }
+        if (key != KEY_LEFT && key != KEY_RIGHT && key != KEY_UP && key != KEY_DOWN)
+            return false;
+        var to = nil;
+        if (k >= 0)
+        {
+            if (key == KEY_LEFT && k % COLUMNS > 0)
+                act("", 0, "move", -1);
+            if (key == KEY_RIGHT && k % COLUMNS < COLUMNS - 1)
+                act("", 0, "move", 1);
+            if (key == KEY_DOWN)
+                act("", 0, "move", COLUMNS);
+            if (key == KEY_UP)
+            {
+                if (k < COLUMNS && lobby.number("bar_from") == 0)
+                    to = Store::Pane::Sort;
+                else
+                    act("", 0, "move", -COLUMNS);
+            }
+        }
+        else if (isTab(focus))
+        {
+            if (key == KEY_DOWN)
+                to = Store::Pane::Sort;
+            if (key == KEY_LEFT || key == KEY_RIGHT)
+                turnTab(key == KEY_LEFT ? -1 : 1);
+        }
+        else if (focus == Store::Pane::Back)
+        {
+            if (key == KEY_UP || key == KEY_LEFT)
+                to = lobby.number("cursor") >= 0 ? cardOf(lobby.number("cursor")) : Store::Pane::Find;
+        }
+        else
+        {
+            if (key == KEY_UP)
+                to = Store::Tabs["Tab" + lobby.number("tab").toString()];
+            if (key == KEY_DOWN)
+                to = lobby.number("cursor") >= 0 ? cardOf(lobby.number("cursor")) : Store::Pane::Back;
+            if (key == KEY_LEFT && focus == Store::Pane::Find)
+                to = Store::Pane::Sort;
+            if (key == KEY_RIGHT && focus == Store::Pane::Sort)
+                to = Store::Pane::Find;
+        }
+        if (to != nil)
+        {
+            RspecRoot.setFocus(to);
+            main::sound.play("select");
+        }
+        return true;
+    }
+
     // ---- Over both pages ----
 
     function showOver()
@@ -732,6 +971,8 @@ module RspecProject::RspecRoot
         serial = main::lobby.serial;
         if (page == "menu")
             showMenu(context, fresh);
+        else if (page == "store")
+            showStore(context, fresh);
         else
             showRows(context, fresh);
         showOver();
@@ -741,7 +982,7 @@ module RspecProject::RspecRoot
     {
         if (leaving)
             return;
-        if (main::lobby.serial != serial || (page == "rows" && RspecRoot.wide_side != side))
+        if (main::lobby.serial != serial || (page != "menu" && RspecRoot.wide_side != side))
         {
             if (main::lobby.word("page") != page || main::lobby.word("place") != place)
             {
@@ -759,6 +1000,8 @@ module RspecProject::RspecRoot
         }
         if (page == "menu")
             followMenu();
+        else if (page == "store")
+            followStore();
         else
             followRows();
     }
@@ -778,11 +1021,14 @@ module RspecProject::RspecRoot
         }
         Menu.visible = page == "menu";
         Rows.visible = page == "rows";
+        Store.visible = page == "store";
         Drop.visible = false;
         Drop::Box::Scroll::List.repeat = 1;
         reflect(context, true);
         if (page == "menu")
             followMenu();
+        else if (page == "store")
+            followStore();
         else
             followRows();
 
@@ -807,6 +1053,11 @@ module RspecProject::RspecRoot
             pressMenu();
             return EVENTRESULT_FILTER;
         }
+        if (page == "store")
+        {
+            pressStore();
+            return EVENTRESULT_FILTER;
+        }
         var focus = RspecRoot.getFocusedWidget();
         if (isTab(focus))
         {
@@ -823,6 +1074,8 @@ module RspecProject::RspecRoot
         if (Drop.visible)
             return EVENTRESULT_CONTINUE;
         var key = event.keysym;
+        if (page == "store")
+            return stepStore(key) ? EVENTRESULT_FILTER : EVENTRESULT_CONTINUE;
         if (page != "rows")
             return stepMenu(key) ? EVENTRESULT_FILTER : EVENTRESULT_CONTINUE;
         var list = Rows::Pane::Scroll::List;
@@ -931,6 +1184,16 @@ module RspecProject::RspecRoot::Rows::Pane::Back
     function onActivate(context, event)
     {
         if (!shut() && !Drop.visible)
+            goBack(context);
+        return EVENTRESULT_FILTER;
+    }
+}
+
+module RspecProject::RspecRoot::Store::Pane::Back
+{
+    function onActivate(context, event)
+    {
+        if (!shut())
             goBack(context);
         return EVENTRESULT_FILTER;
     }

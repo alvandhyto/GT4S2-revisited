@@ -10,6 +10,7 @@
 #include "app/launcher.h"
 #include "gt4r/app/updates.h"
 #include "gt4r/save/save_library.h"
+#include "gt4r/app/mod_store.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/race/suspend_ux.h"
@@ -97,7 +98,10 @@ public:
             suspend_next_ = now + 500;
         }
         suspend_seen_ = now;
-        if (items_.empty() || disc_ != app.disc() || stamp != suspend_stamp_) {
+        if (!developer_) mod_store().may_install();
+        const std::string store_note = developer_ ? std::string() : mod_store().note(app);
+        if (items_.empty() || disc_ != app.disc() || stamp != suspend_stamp_ || store_note != store_note_) {
+            store_note_ = store_note;
             suspend_stamp_ = stamp;
             build(app);
         }
@@ -156,6 +160,7 @@ private:
             case 27: app.push(make_database_screen(app)); break;
             case 20: app.push(make_settings_screen(app)); break;
             case 21: app.push(make_settings_screen(app, kModsPage)); break;
+            case 36: app.push(make_store_screen(app)); break;
             case 23: app.push(make_hub_screen(true)); break;
             case 25: app.push(make_settings_screen(app, kDiscPage)); break;
             case 24: app.pop(); return;
@@ -184,6 +189,7 @@ private:
             {22, 1, "image/gtmode/home/status.png", 45},   {27, 1, "image/gtmode/home/garage.png", 48},    {25, 1, "image/gtmode/home/trade.png", 49},
             {20, 2, "image/gtmode/home/option.png", 48}, {8, 2, "image/option/JP/Controller.png"}, {21, 2, "image/gtmode/home/oil_icon.png", 26},
             {23, 2, "image/option/Unit.png"},          {35, 1, "image/gtmode/home/diary.png", 48},    {34, 2, "image/option/Screen.png"},
+            {36, 2, "image/gtmode/home/album.png"},
         };
         const DiscInfo& d = app.disc()->info();
         menu::LobbyView v;
@@ -204,7 +210,9 @@ private:
             for (const Tile& t : kTiles) {
                 if (t.action != item.action) continue;
                 menu::LobbyRow& r = groups[t.group].emplace_back();
-                r.label = item.label, r.image = t.icon, r.state = t.width;
+                // (the store's word on the tile itself: that there are updates is seen without going there)
+                r.label = item.action == 36 && !item.note.empty() ? (item.note[0] <= '9' ? "Mod store: " : "") + item.note : item.label, r.image = t.icon, r.state = t.width;
+                if (item.action == 34) r.label = "Retro Achievements"; // (two lines: one word is wider than a tile)
                 r.note = (item.note.empty() ? std::string() : item.note + ".   ") + item.help;
                 if (item.action == 7) r.note += "   " + plain_prompts(way_back(app));
                 if (item.action == 25) r.note = disc_line(d) + ".   " + r.note;
@@ -271,7 +279,7 @@ private:
         static constexpr struct { int action, column; MenuIcon icon; } kLook[] = {
             {7, 0, MenuIcon::Play},     {33, 0, MenuIcon::Play},    {32, 0, MenuIcon::Resume},   {26, 0, MenuIcon::Flag},     {28, 0, MenuIcon::Network},
             {30, 0, MenuIcon::Edit},    {35, 0, MenuIcon::Edit},    {27, 0, MenuIcon::Car},      {20, 1, MenuIcon::Settings}, {8, 1, MenuIcon::Controls},
-            {21, 1, MenuIcon::Mods},    {9, 1, MenuIcon::Save},     {22, 1, MenuIcon::Edit},     {34, 1, MenuIcon::Trophy},   {23, 1, MenuIcon::Tools},
+            {21, 1, MenuIcon::Mods},    {36, 1, MenuIcon::Mods},    {9, 1, MenuIcon::Save},     {22, 1, MenuIcon::Edit},     {34, 1, MenuIcon::Trophy},   {23, 1, MenuIcon::Tools},
             {0, 0, MenuIcon::Car},      {5, 0, MenuIcon::Files},    {29, 1, MenuIcon::Settings}, {1, 0, MenuIcon::Flag},      {6, 1, MenuIcon::Timer},
             {2, 1, MenuIcon::Files},    {31, 1, MenuIcon::Settings},
         };
@@ -320,6 +328,7 @@ private:
             items_.push_back({"Settings", "", "Display, sound, both players' controls, views and replays, the disc and the save folder.", 20});
             items_.push_back({"Controls", app.touch_ui() && app.input().device_name(0) == "Keyboard" ? std::string("Touch screen") : app.input().device_name(0), "Which controller drives, the race controls and your own bindings, steering, rumble, triggers and a wheel's force feedback.", 8});
             items_.push_back({"Mods", app.vfs()->mods().empty() ? std::string() : std::to_string(app.vfs()->mods().size()), "Install mods and texture packs, and choose which are used.", 21});
+            items_.push_back({"Mod store", store_note_, "Find, install and update other players' cars, courses and texture packs.", 36});
             items_.push_back({"Car database", "", "Every car of the disc: its specifications, power and torque, the tune shops' parts and the events it may enter.", 27});
             items_.push_back({"Save editor", "", "Change a saved game: credits, the garage, licenses, events and more. The save as it was is kept.", 22});
             items_.push_back({"RetroAchievements", app.achievements.signed_in() ? app.achievements.account() : "Sign in",
@@ -360,7 +369,7 @@ private:
     bool developer_ = false;
     std::vector<Item> items_;
     const Disc* disc_ = nullptr;
-    std::string suspend_stamp_;
+    std::string suspend_stamp_, store_note_;
     Uint64 suspend_seen_ = 0, suspend_next_ = 0; // (ms: the last update, and when the files are looked at again)
     Launcher home_;
     NativePage native_;

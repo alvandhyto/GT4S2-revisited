@@ -309,3 +309,88 @@ TEST(rspec_page_aside) {
     CHECK(p.clean());
     CHECK(!p.at({"Rows", "Pane", "Aside"}).visible() && !p.at({"Rows", "car"}).visible());
 }
+
+// ---- The mod store's cards
+
+namespace {
+
+LobbyView cards(int serial, int cursor, int count, int bar_from, int moved) {
+    LobbyView v;
+    v.text["page"] = "store", v.text["place"] = "store", v.text["title"] = "Mod Store", v.text["sort"] = "Newest", v.text["find"] = "Search...";
+    v.number["page_serial"] = serial, v.number["focus_serial"] = moved, v.number["cursor"] = cursor, v.number["tab"] = 0;
+    v.number["bar_part"] = 500, v.number["bar_from"] = bar_from;
+    v.text["info_name"] = "Mod " + std::to_string(cursor), v.text["tip"] = "By players";
+    v.list("tabs", {row(0, "Cars"), row(0, "Courses"), row(0, "Installed")});
+    LobbyRows list;
+    for (int i = 0; i < count; ++i) list.push_back(row(0, "Mod " + std::to_string(i), "maker  5 MB")), list.back().detail = i == 1 ? "Update" : "";
+    v.list("cards", std::move(list));
+    v.list("hints", {row(0, "details"), row(0, "install")});
+    return v;
+}
+
+} // namespace
+
+TEST(rspec_store_cards_and_keys) {
+    Pages p(cards(1, 0, 9, 0, 1));
+    CHECK(p.clean());
+    CHECK_EQ(p.focus(), std::string("C0"));
+    CHECK_EQ(p.at({"Store", "Pane", "Grid", "C1", "name"}).data.text("text"), std::string("Mod 1"));
+    CHECK(p.at({"Store", "Pane", "Grid", "C1", "Badge"}).visible() && !p.at({"Store", "Pane", "Grid", "C0", "Badge"}).visible());
+    CHECK_EQ(p.at({"Store", "Pane", "Info", "name"}).data.text("text"), std::string("Mod 0"));
+    // The keys are told, the app moves the cursor.
+    p.key(menu::Key::Right);
+    CHECK_EQ(p.last(), std::string("/0/move/1"));
+    p.key(menu::Key::Down);
+    CHECK_EQ(p.last(), std::string("/0/move/3"));
+    p.show(cards(1, 4, 9, 0, 2));
+    CHECK_EQ(p.focus(), std::string("C4"));
+    p.key(menu::Key::Up);
+    CHECK_EQ(p.last(), std::string("/0/move/-3"));
+    p.key(menu::Key::R2);
+    CHECK_EQ(p.last(), std::string("/0/move/9"));
+    p.key(menu::Key::Accept);
+    CHECK_EQ(p.last(), std::string("cards/4/press/0"));
+    p.key(menu::Key::Square);
+    CHECK_EQ(p.last(), std::string("cards/4/other/0"));
+    p.key(menu::Key::R1);
+    CHECK_EQ(p.last(), std::string("tabs/1/press/0"));
+    p.key(menu::Key::Start);
+    CHECK_EQ(p.last(), std::string("/0/find/0"));
+    p.key(menu::Key::Select);
+    CHECK_EQ(p.last(), std::string("/0/sort/0"));
+    p.key(menu::Key::Cancel);
+    CHECK_EQ(p.last(), std::string("/0/back/0"));
+    CHECK(p.clean());
+}
+
+TEST(rspec_store_ways_to_the_tools_and_back) {
+    Pages p(cards(1, 1, 9, 0, 1));
+    p.key(menu::Key::Up);
+    CHECK_EQ(p.focus(), std::string("Sort"));
+    p.key(menu::Key::Right);
+    CHECK_EQ(p.focus(), std::string("Find"));
+    p.key(menu::Key::Accept);
+    CHECK_EQ(p.last(), std::string("/0/find/0"));
+    p.key(menu::Key::Up);
+    CHECK_EQ(p.focus(), std::string("Tab0"));
+    p.key(menu::Key::Down), p.key(menu::Key::Down);
+    CHECK_EQ(p.focus(), std::string("C1"));
+    // Further down the list, up is a line of cards, not the tools.
+    p.show(cards(1, 1, 9, 200, 2));
+    p.key(menu::Key::Up);
+    CHECK_EQ(p.last(), std::string("/0/move/-3"));
+    CHECK_EQ(p.focus(), std::string("C1"));
+    // Fewer cards, and none: what had the focus is gone.
+    p.show(cards(1, 0, 2, 0, 3));
+    CHECK(!p.at({"Store", "Pane", "Grid", "C2"}).visible());
+    p.show(cards(1, -1, 0, 0, 4));
+    CHECK_EQ(p.focus(), std::string("Find"));
+    p.key(menu::Key::Down);
+    CHECK_EQ(p.focus(), std::string("Back"));
+    // To a page of rows and back to the cards.
+    p.show(page("store/installed", 2, {row(1, "Look for updates now")}, 0, 2), 200);
+    CHECK_EQ(p.focus(), std::string("List"));
+    p.show(cards(3, 0, 9, 0, 5), 200);
+    CHECK_EQ(p.focus(), std::string("C0"));
+    CHECK(p.clean());
+}

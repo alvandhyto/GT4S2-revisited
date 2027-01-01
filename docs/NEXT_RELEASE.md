@@ -40,6 +40,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 | Branch | What it would add |
 |---|---|
 | `car-select-layer` | PR 78's car select layer, made for the lobby's older pages: it would have to be redone for the new ones. Its start list and horsepower fixes are in the post |
+| `mod-store` | the mod store: gtmods.site's cars, courses, texture packs and more inside the game, with pictures, search, install and updates (docs/specs/mod-store.md). For the post, under Mods: "**A mod store in the game**: R-Spec Menu > Mod store lists the mods of gtmods.site with pictures and descriptions, installs them, and tells you when one you have, installed there or by hand, has a newer version. You choose what to update. Rate mods with 1 to 5 stars, and sort them by the highest rated". The stars need the site's ratings (GT Mod Manager's branch `mod-ratings`). Better once the site has `/api/v1/store/gt4r` (GT Mod Manager's branch `store-api`); without it mods installed by hand are only known by their exact names. HTTPS on Windows, macOS, iOS and Android is written but untried |
 | `gt3-physics-option` | an option to race with Gran Turismo 3's physics |
 | `gt3-course-roads` | Gran Turismo 3 courses from a mod |
 | `android-armv7-gles` | 32-bit Android (on hold, never run on a device) |
