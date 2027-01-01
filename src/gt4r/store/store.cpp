@@ -100,6 +100,7 @@ Picture open_picture(ByteSpan file, int side) {
 }
 
 struct Job::Progress {
+    Progress() { unpack.cancel = &cancel; }
     std::atomic<u64> done{0}, total{0};
     std::atomic<bool> cancel{false}, checking{false};
     gt3r::ModInstallProgress unpack;
@@ -125,7 +126,7 @@ Store::Store(std::string data_dir, std::string mods_dir, std::string site) : dat
 
 Store::~Store() {
     for (Job& j : jobs_)
-        if (j.progress) j.progress->cancel = true, j.progress->unpack.cancel = true;
+        if (j.progress) j.progress->cancel = true;
 }
 
 void Store::poll(bool may_install) {
@@ -367,7 +368,7 @@ void Store::forget(const std::string& slug) {
 void Store::cancel(const std::string& slug) {
     Job* j = find_job(slug);
     if (!j || j->ended()) return;
-    j->progress->cancel = true, j->progress->unpack.cancel = true;
+    j->progress->cancel = true;
     if (j->stage == Job::Stage::Waiting || j->stage == Job::Stage::Asking || j->stage == Job::Stage::Ready) j->stage = Job::Stage::Cancelled, pending_.erase(slug);
 }
 
