@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <set>
 
 using namespace gt4r;
@@ -81,6 +82,15 @@ Bytes square_glb() {
     put(u32(bin.size())), put(0x004E4942);
     out.insert(out.end(), bin.begin(), bin.end());
     return out;
+}
+
+bool refused_file(const std::function<void()>& f) {
+    try {
+        f();
+    } catch (const FormatError&) {
+        return true;
+    }
+    return false;
 }
 
 size_t triangles(const gt3r::scene::Model& m) {
@@ -224,6 +234,6 @@ TEST(mod_car_dash_objects_of_a_glb) {
     // Without its picture a number is left out, the rest is drawn.
     const auto no_picture = [](const std::string&) -> std::optional<gt3r::scene::Texture> { return std::nullopt; };
     CHECK(dash::build(glb, d, no_picture, {}, "test").lit.meshes.size() == 2);
-    CHECK(test::throws([&] { dash::missing_objects(ByteSpan(glb).first(30), d.objects()); }));
-    CHECK(test::throws([&] { dash::decode_picture(ByteSpan(glb).first(30)); }));
+    CHECK(refused_file([&] { dash::missing_objects(ByteSpan(glb).first(30), d.objects()); }));
+    CHECK(refused_file([&] { dash::decode_picture(ByteSpan(glb).first(30)); }));
 }
