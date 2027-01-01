@@ -1,4 +1,5 @@
 #include "gt4r/app/campaign_creator.h"
+#include "gt4r/menu/rspec_page.h"
 #include "vfs/vfs.h"
 
 #include <algorithm>
@@ -56,21 +57,38 @@ struct Creator::Details {
         : editor(editor), panel(panel), view(editor.preview_), ui(ui), colors(ui.palette()),
           x(box.x + 16), width(box.w - 32), height(box.h), top(box.y + 12 - panel.details.offset()), y(top) {}
 
+    // The game's page instead (look()): the same words as lines of its window, the picture for it to draw.
+    struct Words {
+        std::string name, car, course;
+        int paint = 0;
+        std::vector<std::string> lines;
+    };
+    Words* words = nullptr;
+
     void text(const std::string& value, float size, Color color, gt3r::FontFace face = gt3r::FontFace::Body) {
+        if (words) {
+            for (auto& line : Ui::wrap(value, kWordsWidth)) words->lines.push_back(std::move(line));
+            return;
+        }
         for (const auto& line : Ui::wrap(value, width * Ui::kBodyEm / size)) {
             ui.label({x, y, width, size + 5}, line, size, color, 0, face);
             y += size + 5;
         }
         y += 5;
     }
-    void title(const std::string& value) { text(value, 22, colors.ink, gt3r::FontFace::Title); }
+    void title(const std::string& value) {
+        if (words && words->name.empty()) return void(words->name = value);
+        text(value, 22, colors.ink, gt3r::FontFace::Title);
+    }
     void heading(const std::string& value) { text(value, 17, colors.bright, gt3r::FontFace::Title); }
     void note(const std::string& value) { text(value, 15, colors.muted); }
     void rule() {
+        if (words) return;
         ui.fill(x, y + 7, width, 1, Color{172, 199, 227, 66});
         y += 18;
     }
     void fact(const std::string& label, const std::string& value) {
+        if (words) return text(label + ": " + value, 15, colors.ink);
         const float space = width - Ui::measure(label, 15) - 12;
         if (space < Ui::measure(value, 15)) {
             ui.label({x, y, width, 21}, label, 15, colors.muted);
@@ -95,12 +113,14 @@ struct Creator::Details {
     }
     void show_course(const std::string& course) {
         if (course.empty()) return;
+        if (words) return void(words->course = course);
         if (!editor.course_) editor.course_ = std::make_unique<CoursePicker>(editor.app_);
         const float h = std::min(width * .46f, height * (view.page == Page::Round ? .36f : .29f));
         if (editor.course_->draw_preview(course, {x, y, width, h})) y += h + 10;
     }
     void show_car(const std::string& label, int paint) {
         if (!editor.cars_->find(label)) return;
+        if (words) return words->car = label, words->paint = paint, title(editor.cars_->name(label));
         if (!editor.car_preview_) editor.car_preview_ = std::make_unique<TurningCar>();
         gt3r::PickerCar car;
         car.label = label;
@@ -110,6 +130,9 @@ struct Creator::Details {
         title(editor.cars_->name(label));
     }
 
+    static constexpr float kWordsWidth = 272; // (the window's, in the app's text)
+
+    void fill();
     void setup();
     void hall();
     void event();
@@ -467,18 +490,64 @@ void Creator::Details::campaign() {
     }
 }
 
+void Creator::Details::fill() {
+    switch (view.page) {
+    case Page::List: case Page::Create: return setup();
+    case Page::Hall: case Page::Halls: return hall();
+    case Page::Event: case Page::Round: case Page::Overrides: return event();
+    case Page::Dealers: case Page::Dealer: case Page::Offer:
+    case Page::Used: case Page::Week: case Page::UsedOffer: return stock();
+    default: return campaign();
+    }
+}
+
+// The page on the game's own menus: the rows as they are, the details in the window beside them.
+NativePage::Look Creator::look(Panel& p) {
+    NativePage::Look l;
+    l.place = "campaign/" + std::to_string(pages_.size()) + "/" + std::to_string(int(p.page)) + "/" + p.id + "/" + p.key;
+    l.title = "Campaign Creator", l.window = p.title;
+    l.side = draft_ ? draft_->manifest.name : std::string(catalog_->disc.key);
+    l.message = note_, l.bad = bad_;
+    if (field_.active() && !field_.keyboard_open()) l.typing = label_, l.typed = field_.shown();
+    if (export_.waiting()) l.work = "Choose where to save the ZIP";
+    if (p.page == Page::Overview && career_ && !career_->playable()) l.help = career_->error();
+
+    Details::Words words;
+    Details d(*this, p, app_.ui(), {0, 0, 400, 400});
+    d.words = &words;
+    d.fill();
+    // (a choice's or a slider's control stands where the window does: it is clear while the cursor is on one)
+    const auto control = [](const PageRow& r) { return r.kind == PageRow::Kind::Choice || r.kind == PageRow::Kind::Slider; };
+    const int at = p.rows.selected;
+    const bool controls = std::any_of(p.rows.rows.begin(), p.rows.rows.end(), control);
+    const bool on_control = at >= 0 && at < int(p.rows.rows.size()) && control(p.rows.rows[size_t(at)]);
+    l.aside.shown = !on_control && (!words.name.empty() || !words.lines.empty()), l.aside.over = controls;
+    l.aside.name = std::move(words.name), l.aside.words = words.car.empty() && words.course.empty();
+    const size_t room = size_t(l.aside.words ? rspec::kAsideLines : rspec::kPictureLines);
+    if (words.lines.size() > room) words.lines.resize(room), words.lines.back() = "...";
+    l.aside.lines = std::move(words.lines);
+    if (!l.aside.words)
+        l.paint = [this, car = words.car, course = words.course, paint = words.paint](App& app, Ui&, const std::string& place, const gt3r::UiRect& r) {
+            if (place != "aside") return;
+            if (!car.empty()) {
+                if (!car_preview_) car_preview_ = std::make_unique<TurningCar>();
+                gt3r::PickerCar shown;
+                shown.label = car;
+                car_preview_->draw(app, {r.x, r.y, r.w, r.h}, shown, paint);
+            } else {
+                if (!course_) course_ = std::make_unique<CoursePicker>(app);
+                (void)course_->draw_preview(course, {r.x, r.y, r.w, r.h});
+            }
+        };
+    short_hints(p.rows);
+    return l;
+}
+
 void Creator::draw_details(Panel& p, Ui& ui, gt3r::UiRect area) {
     gt3r::MenuClip clip(ui, area);
     ui.fill(area.x, area.y, area.w, area.h, ui.palette().dark);
     Details d(*this, p, ui, area);
-    switch (preview_.page) {
-    case Page::List: case Page::Create: d.setup(); break;
-    case Page::Hall: case Page::Halls: d.hall(); break;
-    case Page::Event: case Page::Round: case Page::Overrides: d.event(); break;
-    case Page::Dealers: case Page::Dealer: case Page::Offer:
-    case Page::Used: case Page::Week: case Page::UsedOffer: d.stock(); break;
-    default: d.campaign(); break;
-    }
+    d.fill();
     p.details.layout(area, d.y - d.top + 24, 25);
     p.details.draw(ui);
 }

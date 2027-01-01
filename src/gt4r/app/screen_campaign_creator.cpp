@@ -194,6 +194,7 @@ void Creator::text_row(PageRows& r, const std::string& title, const std::string&
 }
 
 void Creator::update(App& app, double dt) try {
+    NativePage::ready(app);
     // A ZIP dropped on a page opens Mods over the editor. Its choice lists
     // can refer to cars or sources that were removed or reordered there.
     const bool changed = mods_seen_ != app.mods_generation();
@@ -221,6 +222,19 @@ void Creator::update(App& app, double dt) try {
             if (!error.empty()) say(error, true);
             else if (!path.empty()) export_file(path);
         }
+    } else if (NativePage::on()) {
+        auto& p = pages_.back();
+        build(p);
+        p.focus_id.clear();
+        const auto now = look(p); // (it also shortens the rows' hints)
+        const auto did = native_.update(app, dt, now, p.rows);
+        if (next_) {
+            auto run = std::exchange(next_, {});
+            say({});
+            run();
+        } else if (did.back) back();
+        if (refresh_) reload();
+        return;
     } else {
         auto& p = pages_.back();
         build(p);
@@ -240,6 +254,12 @@ void Creator::update(App& app, double dt) try {
             run();
         } else if (!done.consumed && app.menu().pressed(PadButton::Triangle)) back();
     }
+    if (NativePage::on() && !question_.open()) { // (the page behind a text or the system's window)
+        auto& p = pages_.back();
+        build(p);
+        const auto now = look(p);
+        native_.update(app, dt, now, p.rows, false);
+    }
     if (refresh_) reload();
 } catch (const std::exception& e) {
     next_ = {};
@@ -247,6 +267,12 @@ void Creator::update(App& app, double dt) try {
 }
 
 void Creator::render(App& app, Ui& ui) {
+    if (NativePage::on()) {
+        native_.render(app, ui);
+        if (field_.keyboard_open()) field_.draw(ui);
+        if (question_.open()) question_.render(ui);
+        return;
+    }
     if (field_.keyboard_open()) {
         page_header(app, ui, "Campaign creator", label_);
         return field_.draw(ui);

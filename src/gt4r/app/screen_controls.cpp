@@ -33,7 +33,7 @@ public:
     }
 
     // (a wrong choice of device can be taken back with any other)
-    bool landscape_ui() const override { return true; }
+    bool landscape_ui() const override { return !NativePage::on(); }
     bool menu_input_any_device() const override { return true; }
     bool follows_aspect() const override { return NativePage::on(); }
     bool holds_dynamic_resolution() const override { return NativePage::on(); }

@@ -23,6 +23,7 @@
 #define HINTS (6)
 #define GROUPS (3)
 #define TILES (5)
+#define ASIDE_LINES (16)
 
 // A row's kind
 #define ROW_INFO (0)
@@ -469,9 +470,16 @@ module RspecProject::RspecRoot
         if (!part.visible)
             return;
         var bars = lobby.number("bars") > 0;
+        // (without a picture the words start at the top)
+        var top = lobby.number("aside_words") > 0 ? 8.0 : 146.0;
+        part["aside"].visible = lobby.number("aside_words") == 0;
+        part["name"].y = top;
         setLabel(part["name"], lobby.text("aside_name"));
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < ASIDE_LINES; i++)
+        {
+            part["line" + i.toString()].y = top + 20.0 + i * 15.0;
             setLabel(part["line" + i.toString()], lobby.text("aside_line" + i.toString()));
+        }
         for (var i = 0; i < 4; i++)
         {
             var n = i.toString();

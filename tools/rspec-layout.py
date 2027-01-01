@@ -176,7 +176,7 @@ def tile(g, i):
         color("bgf", (-3, -3, 104, 96), GOLD + (235,), state="focus"),
         image("plate", (0, 0, 99, 91), "image/option/opt_window2L.png"),
         image("icon", (0, 9, 99, 45), "image/option/Misc.png"),
-        text("label", (2, 54, 93, 34), "", "hc_20", 7, BLACK, 0.8, more=["multiline digit {1}"])], focus=True, hidden=True)
+        text("label", (2, 54, 93, 34), "", "hc_20", 7, BLACK, 0.68, more=["adjust_scale digit {1}"])], focus=True, hidden=True)
 
 
 def group(g):
@@ -244,6 +244,7 @@ def hint(i):
         picture("hint%d" % i, (0, 0, 20, 32)), text("label", (22, 0, 68, 32), "", "hm_16", 3, scale=0.9)], hidden=True)
 
 
+ASIDE_LINES = 16     # its lines of text (rspec.ad, rspec_page.h): fewer under a picture
 ASIDE_W = 232 # a car beside the rows
 PANE_H = 20 + ROWS * ROW_H + 34
 rows = page("Rows", [
@@ -263,7 +264,7 @@ rows = page("Rows", [
             color("bg", None, (58, 58, 64), (58, 58, 64), (30, 30, 34), (30, 30, 34)),
             picture("aside", (4, 4, ASIDE_W - 8, 140)),
             text("name", (6, 146, ASIDE_W - 12, 20), "", "hm_16", 4, WHITE, 0.95)] + [
-            text("line%d" % i, (6, 166 + i * 15, ASIDE_W - 12, 16), "", "hm_16", 4, PALE, 0.8) for i in range(4)] + [
+            text("line%d" % i, (6, 166 + i * 15, ASIDE_W - 12, 16), "", "hm_16", 4, PALE, 0.8) for i in range(ASIDE_LINES)] + [
             text("bar%d" % i, (8, 229 + i * 17, 84, 16), t, "hm_16", 3, PALE, 0.8) for i, t in enumerate(("Speed", "Acceleration", "Handling", "Braking"))] + [
             color("base%d" % i, (94, 234 + i * 17, 130, 7), (20, 20, 22)) for i in range(4)] + [
             color("part%d" % i, (94, 234 + i * 17, 130, 7), GOLD) for i in range(4)], hidden=True), WIDER),

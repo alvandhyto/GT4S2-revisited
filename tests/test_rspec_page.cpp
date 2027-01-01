@@ -294,7 +294,7 @@ TEST(rspec_page_script_is_compiled) {
 TEST(rspec_page_aside) {
     LobbyView v = page("cars", 1, {row(rspec::kAction, "Alfa Romeo Giulia Sprint", "106hp"), row(rspec::kAction, "Red")});
     v.number["aside"] = 1, v.number["bars"] = 1, v.number["bar0"] = 50, v.number["bar1"] = 0;
-    v.text["aside_name"] = "Giulia", v.text["aside_line3"] = "FR", v.text["car"] = "a_car";
+    v.text["aside_name"] = "Giulia", v.text["aside_line3"] = "FR", v.text["aside_line15"] = "1963", v.text["car"] = "a_car";
     LobbyRows rows = *v.lists["rows"];
     rows[1].color = 0x2010F0, rows[1].extra = "swatch";
     v.list("rows", std::move(rows));

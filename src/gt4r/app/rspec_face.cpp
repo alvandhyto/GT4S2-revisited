@@ -11,6 +11,7 @@
 #include "base/log.h"
 #include "vfs/vfs.h"
 
+#include <cctype>
 #include <algorithm>
 #include <cstdlib>
 #include <utility>
@@ -200,6 +201,17 @@ void RspecFace::check(App& app) {
     pages_on = false;
 }
 
+void short_hints(PageRows& rows) {
+    for (PageRow& r : rows.rows) {
+        if (!r.press || r.press_hint.size() <= 8) continue;
+        if (r.help.empty()) {
+            r.help = r.press_hint + ".";
+            r.help[0] = char(std::toupper(static_cast<unsigned char>(r.help[0])));
+        }
+        r.press_hint = "open";
+    }
+}
+
 // ---- a screen's page ----
 
 bool NativePage::on() { return pages_on; }
@@ -282,8 +294,8 @@ NativePage::Did NativePage::update(App& app, double dt, const Look& look, PageRo
     paint_ = look.paint;
     v.text["car"] = look.car, v.number["graph"] = look.graph, v.number["aside"] = !look.aside.shown ? 0 : look.aside.over ? 2 : 1;
     if (look.aside.shown) {
-        v.text["aside_name"] = look.aside.name;
-        for (size_t i = 0; i < 4; ++i) v.text["aside_line" + std::to_string(i)] = i < look.aside.lines.size() ? look.aside.lines[i] : std::string();
+        v.text["aside_name"] = look.aside.name, v.number["aside_words"] = look.aside.words;
+        for (size_t i = 0; i < size_t(rspec::kAsideLines); ++i) v.text["aside_line" + std::to_string(i)] = i < look.aside.lines.size() ? look.aside.lines[i] : std::string();
         v.number["bars"] = std::any_of(look.aside.bars.begin(), look.aside.bars.end(), [](float b) { return b >= 0; });
         for (size_t i = 0; i < 4; ++i) v.number["bar" + std::to_string(i)] = int(std::clamp(look.aside.bars[i], 0.0f, 1.0f) * 100.0f + 0.5f);
     }

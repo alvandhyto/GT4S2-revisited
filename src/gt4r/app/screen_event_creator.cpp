@@ -1009,12 +1009,12 @@ private:
     }
 
     // On the game's own page (app/rspec_face.h): what the right side says is the line of help.
-    // (A campaign's event stays on the campaign creator's own pages.)
-    bool native() const { return NativePage::on() && !campaign_; }
-    NativePage::Look look(const PageState& p) {
+    bool native() const { return NativePage::on(); }
+    NativePage::Look look(PageState& p) {
         NativePage::Look l;
         l.place = "events/" + std::to_string(int(p.kind)) + "/" + std::to_string(p.race) + "/" + std::to_string(p.entry);
-        l.title = "Event Creator", l.window = title(p), l.message = note_;
+        l.title = campaign_ ? "Campaign Creator" : "Event Creator", l.window = title(p), l.message = note_;
+        if (campaign_ && pages_.size() == 1 && dirty_) l.back = "Save";
         const auto add = [&l](const std::string& t) { l.help += (l.help.empty() ? "" : "   ") + t; };
         switch (p.kind) {
         case Page::List: {
@@ -1048,7 +1048,12 @@ private:
                     const float k = std::min(r.w / float(picture.w), r.h / float(picture.h)), w = float(picture.w) * k, h = float(picture.h) * k;
                     const SDL_FRect at{r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h};
                     ui.fill(at.x, at.y, at.w, at.h, colors::kPanel);
-                    picture.draw(app.renderer(), at);
+                    if (campaign_ && !ticket && !disc_banner_.empty() && !picture.has()) { // (the event's own on the disc)
+                        if (!disc_picture_) disc_picture_ = std::make_unique<DiscPicture>();
+                        if (disc_picture_->draw_in(app, disc_banner_, at)) return;
+                    }
+                    if (campaign_) picture.draw(app.renderer(), at, campaign_->draft->manifest.name, ed_.title);
+                    else picture.draw(app.renderer(), at);
                     if (!picture.tex) ui.text_center_in(at.x, at.w, at.y + at.h / 2 - 5, "No picture", colors::kDim);
                 };
             }
@@ -1079,6 +1084,24 @@ private:
         case Page::Allowed: l.side = std::to_string(ed_.allowed.size()) + " of at most " + std::to_string(list_room_) + " cars"; break;
         }
         if (typing_ != Typing::None) l.typing = typing_label_, l.typed = field_.text;
+        if (campaign_) {
+            l.side = campaign_->draft->manifest.name;
+            if (p.kind == Page::Event)
+                add(campaign_->create ? "Save to add this event to " + destination(ed_.league) + "." : campaign_->reference() ? "The original event stays unchanged."
+                                                                                                     : "Saving updates every use of this event in the campaign.");
+            if (p.kind == Page::Prizes && p.prize_preview < ed_.prize_cars.size()) {
+                const auto& prize = ed_.prize_cars[p.prize_preview];
+                l.aside.shown = l.aside.over = true, l.aside.name = cars_->name(prize.car);
+                l.paint = [this, label = prize.car, paint = prize.paint](App& app, Ui&, const std::string& place, const gt3r::UiRect& r) {
+                    if (place != "aside") return;
+                    gt3r::PickerCar car;
+                    car.label = label;
+                    if (!car_preview_) car_preview_ = std::make_unique<TurningCar>();
+                    car_preview_->draw(app, {r.x, r.y, r.w, r.h}, car, paint);
+                };
+            }
+            short_hints(p.rows);
+        }
         return l;
     }
 

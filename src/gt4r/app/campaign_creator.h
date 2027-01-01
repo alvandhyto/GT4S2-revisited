@@ -5,6 +5,7 @@
 #include "gt4r/app/course_picker.h"
 #include "gt4r/app/lobby_side.h"
 #include "gt4r/app/page.h"
+#include "gt4r/app/rspec_face.h"
 #include "gt4r/app/text_field.h"
 #include "gt4r/campaign/edit_event.h"
 
@@ -18,7 +19,9 @@ using Ini = gt3r::IniDocument;
 class Creator final : public Screen {
 public:
     explicit Creator(App& app);
-    bool landscape_ui() const override { return true; }
+    bool landscape_ui() const override { return !NativePage::on(); }
+    bool follows_aspect() const override { return NativePage::on(); }
+    bool holds_dynamic_resolution() const override { return NativePage::on(); }
     void update(App& app, double dt) override;
     void render(App& app, Ui& ui) override;
     void on_event(App&, const SDL_Event& e) override { field_.event(e); }
@@ -92,6 +95,8 @@ private:
     void back();
     void build(Panel& panel);
     struct Details;
+    NativePage native_; // on the game's own page (app/rspec_face.h)
+    NativePage::Look look(Panel& panel);
     void draw_details(Panel& panel, Ui& ui, gt3r::UiRect area);
     std::string page_title(const Panel& panel, const Ui& ui) const;
     std::string source_name(const std::string& source) const;

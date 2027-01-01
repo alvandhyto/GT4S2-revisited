@@ -162,9 +162,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -199,9 +199,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -236,9 +236,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -273,9 +273,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -310,9 +310,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -381,9 +381,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -418,9 +418,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -455,9 +455,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -492,9 +492,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -529,9 +529,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -600,9 +600,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -637,9 +637,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -674,9 +674,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -711,9 +711,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -748,9 +748,9 @@ Project {
 											font string {"hc_20"}
 											align digit {7}
 											text_color RGBA {0 0 0 255}
-											scale_x digit {0.8}
-											scale_y digit {0.8}
-											multiline digit {1}
+											scale_x digit {0.68}
+											scale_y digit {0.68}
+											adjust_scale digit {1}
 											geometry rectangle {2 54 93 34}
 										}
 									}
@@ -1435,7 +1435,7 @@ Project {
 									visible digit {0}
 									wide_x digit {1.2}
 									geometry rectangle {352 20 232 300}
-									children [19] {
+									children [31] {
 										ColorFace {
 											name string {"bg"}
 											color [4] {
@@ -1493,6 +1493,114 @@ Project {
 											scale_x digit {0.8}
 											scale_y digit {0.8}
 											geometry rectangle {6 211 220 16}
+										}
+										TextFace {
+											name string {"line4"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 226 220 16}
+										}
+										TextFace {
+											name string {"line5"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 241 220 16}
+										}
+										TextFace {
+											name string {"line6"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 256 220 16}
+										}
+										TextFace {
+											name string {"line7"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 271 220 16}
+										}
+										TextFace {
+											name string {"line8"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 286 220 16}
+										}
+										TextFace {
+											name string {"line9"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 301 220 16}
+										}
+										TextFace {
+											name string {"line10"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 316 220 16}
+										}
+										TextFace {
+											name string {"line11"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 331 220 16}
+										}
+										TextFace {
+											name string {"line12"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 346 220 16}
+										}
+										TextFace {
+											name string {"line13"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 361 220 16}
+										}
+										TextFace {
+											name string {"line14"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 376 220 16}
+										}
+										TextFace {
+											name string {"line15"}
+											font string {"hm_16"}
+											align digit {4}
+											text_color RGBA {165 165 167 255}
+											scale_x digit {0.8}
+											scale_y digit {0.8}
+											geometry rectangle {6 391 220 16}
 										}
 										TextFace {
 											name string {"bar0"}

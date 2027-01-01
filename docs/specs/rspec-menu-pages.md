@@ -51,6 +51,7 @@ L1 / R1 change the tab, Triangle and Circle go back.
 | Controls | rows | the live bars become a row |
 | Saved games, Resume race, Developer tools, Car wheel texture choice | rows | |
 | Save editor, Car database, Quick race, Event creator | rows | |
+| Campaign creator and its event pages | rows | what the selected row is, in the window beside them: a car or a course with 8 lines under it, or 16 lines |
 | RetroAchievements | rows | signing in; All, Locked, Unlocked and Account are its tabs |
 | Questions and notices | dialog | native before this |
 | Setup without a disc | old | there is nothing to draw it from |

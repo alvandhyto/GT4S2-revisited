@@ -75,6 +75,9 @@ private:
     std::string error_;
 };
 
+// Rows written for the app's own pages say at length what a press does: that is the line of help here, the button's word a short one.
+void short_hints(PageRows& rows);
+
 // One screen's page of it.
 class NativePage {
 public:
@@ -96,7 +99,7 @@ public:
         // A window beside the rows, for `paint` with place "aside": a car's (its name, lines and bars, 0 .. 1, -1 none) or, `over`, one
         // only while a row is on. `graph`: a place under the first three rows, for `paint` with "graph".
         struct Aside {
-            bool shown = false, over = false;
+            bool shown = false, over = false, words = false; // (`words`: no picture, the lines from the top)
             std::string name;
             std::vector<std::string> lines;
             std::array<float, 4> bars{-1, -1, -1, -1};

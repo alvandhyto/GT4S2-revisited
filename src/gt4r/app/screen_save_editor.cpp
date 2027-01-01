@@ -120,7 +120,7 @@ public:
         return ends(".ps2") || ends(".mcd") || ends("gamedata") || ends("gamedata.campaign");
     }
 
-    bool landscape_ui() const override { return true; }
+    bool landscape_ui() const override { return !NativePage::on(); }
     void on_event(App& app, const SDL_Event& e) override {
         if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
             if (takes_dropped_file(e.drop.data)) dropped_ = e.drop.data;

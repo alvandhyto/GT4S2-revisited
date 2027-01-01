@@ -1036,7 +1036,8 @@ SDL_AppResult App::iterate() {
 #if GT3R_XR
     if (xr_) SDL_SetRenderTarget(renderer_, xr_->canvas()); // (the frame goes into the headset's canvas)
 #endif
-    const bool landscape = held || (!screens_.empty() && screens_.back()->landscape_ui());
+    // (never both: a page of the game's is laid out as the game's)
+    const bool landscape = held || (!game && !screens_.empty() && screens_.back()->landscape_ui());
     layout_ui(game, game && screens_.back()->view_fills_narrow(), landscape);
     {
         // The Controls page's "Button icons" ([controls] button_icons; patches/engine/button-prompt-style.patch).
