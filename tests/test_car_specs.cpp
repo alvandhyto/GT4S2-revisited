@@ -29,9 +29,7 @@ struct Side {
     net::CarBuilder builder;
     explicit Side(Disc& disc, std::shared_ptr<const db::RowOverrides> rows = nullptr)
         : program(sim::Program::load(disc)), db(reader(disc), [vol = &disc.volume()](const std::string& dir) { return vol->list_dir(dir); }, "american"),
-          builder(db, program, reader(disc)) {
-        db.set_rows(std::move(rows));
-    }
+          builder((db.set_rows(std::move(rows)), db), program, reader(disc)) {} // (the rows before anything is read)
 };
 
 } // namespace
