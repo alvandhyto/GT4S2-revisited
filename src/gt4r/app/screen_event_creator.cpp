@@ -684,7 +684,7 @@ private:
             for (int n = 1; n <= most; ++n) counts.push_back(count_of(size_t(n), "car", "cars"));
             r.choice("Opponents per race", counts, size_t(now - 1), [&race, this](size_t i) { race.cars = int(i) + 1, dirty_ = true; });
         }
-        if (!race.section) r.choice("Start", {"Track default", "Standing", "Rolling"}, size_t(std::clamp(race.start, -1, 1) + 1),
+        if (!race.section && !open_road(app_, race.course)) r.choice("Start", {"Track default", "Standing", "Rolling"}, size_t(std::clamp(race.start, -1, 1) + 1),
                  [&race, this](size_t i) { race.start = int(i) - 1, dirty_ = true; });
         {
             // (choosing a tire wear scale clears the race's tire_wear key)

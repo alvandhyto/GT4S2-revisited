@@ -1,6 +1,7 @@
 #include "gt4r/app/run_picker.h"
 
 #include "app/landscape.h"
+#include "base/log.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway.h"
