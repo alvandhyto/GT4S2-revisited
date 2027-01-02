@@ -304,7 +304,7 @@ private:
         } catch (const std::exception& e) {
             LOG_WARN("Online: the cars: %s", e.what());
         }
-        garage_ = menu::garage_choices(rt_);
+        garage_ = garage_own_ = menu::garage_choices(rt_);
         // The tires' names: the race's words in the game's language (rtext/race<language>.rt2, as the race display's).
         if (gt3r::Vfs* vfs = app.vfs())
             for (const std::string& region : {app.disc()->info().language, std::string("US"), std::string("GB"), std::string("JP")})
@@ -468,6 +468,7 @@ private:
         net::Lobby& l = net::lobby();
         if (!replay_open_ && watch_frame()) return; // (a race asked to be watched waits for a replay's end)
         l.poll(); // (its events come to session_event through Lobby::observe)
+        if (host_rows_ != app_.host_rows()) cars_changed();
         if (cars_ && cars_->warm(1500)) warm_rules(1500); // (the car picker's figures and who may race, before it is opened)
         if (courses_mods_ != app_.mods_generation() && app_.db() && app_.vfs()) add_mod_courses(courses_); // (a course came from the host)
         if (l.closed()) {
@@ -2441,7 +2442,7 @@ private:
     static std::string discs_key() {
         net::Lobby& l = net::lobby();
         std::string k(1, char('0' + int(l.our_disc)));
-        for (int i = 0; i < l.count(); ++i) k += char('0' + int(l.member(i).disc));
+        for (int i = 0; i < l.count(); ++i) k += char('0' + int(l.member(i).disc)), k += !l.member(i).specs.empty() && l.member(i).specs == l.host_member().specs ? 'h' : '-';
         return k;
     }
     // Everything the cars allowed go by: another key, other cars.
@@ -2546,6 +2547,22 @@ private:
             announce();
             remember();
         };
+    }
+    // The host's specifications of some cars came into use, or went (app/online_car_specs.cpp): what was worked out of the cars
+    // anew, the garage's own among them, and our record with it.
+    void cars_changed() {
+        host_rows_ = app_.host_rows();
+        online_setup(app_);
+        try {
+            cars_ = CarCatalog::of(app_);
+        } catch (const std::exception& e) {
+            LOG_WARN("Online: the cars: %s", e.what());
+        }
+        garage_ = garage_own_;
+        for (menu::GarageChoice& g : garage_) online_host_car(g.choice);
+        figures_.clear(), garage_rules_.clear(), tires_key_.clear(), choices_key_.clear();
+        if (choice_.garage && garage_at_ >= 0 && size_t(garage_at_) < garage_.size()) choice_.equipment = garage_[size_t(garage_at_)].choice.equipment;
+        announce();
     }
     // A garage car (its place in garage_), or the disc car last chosen.
     void take_garage(int at) {
@@ -3810,7 +3827,8 @@ private:
     menu::Runtime& rt_;
     bool available_ = false;
     std::shared_ptr<CarCatalog> cars_;
-    std::vector<menu::GarageChoice> garage_;
+    std::vector<menu::GarageChoice> garage_, garage_own_; // (garage_: by the host's specifications while they are in use)
+    std::shared_ptr<const db::RowOverrides> host_rows_;   // those, as last seen
     std::vector<std::string> favorites_;
     net::Discovery search_, discovery_;
     std::vector<net::FoundLobby> found_;

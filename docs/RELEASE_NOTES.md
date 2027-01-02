@@ -36,6 +36,8 @@ Finish any suspended race before you update: a suspended race only resumes in th
 - The whole lobby is rebuilt in the game's own style: the first page, the lobby list, the room, the course list, the rules, the car picker and the chat
 - The car picker and the **Entry List** say what each car is: power, top speed, year, drive, weight, torque, and bars for speed, acceleration, handling and braking. In the Entry List they are the figures each player races with, tuned parts and engine wear included
 - **Online Battle** is also on Arcade's Mode Selection page
+- **Mod cars follow the players' discs:** a mod made from a PSP patch car races only when every player has that patch, and one made from a car LM Restoration changes races as that car does (next line). Mods made from a car Spec II does not have cannot race online. The car picker leaves out the ones that may not race
+- **LM Restoration cars in mixed lobbies:** the 11 cars that only the LM Restoration patch changes now race when some players have the patch and some do not. Everyone's game uses the host's version of them, a tuned one from your garage included, until you leave the lobby. Your own disc and garage are not changed. Every player needs this version of the game for it
 - The public lobby list clears itself when it stops getting updates, instead of showing lobbies that closed long ago
 - Choosing a lobby that has just closed takes you back to a fresh list and says so, instead of "The host refused: no session with that code"
 - Your own camera, gauge and transmission sound settings are used online, and Spec II's driving aids work there

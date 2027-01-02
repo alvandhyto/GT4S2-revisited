@@ -6,6 +6,7 @@
 
 #include "base/config.h"
 #include "base/log.h"
+#include "base/sha256.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,7 @@ constexpr const char* kKeptOut = "The host has kicked you until after the next r
 
 constexpr u8 kRecordVersion = 2; // protocol 8: the car choice carries wheel offers
 constexpr size_t kDayRules = 2;   // the bytes of the time of day ('D')
+constexpr size_t kSpecs = 32;     // the bytes of the host's specifications' digest ('E')
 constexpr size_t kBuildRules = 9; // the bytes of the rules on a car's build ('R')
 constexpr size_t kMaxRecord = 1024; // (Session::set_car_info's limit)
 constexpr size_t kLobbyNameMax = 32; // (the lobby list's, relay_directory.cpp)
@@ -185,7 +187,7 @@ Bytes encode_member(const Member& m, bool host) {
     const bool more_rules = host && m.limits.more();
     // The host's time of day after them, the same way: u8 'D', u8 the size of what follows, u8 the time, u8 the clock's speed.
     const bool day_rules = host && (m.rules.day_time || m.rules.day_speed);
-    const size_t rules_size = (more_rules ? 2 + kBuildRules : 0) + (day_rules ? 2 + kDayRules : 0);
+    const size_t rules_size = (more_rules ? 2 + kBuildRules : 0) + (day_rules ? 2 + kDayRules : 0) + (is_digest(m.specs) ? 2 + kSpecs : 0);
     const size_t name_size = (lobby_name.empty() ? 0 : 2 + lobby_name.size()) + course_size + rules_size;
     if (!m.chat.empty()) {
         size_t first = m.chat.size() > kChatTail ? m.chat.size() - kChatTail : 0;
@@ -219,6 +221,8 @@ Bytes encode_member(const Member& m, bool host) {
         for (const s16 v : m.limits.max_downforce) w.u16_(u16(std::clamp<int>(v, -1, 255) + 1));
     }
     if (day_rules) w.u8_('D'), w.u8_(u8(kDayRules)), w.u8_(m.rules.day_time), w.u8_(m.rules.day_speed);
+    // The specifications of the cars LM Restoration alone changes, last: u8 'E', u8 the size of what follows, their digest.
+    if (is_digest(m.specs) && w.data.size() + 2 + kSpecs <= kMaxRecord) w.u8_('E'), w.u8_(u8(kSpecs)), write_digest(w, m.specs);
     return w.data;
 }
 
@@ -300,6 +304,12 @@ std::optional<Member> decode_member(ByteSpan data) {
             m.course_name = clean_chat_text(r.str()).substr(0, kCourseNameMax), m.course_size = r.u32_();
             if (r.u8_()) m.course_package = read_digest(r);
             if (!r.ok() || !is_digest(m.course_digest)) return std::nullopt;
+        } else if (next == 'E') {
+            const size_t size = r.u8_();
+            if (size < kSpecs) break;
+            m.specs = read_digest(r);
+            (void)r.bytes(size - kSpecs); // (a later build's)
+            if (!r.ok()) return std::nullopt;
         } else if (next == 'R' && (flags & 1)) {
             const size_t size = r.u8_();
             if (size < kBuildRules) break;
@@ -329,8 +339,12 @@ Lobby& lobby() {
 }
 
 void Lobby::begin(const std::string& account) {
+    back_to_own_specs();
+    if (prepare) prepare();
     mine_ = Member{};
     mine_.account = account, mine_.disc = our_disc;
+    if (session_.is_host() && our_disc != SpecIIDisc::None && own_specs)
+        if (std::optional<Bytes> rows = own_specs()) mine_.specs = gt3r::sha256_hex(*rows), session_.offer_package(mine_.specs, std::move(*rows));
     members_.clear(), seen_.clear(), problems_.clear(), packages_.clear(), from_server_.clear(), offered_course_.clear();
     chat_history_.clear(), chat_seen_.clear(), chat_sent_.clear();
     chat_sequence_ = u16(session_.now() / 1000.0) | 1; // (not 0, and not where a last visit left it)
@@ -353,6 +367,11 @@ void Lobby::end() {
     wanted_.reset(), race_.reset();
     begun_ = closed_ = alone_ = racing_ = loading_ = false;
     mine_ = Member{};
+    back_to_own_specs();
+}
+
+void Lobby::back_to_own_specs() {
+    if (std::exchange(specs_used_, false) && drop_specs) drop_specs();
 }
 
 void Lobby::publish() {
@@ -473,6 +492,16 @@ void Lobby::fetch_looks(u8 id, const CarChoice& c) {
         if (!packages_.count(w.hash) && w.size <= limit && wants_wheel(w.label)) ask(w.hash, id, w.size);
 }
 
+// The host's rows of the cars LM Restoration alone changes, when our disc has another make of them: asked of the host, once.
+void Lobby::fetch_specs() {
+    if (host() || !heard(0) || !use_specs || mine_.disc == SpecIIDisc::None) return;
+    const Member& h = host_member();
+    if (h.specs.empty() || h.disc == SpecIIDisc::None || same_lm_cars(h.disc, mine_.disc) || h.specs == mine_.specs || packages_.count(h.specs)) return;
+    LOG_INFO("Online: the host's specifications of the LM Restoration cars asked for");
+    packages_[h.specs] = "";
+    session_.request_package(h.specs, id_of(0));
+}
+
 // The mod cars of others this disc lacks: their packages asked of the mod server, else of their owners, once each.
 void Lobby::fetch_packages() {
     for (const auto& [id, m] : members_)
@@ -569,6 +598,19 @@ void Lobby::take_from_server() {
 void Lobby::package_came(const std::string& hash, const Bytes& blob) {
     problems_.clear();
     ++version_;
+    if (!host() && host_member().specs == hash) {
+        const std::string why = use_specs ? use_specs(blob) : std::string("not taken");
+        if (!why.empty()) LOG_WARN("Online: the host's specifications of the LM Restoration cars: %s", why.c_str());
+        packages_[hash] = why;
+        if (!why.empty()) return;
+        specs_used_ = true;
+        LOG_INFO("Online: the LM Restoration cars by the host's specifications");
+        change([&](Member& m) {
+            m.specs = hash;
+            if (m.choice && digest_car) m.choice->digest = digest_car(*m.choice); // (its car as it is built now)
+        });
+        return;
+    }
     if (const Member h = host_member(); !host() && !h.course_package.empty() && h.course_package == hash) { // (a copy, as the cars' below)
         packages_[hash] = on_course ? on_course(hash, blob, h, name(0)) : "";
         return;
@@ -640,6 +682,7 @@ void Lobby::poll() {
         if (own != mine_.course_digest) change([&](Member& m) { m.course_digest = own; });
     }
     fetch_course();
+    fetch_specs();
     fetch_packages();
     if (!loading_) take_from_server();
     if (!host()) return;
@@ -893,21 +936,35 @@ bool Lobby::synced() const {
 
 bool Lobby::heard(int index) const { return members_.count(id_of(index)) != 0; }
 
-std::string Lobby::patch_problem(const std::string& label) const {
+// One car of a disc: "" when every player's disc has the same make of it, else when it may race.
+std::string Lobby::disc_car_problem(const std::string& label) const {
     const bool psp = psp_patch_car(label), lm = lm_patch_car(label);
     if (!psp && !lm) return {};
     int version = -1;
     bool differs = false;
-    const auto see = [&](SpecIIDisc d) {
+    const Member& h = host_member();
+    const bool by_host = lm_only_car(label) && !h.specs.empty(); // (the host sends its make of it)
+    const auto see = [&](const Member& m) {
+        const SpecIIDisc d = by_host && m.specs == h.specs ? h.disc : m.disc;
         if (d == SpecIIDisc::None) return;
         const int v = car_version(label, d);
         differs = differs || (version >= 0 && v != version), version = v;
     };
-    see(mine_.disc);
-    for (int i = 0; i < count(); ++i) see(member(i).disc);
+    see(mine_);
+    for (int i = 0; i < count(); ++i) see(member(i));
     if (!differs) return {};
+    if (by_host) return "the host's version of it has not reached every player's game yet";
     if (psp && lm) return "only when every player has the PSP cars or LM Restoration patch, or nobody has";
     return psp ? "only when every player has the PSP cars patch" : "only when every player has the LM Restoration patch, or nobody has";
+}
+
+std::string Lobby::patch_problem(const std::string& label, const std::string& donor) const {
+    if (std::string why = disc_car_problem(label); !why.empty()) return why;
+    const std::optional<CarBases> bases = car_bases ? car_bases(label) : std::nullopt;
+    if (bases && bases->foreign) return "a mod made from a car Spec II does not have";
+    for (const std::string& car : bases ? bases->cars : std::vector<std::string>{donor})
+        if (const std::string why = disc_car_problem(car); !why.empty()) return "a mod made from " + car + ": " + why;
+    return {};
 }
 
 std::string Lobby::course_problem(int index) const {
@@ -933,14 +990,14 @@ std::string Lobby::course_problem(int index) const {
 
 std::string Lobby::cpu_problem() const {
     for (size_t i = 0; i < cpu_cars_.size(); ++i)
-        if (const std::string why = patch_problem(cpu_cars_[i].label); !why.empty()) return "CPU " + std::to_string(i + 1) + "'s car: " + why;
+        if (const std::string why = patch_problem(cpu_cars_[i].label, cpu_cars_[i].donor); !why.empty()) return "CPU " + std::to_string(i + 1) + "'s car: " + why;
     return {};
 }
 
 std::string Lobby::car_problem(int index) {
     const Member& m = member(index);
     if (!m.choice) return {};
-    if (std::string why = patch_problem(m.choice->label); !why.empty()) return why;
+    if (std::string why = patch_problem(m.choice->label, m.choice->donor); !why.empty()) return why;
     if (!check_car) return {};
     if (!(problems_for_ == host_member().limits)) problems_.clear(), problems_for_ = host_member().limits;
     if (const auto p = packages_.find(m.choice->package); !m.choice->package.empty() && p != packages_.end()) {

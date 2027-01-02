@@ -69,7 +69,8 @@ constexpr SlotTable kSlots[] = {
 
 } // namespace
 
-std::string settings_problem(db::SpecDb& db, const sim::Program& program, const sim::Equipment& eq) {
+// settings_problem; with `fixed` (a copy of `eq`), each setting out of its range is put in it there.
+static std::string settings_side(db::SpecDb& db, const sim::Program& program, const sim::Equipment& eq, sim::Equipment* fixed) {
     using E = sim::Equipment;
     // The fitted parts' defaults.
     db::CarParts parts;
@@ -88,10 +89,15 @@ std::string settings_problem(db::SpecDb& db, const sim::Program& program, const 
         bool ok = v == def.b(o) || (lo <= v && v <= hi);
         if (!ok && lo > hi) ok = gt3r::s8(lo) <= gt3r::s8(v) && gt3r::s8(v) <= gt3r::s8(hi); // (a signed range)
         if (!ok && why.empty()) why = std::string("a setting out of its range (") + what + ")";
+        if (!ok && fixed) fixed->set_b(o, lo <= hi ? u8(std::clamp(v, lo, hi)) : def.b(o));
     };
+    bool gears_out = false;
     auto half = [&](u32 o, int lo, int hi, const char* what) {
         const int v = eq.h(o);
-        if (v != def.h(o) && (v < lo || v > hi) && why.empty()) why = std::string("a setting out of its range (") + what + ")";
+        if (v == def.h(o) || (v >= lo && v <= hi)) return;
+        if (why.empty()) why = std::string("a setting out of its range (") + what + ")";
+        if (o >= E::GearRatios && o <= E::FinalDrive2) gears_out = true;
+        else if (fixed) fixed->set_h(o, lo <= hi ? u16(std::clamp(v, lo, hi)) : def.h(o));
     };
     const ByteSpan brake = row(E::BrakeController), train = row(E::Drivetrain), body = row(E::RacingModify), lsd = row(E::Lsd), susp = row(E::Suspension),
                    ascc = row(E::Ascc), tcsc = row(E::Tcsc), nos = row(E::Nos), gear = row(E::Gear), wing = row(E::Wing);
@@ -143,8 +149,12 @@ std::string settings_problem(db::SpecDb& db, const sim::Program& program, const 
         half(E::FinalDrive, 1, 0, "gears"), byte(E::GearSlider, 1, 0, "gears");
         for (int g = 0; g <= 11; ++g) half(E::GearRatios + 2 * u32(g), 1, 0, "gears");
     }
+    // (the gearbox as a whole: its ratios go together)
+    if (fixed && gears_out) std::copy(def.bytes.begin() + E::GearRatios, def.bytes.begin() + E::TorqueSplit, fixed->bytes.begin() + E::GearRatios);
     return why;
 }
+
+std::string settings_problem(db::SpecDb& db, const sim::Program& program, const sim::Equipment& eq) { return settings_side(db, program, eq, nullptr); }
 
 bool CarChoice::operator==(const CarChoice& o) const {
     return label == o.label && paint == o.paint && tire == o.tire && garage == o.garage && equipment.bytes == o.equipment.bytes && condition == o.condition &&
@@ -227,6 +237,30 @@ std::optional<sim::Equipment> CarBuilder::raced(const CarChoice& c, int course_k
     sim::fit_race_tires(db_, read_, eq, course_kind, c.garage ? -1 : c.tire);
     eq.set_b(0x18, c.paint);
     return eq;
+}
+
+std::optional<sim::Equipment> CarBuilder::stock(const std::string& label) const {
+    sim::Equipment eq;
+    return sim::stock_car(db_, program_, label, eq) ? std::optional(eq) : std::nullopt;
+}
+
+void CarBuilder::adopt(CarChoice& c, const sim::Equipment& was) const {
+    using E = sim::Equipment;
+    sim::Equipment now;
+    if (!c.garage || !sim::stock_car(db_, program_, c.label, now)) return;
+    sim::Equipment eq = c.equipment;
+    // `n` bytes at `o`, where the car has them as it was sold.
+    const auto take = [&](u32 o, u32 n) {
+        if (std::equal(eq.bytes.begin() + o, eq.bytes.begin() + o + n, was.bytes.begin() + o)) std::copy_n(now.bytes.begin() + o, n, eq.bytes.begin() + o);
+    };
+    take(E::GearRatios, E::TorqueSplit - E::GearRatios); // (the gearbox's numbers together)
+    for (u32 o = E::TorqueSplit; o < E::RideFront - 1; ++o) take(o, 1);
+    take(E::RideFront, 2), take(E::RideRear, 2);
+    for (u32 o = E::ToeFront; o < E::BallastPlace + 1; ++o) take(o, 1);
+    for (const SlotTable& s : kSlots) take(s.slot, 8);
+    sim::Equipment fixed = eq;
+    settings_side(db_, program_, eq, &fixed);
+    c.equipment = fixed;
 }
 
 u64 CarBuilder::digest(const CarChoice& c) const {

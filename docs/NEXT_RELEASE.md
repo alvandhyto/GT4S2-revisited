@@ -30,6 +30,8 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **Point-to-point races in events and campaigns**: the Event creator and the campaign creator have the same choice for each race
 - **Hillclimbs**: a track mod can be an open road that starts in one place and ends in another, raced in one run (`open = yes`, see MODDING.md, "Open roads")
 - **Mod dealerships in campaigns**: the campaign creator can put every installed mod car at its dealer, or only the dealerships you choose (**Dealers → Mod dealerships**). Body kits are chosen on the dealer's page as in the normal game. Players need the same mods
+- **Working dashboards and lap boxes for mod cars**: needles, digital speed, revs and gear, a bar rev counter, a shift light, and a separate box with the lap's time and number ([how to make one](MODDING.md#dash-and-lap_box-working-gauges)). Seen in Spec II's Interior Camera, in your own cameras and from outside; the usual in-car view draws no car, so no dash
+- **Place camera, for people who make car mods**: pause an offline race and move a mod car's interior, driver's, bonnet, roof or replay cameras with sliders while you look through them, then save to the car's file. Turn on Settings > Mod builder tools first ([how](MODDING.md#camera-places))
 - **A mod's ZIP can be dropped on any R-Spec menu**, not only on Settings
 - **The Mods page counts a mod's courses**, and a mod's own page says where each one is in Arcade and Gran Turismo mode ("World Circuits, at the end")
 - **A track mod with a wrong picture path can be hosted online**: the picture is left out, where it used to be an error for the host

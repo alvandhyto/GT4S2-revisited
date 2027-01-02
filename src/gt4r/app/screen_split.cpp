@@ -396,6 +396,7 @@ public:
             cars = blended_;
         }
         world_->set_grade(picture_settings(replaying_).grade());
+        world_->set_dash_laps(flow_);
         if (!halves()) {
             const race::ViewPose pose = half_pose(0, blend);
             world_->render(ui, whole, cars, pose, 0, pose.body_hidden ? 0 : -1);
@@ -818,6 +819,7 @@ public:
             if (!error_.empty()) ui.text_center(Ui::kHeight / 2, error_, colors::kBad);
             return;
         }
+        if (hud_) race_->world().set_dash_mph(hud_->mph());
         race_->render(ui, whole);
         const bool results = result_ && race_->any_finished() && !race_->replaying();
         if (setup_.hud && hud_ && race_->halves()) {

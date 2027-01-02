@@ -106,6 +106,7 @@ constexpr Help kHelp[] = {
     {"Show what you're playing", "Your friends on Discord see what you are doing in the game."},
     {"Show the join code", "Friends on Discord can join your online race with its code."},
     {"Starts in", "What opens first: the game itself, or this menu."},
+    {"Mod builder tools", "For people who make car mods: Place camera in a race's pause menu."},
     {"Data folder", "Where the settings, the mods and the logs are."},
     {"Screenshots (F12)", "Opens the folder with your screenshots."},
     {"Log of this session", "What the game has written down since it started, for a problem report."},

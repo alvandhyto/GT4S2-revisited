@@ -120,6 +120,9 @@ struct Member {
     u32 course_size = 0;         // host: its files' bytes together
     std::string course_package;  // host: its package's SHA-256 (net/mod_course_package.h); "" : it is not sent (32 MB or more)
     GridRule grid;                       // host: the starting grid's order ('G')
+    // The specifications of the cars LM Restoration alone changes (net/car_specs.h), 64 hex digits, the 'E' extension: the
+    // host's own, which it offers; a guest's that builds those cars by them the same. "": by its own disc's.
+    std::string specs;
     std::string lobby_name;              // host: the lobby's name ('L', after the chat; "": the host's name)
     bool operator==(const Member& o) const;
 };
@@ -209,7 +212,19 @@ public:
     // Our Spec II disc, by whoever has it (before begin: our record carries it).
     SpecIIDisc our_disc = SpecIIDisc::None;
     // Why a car may not race because the players' discs, by their patches, have other makes of it ("" : it may).
-    std::string patch_problem(const std::string& label) const;
+    // A mod car goes by the cars of the disc it is made of too: `car_bases` names them, by whoever has the database (nullopt: not
+    // a mod car installed here); for one not installed here, `donor` is the one its owner's record names.
+    // The cars only LM Restoration changes race by the host's specifications (below): on every disc, once every player whose disc
+    // has another make of them has taken those.
+    std::string patch_problem(const std::string& label, const std::string& donor = {}) const;
+    std::function<std::optional<CarBases>(const std::string& label)> car_bases;
+    // By whoever has the disc: `prepare` sets these functions for the disc as it is now (asked first when a lobby begins);
+    // `own_specs` gives the host's rows of those cars to send (none: not sent); `use_specs` has this machine build them by the
+    // rows that came and returns "", or says why not; `drop_specs` has it build them by its own disc again, the lobby left.
+    std::function<void()> prepare;
+    std::function<std::optional<Bytes>()> own_specs;
+    std::function<std::string(ByteSpan blob)> use_specs;
+    std::function<void()> drop_specs;
     // Mod courses: the digest and the name of this machine's mod course of a label (both empty for a course of the disc or one it
     // lacks), by whoever has the disc; asked every frame, so kept there. The race starts only with the same course everywhere.
     // `to_send` (the host's): its package made too.
@@ -280,6 +295,7 @@ public:
     std::string disc_id; // the disc's id for a race's card (net::online_disc), by whoever has the disc
 
 private:
+    std::string disc_car_problem(const std::string& label) const;
     void publish();
     void refresh(); // the others' records out of the session's car info
     void take_chat(u8 id, const Member& m); // a record's chat lines not seen yet, into the history
@@ -306,6 +322,9 @@ private:
     std::map<std::string, std::unique_ptr<ServerPackage>> from_server_; // the ones the server is asked for
     void fetch_packages();
     void fetch_course();
+    void fetch_specs();
+    void back_to_own_specs();
+    bool specs_used_ = false; // (a guest's: the host's in use)
     std::string offered_course_; // the package offered to this session
     void take_from_server();
     void package_came(const std::string& hash, const Bytes& blob);

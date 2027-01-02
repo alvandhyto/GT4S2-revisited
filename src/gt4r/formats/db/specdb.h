@@ -42,6 +42,8 @@ public:
     ByteSpan row_at(size_t index) const { return ByteSpan(data_).subspan(index * row_size_, row_size_); }
     // Rows added (a mod car's, mod_cars.h): each its id and row_size() bytes; the ids stay in order.
     void add_rows(std::vector<std::pair<u32, Bytes>> rows);
+    // A row's bytes set anew (row_size() of them; the first with that id); nothing without such a row.
+    void set_row(u32 id, ByteSpan bytes);
     // Every row of these ids taken out (a removed mod car's).
     void remove_rows(const std::set<u32>& ids);
 
@@ -96,6 +98,7 @@ struct CourseEntry {
 
 // The database of a disc: its tables, labels and string pools, read as they are asked for.
 class ModCars;
+struct ModCarCamera; // mod_car_cameras.h
 struct ModCarExtraParts; // mod_car_parts.h
 class ModMakers;
 class ModWheels;
@@ -107,6 +110,9 @@ struct ModPicture {
     u32 fill_w = 0, fill_h = 0;
 };
 
+// Rows read as other than the disc's: by table, by id.
+using RowOverrides = std::map<std::string, std::map<u32, Bytes>>;
+
 class SpecDb {
 public:
     using Reader = std::function<std::optional<Bytes>(const std::string& path)>;
@@ -114,6 +120,10 @@ public:
     // `language`: the name tables' and string pool's ("american", "british", "japanese", ...).
     // Finds the set's folder under specdb/. Throws FormatError when the disc has none.
     SpecDb(Reader read, const Lister& list, std::string language = "american");
+
+    // Rows that stand in place of the disc's (a lobby's host's: net/car_specs.h); the mods' cars made from them take them too.
+    // Set them before anything is read.
+    void set_rows(std::shared_ptr<const RowOverrides> rows) { rows_ = std::move(rows); }
 
     const std::string& folder() const { return folder_; } // "specdb/GT4_US2560/"
     // Gran Turismo 4 Prologue's set, read in Gran Turismo 4's layout (specdb_prologue.h).
@@ -218,6 +228,8 @@ public:
     const ModCars& mod_cars();
     // A warning on a mod car's status (ModCars::warn): what the mods' page shows for it.
     void warn_mod_car(const std::string& label, const std::string& warning);
+    // A mod car's camera place changed in its file (ModCars::set_camera): the next race has it.
+    void set_mod_car_camera(const std::string& label, size_t i, const ModCarCamera& c);
     // The mods' wheels (mod_wheels.h), worked out with the mods' cars: their rows and labels in WHEEL, their tiles.
     const ModWheels& mod_wheels();
     // The mods' events (mod_events.h): their RACE rows and labels and their pools of opponents.
@@ -255,6 +267,7 @@ private:
     std::string folder_, language_;
     bool prologue_ = false;
     std::vector<std::string> names_;
+    std::shared_ptr<const RowOverrides> rows_;
     std::map<std::string, std::optional<Table>> tables_;
     std::map<std::string, std::optional<Labels>> labels_;
     std::map<std::string, std::optional<Strings>> strings_;

@@ -14,6 +14,7 @@
 #include "race/car_lamp_list.h"
 #include "gt4r/formats/db/mod_car_parts.h"
 #include "gt4r/formats/db/mod_car_cameras.h"
+#include "gt4r/formats/db/mod_car_dash.h"
 #include "gt4r/formats/db/specdb.h"
 #include "game/data/mod_car_dealer.h"
 
@@ -138,6 +139,9 @@ struct ModCarDef {
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)
     // [material.<name>]: a body of its own's lighting and reflections per material by name (the engine's formats/model/gltf.h)
     std::vector<gt3r::GlbMaterialSettings> materials;
+    // [dash], [lap_box]: a body of its own's working dash and lap timer (mod_car_dash.h), and the sections as written.
+    std::optional<ModCarDash> dash;
+    DashText dash_text, lap_box_text;
     std::vector<std::pair<std::string, std::array<u8, 3>>> paints; // [paints] name = #RRGGBB, in order (a body of its own)
     using Chip = std::array<u32, 4>; // GT4 swatch words. Independent of the body's tint.
     std::map<std::string, Chip> chips;
@@ -241,6 +245,8 @@ public:
     const std::vector<ModCarStatus>& statuses() const { return statuses_; }
     // A warning on a loaded car's status found after it is built (the menus' lists: its brand has no dealer), once.
     void warn(const std::string& label, const std::string& warning);
+    // A loaded car's camera place (kModCarCameras' order) as its file has it now (app/place_camera.h wrote it).
+    void set_camera(const std::string& label, size_t i, const ModCarCamera& c);
     // The loaded cars' definitions by label.
     const ModCarDef* def(const std::string& label) const;
     std::vector<std::string> labels() const;

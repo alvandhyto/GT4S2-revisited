@@ -128,6 +128,7 @@ public:
     struct Options {
         u32 paint = 0;      // Pat0 paint
         int lamp_level = 0; // 0 lights off, 1 on (a night course)
+        bool spec_ii_places = false; // the camera places numbered as on a Spec II disc (db::kModCarCameras)
         bool night_body = false; // with lamp_level 0: the body with its lights on too (light_lamps: a race into the night)
         ByteSpan wing;      // a fitted wing's model set (wing/lod/<label>); empty: none
         // A fitted wheel's model set (wheel/lod/<label>, wheel/menu/<label>: a WHEEL row's label), drawn in place of the
@@ -328,8 +329,16 @@ public:
     // Appends the car as seen from `eye` and returns the range of body items. The wheels show their turning
     // picture by how far they turn in `step` seconds. Pass false for `wheels` while the pit crew has them.
     // With no `motion`, the moving parts stay at rest.
+    // `dash`: what a mod body's working dash shows (none: at rest); its lit objects' numbers are written in it, and must
+    // outlive the draw.
+    struct DashView {
+        float glow = 1; // of its lit objects: over the scale the picture is multiplied by (race/picture_scale.h)
+        db::ModCarDash::Reading reading;
+        std::vector<u16> shown;
+    };
     BodyItems add_items(std::vector<render::DrawItem>& items, const CarState& s, const render::Vec3& eye, float step = 1.0f / 60,
-                        const LodView* view = nullptr, bool wheels = true, const Motion* motion = nullptr) const;
+                        const LodView* view = nullptr, bool wheels = true, const Motion* motion = nullptr, DashView* dash = nullptr) const;
+    bool has_dash() const { return dash_.has_value(); }
     // A wheel away from the car (the pit crew's): in a hub's frame, made as a left one (its outer face at -x); the showroom
     // wheel where the car has one (Options::showroom_car), else the race wheel's nearest level.
     void add_loose_wheel(std::vector<render::DrawItem>& items, int wheel, const render::Mat4& hub) const;
@@ -376,6 +385,16 @@ public:
     const posture::Skeleton* still_skeleton(size_t seat) const { return seat < still_.size() ? &still_[seat]->skeleton() : nullptr; }
     void set_still_skeleton(size_t seat, const posture::Skeleton& s);
     const std::vector<CameraMount>& mounts() const { return mounts_; }
+    // The camera places of a mod's own body (db::kModCarCameras' order), moved while the race is held still
+    // (app/place_camera.h). The place's number in mounts() on this disc; -1: no such view, or not a body of a mod's own.
+    int own_camera_place(size_t i) const;
+    db::ModCarCamera own_camera(size_t i) const; // as it is now, every value given (the usual ones where the car has none)
+    void set_own_camera(size_t i, const db::ModCarCamera& c);
+    // The places as they are now kept (the first call's), for restore_own_camera to put one back.
+    void keep_camera_places() {
+        if (!kept_places_) kept_places_ = CameraPlaces{mounts_, own_interior_eye_};
+    }
+    void restore_own_camera(size_t i);
     // The car's lamps for their glows at night (the file's three lists: lit with the lights, the
     // tail lamps, the brake lamps), in the model's frame. `head`, `brake`, `tail`: the course's
     // strengths for each list.
@@ -483,6 +502,14 @@ private:
     float reflection_c0_ = -1, reflection_c1_ = 0;
     Shadow shadow_look_;
     std::vector<CameraMount> mounts_;
+    std::optional<render::Vec3> own_interior_eye_; // the mod body's own interior place (driver_shows)
+    std::optional<float> own_ground_;              // m: the model's origin over the ground (a mod's own body)
+    bool spec_ii_places_ = false;
+    struct CameraPlaces {
+        std::vector<CameraMount> mounts;
+        std::optional<render::Vec3> interior_eye;
+    };
+    std::optional<CameraPlaces> kept_places_;
     std::vector<ExhaustEnd> exhausts_;
     std::vector<render::Vec3> spark_points_;
     render::Vec3 min_, max_;
@@ -490,6 +517,14 @@ private:
     float lod_size_ = 0;
     std::array<bool, 4> body_shown_{true, true, true, true}; // per level: the body draws shapes there
     bool own_body_ = false; // a mod's body of its own (a glTF), not the model's
+    // Its working dash: the needles (the tachometer's, the speedometer's), what is lit, and the lit numbers at rest.
+    std::optional<db::ModCarDash> dash_;
+    std::array<std::unique_ptr<render::GpuModel>, 2> dash_needles_;
+    std::unique_ptr<render::GpuModel> dash_lit_;
+    std::vector<u16> dash_rest_;
+    float dash_down_ = 0; // the body's drop (own_body's)
+    void build_dash(const ModCarBody& b, const std::string& name);
+    void add_dash(std::vector<render::DrawItem>& items, const render::Mat4& body, DashView* view) const;
     // Per wheel: whether the body's program draws it (calls 11 + wheel), and the program's matrix there (body frame).
     std::array<bool, 4> wheel_drawn_{true, true, true, true};
     std::array<render::Mat4, 4> wheel_program_{};
@@ -499,7 +534,6 @@ private:
     // The driver's models, and the figures (a co-driver's too) of a car whose driver sits still.
     std::unique_ptr<DriverModels> driver_models_;
     std::vector<std::unique_ptr<DriverFigure>> still_;
-    std::optional<render::Vec3> own_interior_eye_; // a mod body's own interior view's place ([model] camera_interior)
     std::vector<posture::Cockpit> cockpits_; // the driver's, a co-driver's
     bool moving_driver_ = false;
     void build_driver(ByteSpan file, const Options& opt, const std::string& name, float ground);

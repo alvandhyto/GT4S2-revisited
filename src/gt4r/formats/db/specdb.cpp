@@ -150,6 +150,12 @@ void Table::add_rows(std::vector<std::pair<u32, Bytes>> rows) {
     }
 }
 
+void Table::set_row(u32 id, ByteSpan bytes) {
+    size_t at = 0;
+    if (bytes.size() != row_size_ || !rows(id, at)) return;
+    std::copy(bytes.begin(), bytes.end(), data_.begin() + std::ptrdiff_t(at * row_size_));
+}
+
 void Table::remove_rows(const std::set<u32>& ids) {
     std::vector<u32> keep_ids;
     Bytes keep;
@@ -307,7 +313,7 @@ static void log_mod_cars(const ModCars& m) {
         if (!s.loaded()) LOG_WARN("Mod car %s (%s): %s", s.label.c_str(), s.mod.c_str(), s.error.c_str());
         else
             for (const std::string& w : s.warnings)
-                if (w.rfind("[parts", 0) == 0 || w.rfind("[sounds", 0) == 0) LOG_WARN("Mod car %s (%s): %s", s.label.c_str(), s.mod.c_str(), w.c_str());
+                if (w.rfind("[parts", 0) == 0 || w.rfind("[sounds", 0) == 0 || w.rfind("[dash", 0) == 0) LOG_WARN("Mod car %s (%s): %s", s.label.c_str(), s.mod.c_str(), w.c_str());
     }
 }
 
@@ -436,6 +442,10 @@ void SpecDb::warn_mod_car(const std::string& label, const std::string& warning) 
     if (mods_) mods_->warn(label, warning);
 }
 
+void SpecDb::set_mod_car_camera(const std::string& label, size_t i, const ModCarCamera& c) {
+    if (mods_) mods_->set_camera(label, i, c);
+}
+
 std::vector<std::string> SpecDb::add_mod_cars() {
     prepare_mods();
     if (prologue_ || !mods_) return {};
@@ -531,6 +541,9 @@ const Table* SpecDb::table(const std::string& name) {
         const std::string file_name = prologue_ ? prologue::file_name(name) : name;
         if (const std::optional<Bytes> file = read_(folder_ + file_name + ".dbt")) t = Table::parse(*file);
         if (t && prologue_) t = prologue::to_gt4(name, *t, *this);
+        if (t && rows_)
+            if (const auto of = rows_->find(name); of != rows_->end())
+                for (const auto& [id, row] : of->second) t->set_row(id, row);
         if (t && mods_) mods_->extend(name, *t);
         if (t && wheels_) wheels_->extend(name, *t);
         if (t && events_) events_->extend(name, *t);

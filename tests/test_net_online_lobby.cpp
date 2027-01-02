@@ -7,12 +7,16 @@
 #include "gt4r/menu/game.h"
 #include "gt4r/menu/game_network.h"
 #include "gt4r/menu/game_progress.h"
+#include "gt4r/net/car_specs.h"
+#include "gt4r/net/identity.h"
 #include "gt4r/net/lobby.h"
+#include "gt4r/net/version_check.h"
 #include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/car_spec.h"
 #include "gt4r/sim/program.h"
 #include "net_ports.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <chrono>
@@ -196,4 +200,72 @@ TEST(disc_net_online_lobby_tire_rule) {
     }
     std::printf("  %d cars, %d on another kind of tires\n", tried, changed);
     CHECK(changed > 0);
+}
+
+// Not a test of its own: a host without a game for one copy of it to join on this machine (`GT4R_HOST_FOR_GAME=<port>`, the
+// first disc of GT4R_DISC the host's), its car and a CPU car ones that only LM Restoration changes. The copy, on a disc with the
+// other make of them: `GT4R_NET_LOOPBACK=1 GT4R_ONLINE="join=127.0.0.1,port=<port>,car=s2000_lm_race_00,name=Two" gt4r <disc> --screen online`.
+TEST(disc_net_host_for_a_game) {
+    const char* at = std::getenv("GT4R_HOST_FOR_GAME");
+    if (!at || !*at) SKIP("for a run beside the game: GT4R_HOST_FOR_GAME=<port>");
+    Disc* disc = test::spec_ii_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Spec II disc");
+    Builder cars(*disc);
+    const DiscInfo& info = disc->info();
+    gt3r::net::Session::set_advertise_lan(false);
+    Machine host;
+    const std::optional<gt3r::net::OnlineDisc> id = net::online_disc(info);
+    CHECK(id);
+    if (!id) return;
+    host.session.set_disc(*id);
+    net::name_the_game(host.session);
+    cars.give(host.lobby);
+    host.lobby.our_disc = info.psp_cars && info.lm_restoration ? net::SpecIIDisc::PspLm
+                          : info.psp_cars                      ? net::SpecIIDisc::PspCars
+                          : info.lm_restoration                ? net::SpecIIDisc::LmRestoration
+                                                               : net::SpecIIDisc::Plain;
+    host.lobby.own_specs = [&] { return std::optional<Bytes>(net::collect_car_specs(cars.db).serialize()); };
+    std::string error;
+    CHECK(host.session.host(u16(std::atoi(at)), "One", "", 0, &error));
+    host.lobby.begin("One");
+    net::CarChoice mine, cpu;
+    mine.label = "rx8_lm_01", cpu.label = "fto_lm_race_00";
+    mine.digest = cars.builder.digest(mine), cpu.digest = cars.builder.digest(cpu);
+    host.lobby.set_cpu_cars({cpu});
+    net::RaceRules rules;
+    rules.laps = 1;
+    host.lobby.enter_sync();
+    announce(host.lobby, mine, true, &rules, "tsukuba");
+    const auto wait = [&](int seconds, const std::function<bool()>& done) {
+        for (int i = 0; i < seconds * 200 && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return done();
+    };
+    std::optional<net::OnlineRace> race;
+    std::string waited;
+    CHECK(wait(120, [&] {
+        host.lobby.poll();
+        if (host.lobby.count() >= 2) {
+            if (const std::string why = host.lobby.waiting_for(); why != waited) std::printf("  waiting for: %s\n", (waited = why).c_str());
+            host.lobby.want_race("tsukuba");
+        }
+        if (!race) race = host.lobby.take_race();
+        return race.has_value();
+    }));
+    if (!race) return;
+    CHECK(race->cars.size() == 3);
+    for (const net::RaceCar& c : race->cars) {
+        net::CarChoice sold;
+        sold.label = c.label;
+        std::printf("  %s: %s, %s\n", c.player.c_str(), c.label.c_str(), c.digest == cars.builder.digest(sold) ? "the host's make" : "another make");
+        CHECK(net::lm_only_car(c.label) && c.digest == cars.builder.digest(sold));
+    }
+    host.session.loaded();
+    bool gone = false;
+    (void)wait(90, [&] {
+        host.session.poll();
+        while (host.session.next_event()) {}
+        if (!gone && host.session.all_loaded()) host.session.go(1500), gone = true, std::printf("  every machine has loaded the race\n");
+        return !host.session.active() || host.session.players().size() < 2;
+    });
+    CHECK(gone);
 }

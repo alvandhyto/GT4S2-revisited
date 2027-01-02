@@ -10,7 +10,9 @@
 // bounds a car can have. Only named bodies, pictures (PNG up to 2048 a side) and validated banks and recordings can accompany it. The install writes the
 // pictures as our own encoding (install_mod_package), never the sender's bytes.
 
+#include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/specdb.h"
+#include "gt4r/net/psp_cars.h"
 
 #include "game/mod_package.h"
 
@@ -28,5 +30,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
                       std::string* name = nullptr);
 // The donor a package's car names; "" when it has none that reads.
 std::string package_donor(const gt3r::game::ModPackage& p);
+// The cars of the disc a mod car is made of: its donor, and the cars its body, engine upgrades and parts are taken from.
+CarBases car_bases(const db::ModCarDef& d);
 
 } // namespace gt4r::net
