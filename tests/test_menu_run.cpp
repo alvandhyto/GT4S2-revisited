@@ -5,12 +5,18 @@
 #include "test_framework.h"
 #include "menu_run_flow.h"
 
+#include "base/file.h"
 #include "disc/core_image.h"
+#include "gt4r/formats/db/specdb.h"
 #include "gt4r/menu/faces_car.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/program_tables.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/runtime_internal.h"
+#include "gt4r/race/car_liveries.h"
+#include "gt4r/race/car_spec.h"
+#include "race/custom_paints.h"
+#include "vfs/vfs.h"
 
 #include <array>
 #include <cmath>
@@ -837,7 +843,8 @@ TEST(disc_menu_arcade_pages_for_the_lobby) {
     if (!disc->info().specii) SKIP("Spec II's pages");
     for (const bool cars : {false, true}) {
         Flow f(*disc, "US", "");
-        if (!f.boot_to_title()) return;
+        f.rt->game().card.has_game_data = true;
+        f.rt->boot(); // (Arcade straight after: Spec II asks for the language and a name before its title)
         f.rt->game().major_menu_project = "arcade", f.rt->game().major_menu_page = cars ? "MakerRoot" : "CategoryRoot";
         f.rt->game().menu_stack = {"TimeTrial"};
         int loaded = 0, left = 0;
@@ -857,6 +864,75 @@ TEST(disc_menu_arcade_pages_for_the_lobby) {
         CHECK(loaded == 1 && f.page() == (cars ? "MakerRoot" : "CategoryRoot"));
         f.press({menu::Key::Cancel});
         CHECK(left == 1 && !f.rt->finished());
+    }
+}
+
+// Arcade's color page lists a car's liveries after the paints it shows, and the race's color is the paint choice: also where the
+// car's row hides its last paint, which Spec II's page shows.
+TEST(disc_menu_arcade_colors_have_the_liveries) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    if (!disc->info().specii) SKIP("Spec II's pages");
+    gt3r::Volume* vol = &disc->volume();
+    db::SpecDb sdb([vol](const std::string& path) -> std::optional<Bytes> {
+        const gt3r::Volume::Entry* e = vol->find(path);
+        return e ? std::optional<Bytes>(vol->read(*e)) : std::nullopt;
+    }, [vol](const std::string& dir) { return vol->list_dir(dir); }, "american");
+    for (const bool listed : {true, false}) { // (false: as the online lobby has the page)
+        gt3r::race::set_custom_paints(nullptr);
+        Flow f(*disc, "US", "");
+        f.rt->game().card.has_game_data = true;
+        f.rt->boot(); // (Arcade straight after: Spec II asks for the language and a name before its title)
+        f.rt->arcade_liveries = listed;
+        f.rt->game().major_menu_project = "arcade", f.rt->game().major_menu_page = "MakerRoot", f.rt->game().menu_stack = {"TimeTrial"};
+        f.rt->start_project("arcade");
+        f.rt->settle();
+        f.press({menu::Key::Accept, menu::Key::Down, menu::Key::Accept}); // (the first maker, and the one under it: Toyota)
+        CHECK(f.page() == "CarRoot");
+        if (f.page() != "CarRoot") return;
+        script::Vm& vm = f.rt->vm();
+        const auto car = [&] { return vm.lookup("ArcadeProject::CarRoot::current_car").to_string(); };
+        const auto place = [&] { return int(vm.lookup("ArcadeProject::CarRoot::last_color_index").as_float()); };
+        const auto color = [&] { return int(vm.call(vm.lookup("ArcadeProject::CarRoot::getCurrentColor"), {}).as_float()); };
+        int hiding = 0, plain = 0;
+        std::string last;
+        for (int k = 0; k < 150 && (!hiding || !plain); ++k, f.press({menu::Key::Right})) {
+            const std::string label = car();
+            if (label == last) break;
+            last = label;
+            const int own = int(race::car_paints(sdb, label).size()), shown = race::paints_shown(sdb, label);
+            int& seen = shown < own ? hiding : plain;
+            if (seen || own < 2) continue;
+            ++seen;
+            const std::filesystem::path mods = std::filesystem::temp_directory_path() / "gt4r_test_arcade_liveries" / "mods";
+            std::filesystem::remove_all(mods.parent_path());
+            std::filesystem::create_directories(mods / "team" / "liveries" / "blue");
+            const std::string ini = "[livery]\nname = Test blue\nmodel = " + label + "\npaint = 0\ncolor = #1E3A8A\n";
+            CHECK(gt3r::write_host_file((mods / "team" / "liveries" / "blue" / "livery.ini").string(), Bytes(ini.begin(), ini.end())));
+            gt3r::Vfs vfs(vol);
+            vfs.scan_mods(mods.string(), nullptr);
+            gt3r::race::set_custom_paints(race::load_car_liveries(sdb, vfs));
+            CHECK(race::listed_liveries(sdb, label).size() == 1);
+            f.press({menu::Key::Accept}); // its colors
+            CHECK(place() == 0 && color() == 0);
+            for (int i = 0; i < own + 3; ++i) {
+                f.press({menu::Key::Right});
+                CHECK(listed || color() < own);
+                if (color() == own) break;
+            }
+            std::printf("  %s: %d paints, %d shown, the strip's last place %d is choice %d\n", label.c_str(), own, shown, place(), color());
+            if (listed) {
+                CHECK(color() == own && !race::livery_id(label, color()).empty());
+                CHECK(place() == own); // (Spec II's strip has the hidden paint as well)
+                CHECK(menu::arcade_color_place(*f.rt, label, own) == place());
+            }
+            f.press({menu::Key::Cancel});
+            gt3r::race::set_custom_paints(nullptr);
+            CHECK(f.page() == "CarRoot" && car() == label);
+            std::filesystem::remove_all(mods.parent_path());
+        }
+        CHECK(plain == 1 && hiding == 1);
+        CHECK(f.clean());
     }
 }
 

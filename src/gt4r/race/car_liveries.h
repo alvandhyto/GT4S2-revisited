@@ -74,6 +74,9 @@ std::string livery_id(const std::string& label, int pick);
 int livery_pick(const std::string& label, const std::string& id);
 // The place in the car's own paints of what `pick` draws: itself, or a livery's paint. What the game's own records hold.
 int own_paint(const std::string& label, int pick);
+// A choice written in the app's settings: its paint, and the livery's name after a colon when it is one; and read back.
+std::string pick_text(const std::string& label, int pick);
+int pick_of_text(const std::string& label, const std::string& text);
 // The choice of a car with the paint `paint` in its records and the livery `id` (may be ""): the livery's when it is here.
 inline int worn_pick(const std::string& label, int paint, const std::string& id) {
     const int pick = id.empty() ? -1 : livery_pick(label, id);

@@ -197,6 +197,8 @@ public:
         u8 rgb[3] = {};
     };
     std::vector<Paint> paints(const std::string& label);
+    // The mods' liveries for the car, in the order of their paint choices (the first is own_count; car_liveries.h).
+    std::vector<Paint> liveries(const std::string& label, int& own_count);
     // A new car as a purchase makes it, open in Arcade. The garage's place; -1 full.
     int add_car(const std::string& label, int paint);
     void remove_car(int slot);

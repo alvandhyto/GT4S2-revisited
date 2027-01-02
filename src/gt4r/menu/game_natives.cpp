@@ -1535,6 +1535,27 @@ int car_paint_choice(Runtime& rt, const std::string& label, int place) {
     return n ? dealer_paint_choice(*n, label, place) : place;
 }
 
+void take_arcade_liveries(Runtime& rt) {
+    const std::shared_ptr<script::Module> page = rt.vm().lookup("ArcadeProject::CarRoot").as<script::Module>();
+    const std::shared_ptr<script::Variable> color = page ? page->find("getCurrentColor") : nullptr;
+    if (!color || color->value.kind != Kind::Function) return;
+    page->define("getCurrentColor", Vm::native("getCurrentColor", [&rt, place = color->value, weak = std::weak_ptr<script::Module>(page)](Vm& vm, const Value&, Args) {
+        const Value at = vm.call(place, {});
+        const std::shared_ptr<GameNatives> n = g_natives_of(rt).lock();
+        const std::shared_ptr<script::Module> m = weak.lock();
+        const std::shared_ptr<script::Variable> car = m ? m->find("current_car") : nullptr;
+        if (!n || !car || car->value.kind != Kind::String || !at.is_number()) return at;
+        return Value::integer(arcade_paint_choice(*n, car->value.as_string(), int(at.as_float())));
+    }));
+}
+
+int arcade_color_place(Runtime& rt, const std::string& label, int pick) {
+    const std::shared_ptr<GameNatives> n = g_natives_of(rt).lock();
+    if (!n || !n->db().db) return pick;
+    const int place = race::place_of_pick(*n->db().db, label, pick);
+    return arcade_paint_choice(*n, label, place) == pick ? place : pick;
+}
+
 Value make_car_object(Runtime& rt, const std::string& label, int paint) {
     const std::shared_ptr<GameNatives> n = g_natives_of(rt).lock();
     if (!n) return Value{};

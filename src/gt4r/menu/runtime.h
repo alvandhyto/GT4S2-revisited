@@ -293,6 +293,8 @@ public:
     std::function<void(const GameSettings&)> on_options;
     // A project's script has run and none of its functions yet (its onLoad is next): what the app changes in it.
     std::function<void()> on_project_loaded;
+    // Whether Arcade's color page has the mods' liveries (the online lobby's has not: the others would see another paint).
+    bool arcade_liveries = true;
     // MMovieFace::expandAlpha(on): the movies' pictures carry their alpha beside their colors.
     bool movie_expand_alpha = false;
     void options_changed();

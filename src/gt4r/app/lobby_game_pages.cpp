@@ -75,6 +75,7 @@ LobbyGamePages::LobbyGamePages(App& app, Options options) : o_(std::move(options
         g.major_menu_project = "arcade", g.major_menu_page = o_.kind == Kind::Course ? "CategoryRoot" : "MakerRoot";
         g.menu_stack = {"TimeTrial"};
         g.favorite_cars = o_.favorites;
+        menus_->arcade_liveries = false; // (the others would see the paint alone)
         menus_->on_project_loaded = [this] { hook(*menus_); };
         menus_->beside = game_area::menu_side();
         menus_->start_project("arcade");

@@ -35,7 +35,7 @@ bool can_show(std::string_view text);
 
 struct PickedCar {
     std::string label; // the car's label in the database ("ka_01")
-    int paint = 0;     // its color by index (the car's paints as the menus count them)
+    int paint = 0;     // its color by index (the car's paints as the menus count them), or a livery's choice (race/car_liveries.h)
 };
 
 class CarCatalog {
@@ -43,6 +43,7 @@ public:
     struct Paint {
         std::string name;
         std::array<u8, 3> rgb{};
+        int pick = 0; // the paint choice it is (PickedCar::paint): its place, except a livery's
     };
     struct Car {
         std::string label, name, maker; // the maker as the menus name it ("Toyota"); "" when the disc names none
@@ -83,6 +84,10 @@ public:
     std::string course_page(const std::string& label) const;
     std::string name(const std::string& label) const; // the label itself when the disc has no such car
     const std::vector<Paint>& paints(const std::string& label); // read when first asked; at least one
+    // The paints and after them the mods' liveries (`liveries`; else the paints alone), and the place there of a paint choice
+    // (a livery that is not listed: the paint it is over).
+    const std::vector<Paint>& choices(const std::string& label, bool liveries);
+    int place_of(const std::string& label, int pick, bool liveries);
 
     // The highlighted car's figures for the picker's preview panel, worked out from this disc's own database and
     // program (sim::Showroom on the car as sold) and kept once read. Power is the showroom car's peak in PS,
@@ -106,6 +111,8 @@ private:
     std::vector<Car> cars_;
     std::vector<std::vector<Paint>> paints_;
     std::vector<bool> paints_read_;
+    std::map<std::string, std::vector<Paint>> with_liveries_; // (the cars that have any)
+    std::shared_ptr<const void> liveries_of_;                 // the mods' set those are from
     const Stats& stats_at(size_t car) const; // worked out when first asked
     mutable std::vector<Stats> stats_;
     mutable std::vector<bool> stats_read_;
@@ -118,6 +125,7 @@ struct CarPickerOptions {
     PickedCar now;                       // shown first (its maker's list, its color)
     // Which cars may be chosen (null: all); the others are not listed.
     std::function<bool(const CarCatalog::Car&)> allowed;
+    bool liveries = false; // the mods' liveries among the colors (not where others would see the paint alone: the online lobby)
     bool colors = true; // a color page after the car (else paint 0, or now.paint when the car is now's)
     // The saved game's favorite cars (labels), shown with the picker's own favorites (below) in its
     // Favorites list and counted as favorites there. The online lobby passes its game's, so the

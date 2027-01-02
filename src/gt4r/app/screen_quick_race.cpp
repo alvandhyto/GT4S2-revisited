@@ -45,6 +45,7 @@
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/save_editor.h"
 #include "net/protocol.h"
+#include "gt4r/race/car_liveries.h"
 #include "gt4r/race/drive_camera.h"
 #include "gt4r/race/time_of_day.h"
 #include "gt4r/save/host_files.h"
@@ -178,7 +179,7 @@ struct CustomRace {
         PickedCar c;
         const size_t colon = t.find(':');
         c.label = t.substr(0, colon);
-        if (colon != std::string::npos) c.paint = std::max(0, std::atoi(t.c_str() + colon + 1));
+        if (colon != std::string::npos) c.paint = race::pick_of_text(c.label, t.substr(colon + 1));
         return c;
     }
     void read(const gt3r::IniDocument& cfg, const std::string& section) {
@@ -198,9 +199,9 @@ struct CustomRace {
         cfg.set(section, "name", name), cfg.set(section, "course", course), cfg.set(section, "laps", std::to_string(laps));
         cfg.set(section, "time", day.time_text()), cfg.set(section, "time_speed", day.speed_text());
         cfg.set(section, "smart", SmartChoice::key(smart.choice));
-        cfg.set(section, "place", std::to_string(place)), cfg.set(section, "car", car.label + ":" + std::to_string(car.paint));
+        cfg.set(section, "place", std::to_string(place)), cfg.set(section, "car", car.label + ":" + race::pick_text(car.label, car.paint));
         cfg.set(section, "opponents", std::to_string(opponents.size()));
-        for (size_t k = 0; k < opponents.size(); ++k) cfg.set(section, "opponent" + std::to_string(k + 1), opponents[k].label + ":" + std::to_string(opponents[k].paint));
+        for (size_t k = 0; k < opponents.size(); ++k) cfg.set(section, "opponent" + std::to_string(k + 1), opponents[k].label + ":" + race::pick_text(opponents[k].label, opponents[k].paint));
     }
     // Each entry's start place by its number (0 the player's): the player's place, the opponents in order in the others.
     std::vector<int> grid_slots() const {
@@ -223,7 +224,7 @@ public:
         else read_events(app);
         // The last choices.
         car_.label = config_get(app, "car");
-        car_.paint = config_int(app, "paint", 0);
+        car_.paint = race::pick_of_text(car_.label, config_get(app, "paint"));
         if (!cars_->find(car_.label) && !cars_->cars().empty()) car_ = {cars_->cars().front().label, 0};
         if (prologue_ && !prologue_races_.count(car_.label) && !prologue_races_.empty()) car_ = {prologue_races_.begin()->first, 0};
         manual_ = config_int(app, "mt", 0) != 0;
@@ -265,7 +266,9 @@ public:
             return;
         }
         if (std::exchange(script_cars_, false)) {
-            app.push(make_car_picker(app, cars_, {"QUICK RACE: YOUR CAR", car_}, [this](const PickedCar& c) { car_ = c, keep(); }));
+            CarPickerOptions o;
+            o.title = "QUICK RACE: YOUR CAR", o.now = car_, o.liveries = true;
+            app.push(make_car_picker(app, cars_, o, [this](const PickedCar& c) { car_ = c, keep(); }));
             return;
         }
         if (script_custom_start_) {
@@ -570,16 +573,17 @@ private:
         r.action("Car", cars_->name(car_.label), "choose another", [this] {
             go_ = [this] {
                 CarPickerOptions o;
-                o.title = "QUICK RACE: YOUR CAR", o.now = car_;
+                o.title = "QUICK RACE: YOUR CAR", o.now = car_, o.liveries = true;
                 if (prologue_) o.allowed = [this](const CarCatalog::Car& c) { return prologue_races_.count(c.label) > 0; }; // (its arcade's cars)
                 app_.push(make_car_picker(app_, cars_, o, [this](const PickedCar& c) { car_ = c, keep(); }));
             };
         });
         {
-            const std::vector<CarCatalog::Paint>& paints = cars_->paints(car_.label);
+            const std::vector<CarCatalog::Paint>& paints = cars_->choices(car_.label, true);
             std::vector<std::string> names;
             for (const CarCatalog::Paint& c : paints) names.push_back(c.name);
-            r.choice("Color", names, size_t(std::clamp(car_.paint, 0, int(names.size()) - 1)), [this](size_t i) { car_.paint = int(i), keep(); });
+            r.choice("Color", names, size_t(cars_->place_of(car_.label, car_.paint, true)),
+                     [this](size_t i) { car_.paint = cars_->choices(car_.label, true)[i].pick, keep(); });
         }
         r.choice("Transmission", {"Automatic", "Manual"}, manual_ ? 1 : 0, [this](size_t i) { manual_ = i == 1, keep(); });
         if (e.kind == Kind::Arcade && prologue_) {
@@ -696,7 +700,7 @@ private:
             menu::RaceRequest& q = rt.game().race;
             set("ArcadeProject::CourseRoot", "current_crs", Value::string(custom_.course));
             set("ArcadeProject::CarRoot", "current_car", Value::string(custom_.car.label));
-            set("ArcadeProject::CarRoot", arcade_paint_name(vm), Value::integer(custom_.car.paint));
+            set("ArcadeProject::CarRoot", arcade_paint_name(vm), Value::integer(menu::arcade_color_place(rt, custom_.car.label, custom_.car.paint)));
             set("ArcadeProject::GameRoot", "current_game", Value::string("SingleRace"));
             q.course = custom_.course, q.car = custom_.car.label, q.paint = custom_.car.paint, q.enemy_level = std::clamp(fill_level_, -10, 10);
             q.difficulty = "NORMAL", q.overwrite_enemy_num = 0, q.max_entry = count + 1, q.entries.clear(), q.entry_paints.clear();
@@ -774,13 +778,13 @@ private:
         r.action("Start", "", "start the race", [this] { begin(custom_.opponents.empty() ? SmartChoice{} : custom_.smart, [this] { start_custom(app_); }); });
     }
     std::string paint_name(const PickedCar& c) {
-        const std::vector<CarCatalog::Paint>& p = cars_->paints(c.label);
-        return p[size_t(std::clamp(c.paint, 0, int(p.size()) - 1))].name;
+        const int place = cars_->place_of(c.label, c.paint, true);
+        return cars_->choices(c.label, true)[size_t(place)].name;
     }
     void pick(int who) { // -1 the player's car
         CarPickerOptions o;
         o.title = who < 0 ? std::string("CUSTOM RACE: YOUR CAR") : "CUSTOM RACE: OPPONENT " + std::to_string(who + 1);
-        o.now = who < 0 ? custom_.car : custom_.opponents[size_t(who)];
+        o.now = who < 0 ? custom_.car : custom_.opponents[size_t(who)], o.liveries = true;
         app_.push(make_car_picker(app_, cars_, o, [this, who](const PickedCar& c) {
             if (who < 0) custom_.car = c;
             else if (who < int(custom_.opponents.size())) custom_.opponents[size_t(who)] = c;
@@ -891,7 +895,7 @@ private:
     void keep() {
         gt3r::IniDocument& c = app_.config();
         if (event_ >= 0) c.set(kSection, "event", events_[size_t(event_)].id);
-        c.set(kSection, "car", car_.label), c.set(kSection, "paint", std::to_string(car_.paint));
+        c.set(kSection, "car", car_.label), c.set(kSection, "paint", race::pick_text(car_.label, car_.paint));
         c.set(kSection, "mt", manual_ ? "1" : "0"), c.set(kSection, "level", std::to_string(level_)), c.set(kSection, "laps", std::to_string(laps_));
         c.set(kSection, "run", free_run_ ? "free" : "test");
         c.set(kSection, "opponents", alone_ ? "none" : "event");
@@ -944,7 +948,7 @@ private:
         };
         set("ArcadeProject::CourseRoot", "current_crs", Value::string(e.course));
         set("ArcadeProject::CarRoot", "current_car", Value::string(car_.label));
-        set("ArcadeProject::CarRoot", arcade_paint_name(vm), Value::integer(car_.paint));
+        set("ArcadeProject::CarRoot", arcade_paint_name(vm), Value::integer(menu::arcade_color_place(rt, car_.label, car_.paint)));
         set("ArcadeProject::GameRoot", "current_game", Value::string("SingleRace"));
         q.course = e.course, q.car = car_.label, q.paint = car_.paint;
         if (arcade_has_races()) q.difficulty = level_ < 0 ? "EASY" : level_ > 0 ? "HARD" : "NORMAL";

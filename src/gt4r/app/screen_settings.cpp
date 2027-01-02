@@ -1388,7 +1388,7 @@ private:
         }
         mod_events(app, *m);
         if (!m->liveries.empty())
-            rows_.info("Liveries", count_text(m->liveries.size(), "livery", "liveries") + ", on the color page when you buy the car");
+            rows_.info("Liveries", count_text(m->liveries.size(), "livery", "liveries") + ", on the car's color page: new cars, Arcade, Quick race");
     }
     // A mod's shader passes that are not drawn (the engine's render/mod_shaders.h), each with the first of the compiler's
     // messages (all of them in the log).

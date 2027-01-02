@@ -257,7 +257,33 @@ bool dealer_lists_liveries(Runtime& rt) {
 
 int dealer_paint_choice(GameNatives& n, const std::string& label, int place) {
     db::SpecDb* db = n.db().db.get();
+    if (arcade_lists_liveries(n.rt)) return arcade_paint_choice(n, label, place);
     return db && dealer_lists_liveries(n.rt) ? race::pick_of_place(*db, label, place) : place;
+}
+
+bool arcade_lists_liveries(Runtime& rt) {
+    const LiveWidget* page = rt.arcade_liveries && rt.project_name() == "arcade" ? rt.current_page() : nullptr;
+    return page && page->name == "CarRoot";
+}
+
+namespace {
+// Spec II's Arcade shows the last paint of some cars that hide it (its script SpecialPaintCars names them): their strip has every
+// paint, so its places are the paint choices.
+bool strip_has_every_paint(GameNatives& n, const std::string& label) {
+    if (!n.special_paints) {
+        n.special_paints = std::make_shared<script::Module>();
+        if (n.rt.reader()("projects/specii/SpecialPaintCars.adc")) n.rt.vm().load_into(n.special_paints, "/projects/specii/SpecialPaintCars");
+    }
+    const std::shared_ptr<script::Variable> cars = n.special_paints->find("SpecialPaintCars");
+    const std::shared_ptr<script::Module> m = cars ? cars->value.as<script::Module>() : nullptr;
+    return m && m->find(label);
+}
+} // namespace
+
+int arcade_paint_choice(GameNatives& n, const std::string& label, int place) {
+    db::SpecDb* db = n.db().db.get();
+    if (!db || !n.rt.arcade_liveries || race::listed_liveries(*db, label).empty() || strip_has_every_paint(n, label)) return place;
+    return race::pick_of_place(*db, label, place);
 }
 
 bool set_car(Database& d, CarRecord& r, const std::string& label, int paint) {
@@ -421,7 +447,7 @@ Value make_car_value(GameNatives& n, std::shared_ptr<CarHandle> c) {
         const int n = int(spec().paints.size()) - (row.size() > 0x12 && (row[0x12] & 2) ? 1 : 0);
         return number(std::max(n, 1));
     });
-    // getColors: the paints shown, and on a dealer's color page the car's liveries after them; getAllColors: every paint, then
+    // getColors: the paints shown, and on a dealer's or Arcade's color page the car's liveries after them; getAllColors: every paint, then
     // the liveries (by paint choice, what setData takes).
     auto colors = [c, spec, db, np](bool all) {
         return [c, spec, db, np, all](Vm&, const Value&, Args) {
@@ -440,7 +466,7 @@ Value make_car_value(GameNatives& n, std::shared_ptr<CarHandle> c) {
             };
             for (size_t i = 0; i < list.size(); ++i) swatch(list[i], int(i));
             int pick = int(spec().paints.size());
-            if (db().db && (all || (c->garage_slot < 0 && dealer_lists_liveries(np->rt))))
+            if (db().db && (all || (c->garage_slot < 0 && (dealer_lists_liveries(np->rt) || arcade_lists_liveries(np->rt)))))
                 for (const gt3r::race::CustomPaint* l : race::listed_liveries(*db().db, c->label)) {
                     Database::Paint p = spec().paints[size_t(std::clamp(l->finish, 0, int(spec().paints.size()) - 1))];
                     if (l->colour) { // (a color alone: that color, not its paint's)

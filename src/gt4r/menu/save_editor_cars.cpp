@@ -4,6 +4,8 @@
 #include "gt4r/menu/save_editor.h"
 
 #include "gt4r/menu/game_internal.h"
+#include "gt4r/race/car_liveries.h"
+#include "gt4r/race/livery_chips.h"
 #include "gt4r/sim/showroom.h"
 
 #include <algorithm>
@@ -99,6 +101,24 @@ std::vector<SaveEditor::Paint> SaveEditor::paints(const std::string& label) {
     size_t n = all.size();
     if (n > 1 && row.size() > 0x12 && (row[0x12] & 2)) --n;
     for (size_t i = 0; i < n; ++i) out.push_back({all[i].name, {all[i].rgb[0], all[i].rgb[1], all[i].rgb[2]}});
+    return out;
+}
+
+std::vector<SaveEditor::Paint> SaveEditor::liveries(const std::string& label, int& own_count) {
+    std::vector<Paint> out;
+    Database& d = natives().db();
+    const auto& all = d.spec(label).paints;
+    own_count = int(all.size());
+    if (!d.db || all.empty()) return out;
+    for (const gt3r::race::CustomPaint* l : race::listed_liveries(*d.db, label)) {
+        const auto& under = all[size_t(std::clamp(l->finish, 0, own_count - 1))];
+        Paint p{l->name, {under.rgb[0], under.rgb[1], under.rgb[2]}};
+        u32 rgb = l->rgb;
+        bool given = l->colour;
+        if (const std::vector<u32> chip = race::livery_chip(label, own_count + int(out.size())); !chip.empty()) rgb = chip[0], given = true;
+        if (given) p.rgb[0] = u8(rgb), p.rgb[1] = u8(rgb >> 8), p.rgb[2] = u8(rgb >> 16);
+        out.push_back(std::move(p));
+    }
     return out;
 }
 

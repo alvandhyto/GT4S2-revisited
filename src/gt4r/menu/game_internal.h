@@ -179,6 +179,12 @@ script::Value make_car_value(GameNatives& n, std::shared_ptr<CarHandle> car);
 // (elsewhere the place is the choice).
 bool dealer_lists_liveries(Runtime& rt);
 int dealer_paint_choice(GameNatives& n, const std::string& label, int place);
+// Arcade's color page (CarRoot) lists them the same way, unless the app has them left out (Runtime::arcade_liveries).
+bool arcade_lists_liveries(Runtime& rt);
+// The paint choice of a place on Arcade's color strip, on whatever page the script asks.
+int arcade_paint_choice(GameNatives& n, const std::string& label, int place);
+// The arcade project's script has run: what it takes the strip's place for (its race's car color) is the paint choice there.
+void take_arcade_liveries(Runtime& rt);
 // A car as sold: its three sheets, paint (a livery's: the paint it is over), owned stock parts, a new engine (the program's
 // set-car, 0x440EC8). False when the database has no such car.
 bool set_car(Database& d, CarRecord& r, const std::string& label, int paint);
@@ -287,6 +293,7 @@ struct GameNatives {
     std::shared_ptr<Database> database;
     std::shared_ptr<Object> game, option, option3, sound;
     std::shared_ptr<GameState> option3_state;
+    std::shared_ptr<script::Module> special_paints; // Spec II's SpecialPaintCars (game_car.cpp), read when first asked
 
     GameState& state() { return rt.game(); }
     Database& db() {

@@ -17,6 +17,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **Online lobby:** the course and the car are chosen on Arcade's own pages (Spec II); a host is led from the course to the car to the lobby; the lobby stays clear of the touch buttons and says what it waits for in plain words
 - **Phones: the on-screen buttons stay** beside the settings, the controls, the saved games and the R-Spec Menu
 - **The R-Spec Menu is a tile there too**. Options, Graphics, This app, *R-Spec Menu* also puts its button, Select and its row on the title and the map
+- **Mod cars' liveries in Arcade and the Quick race**: on the color page after the car's own paints, for two players as well, and kept in the race, replay and photos
 - **The title shows the disc's own name** under the logo (Spec II's), where it said R-Spec
 
 ### Quick race

@@ -232,4 +232,14 @@ int own_paint(const std::string& label, int pick) {
     return p ? p->finish : pick;
 }
 
+std::string pick_text(const std::string& label, int pick) {
+    const std::string id = livery_id(label, pick);
+    return std::to_string(own_paint(label, pick)) + (id.empty() ? std::string() : ":" + id);
+}
+
+int pick_of_text(const std::string& label, const std::string& text) {
+    const size_t colon = text.find(':');
+    return worn_pick(label, std::max(0, std::atoi(text.c_str())), colon == std::string::npos ? std::string() : text.substr(colon + 1));
+}
+
 } // namespace gt4r::race

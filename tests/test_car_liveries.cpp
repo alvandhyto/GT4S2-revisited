@@ -415,3 +415,10 @@ TEST(car_livery_arcade_places_disc) {
     CHECK(race::listed_liveries(db, label).empty() && race::pick_of_place(db, label, shown) == shown);
     std::filesystem::remove_all(mods.parent_path());
 }
+
+// A choice in the app's settings: the livery by name, back to its paint when the mod is gone.
+TEST(car_livery_choice_as_text) {
+    gt3r::race::set_custom_paints(nullptr);
+    CHECK(race::pick_text("no_car", 3) == "3" && race::pick_of_text("no_car", "3") == 3);
+    CHECK(race::pick_of_text("no_car", "2:team/stripes") == 2 && race::pick_of_text("no_car", "") == 0 && race::pick_of_text("no_car", "-4") == 0);
+}

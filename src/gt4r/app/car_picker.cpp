@@ -21,6 +21,7 @@
 #include "gt4r/menu/project.h"
 #include "gt4r/menu/save_editor.h"
 #include "gt4r/net/psp_cars.h"
+#include "gt4r/race/car_liveries.h"
 #include "gt4r/sim/program.h"
 #include "gt4r/sim/showroom.h"
 
@@ -399,9 +400,37 @@ const std::vector<CarCatalog::Paint>& CarCatalog::paints(const std::string& labe
             const std::string& n = paints_[i][k].name;
             const bool blank = n.find_first_not_of(" \t") == std::string::npos;
             if (blank || !can_show(n)) paints_[i][k].name = "Color " + std::to_string(k + 1);
+            paints_[i][k].pick = int(k);
         }
     }
     return paints_[i];
+}
+
+const std::vector<CarCatalog::Paint>& CarCatalog::choices(const std::string& label, bool liveries) {
+    const std::vector<Paint>& own = paints(label);
+    if (!liveries || !impl_->editor || !find(label)) return own;
+    if (const std::shared_ptr<const void> now = gt3r::race::custom_paints(); now != liveries_of_) liveries_of_ = now, with_liveries_.clear();
+    const auto [it, fresh] = with_liveries_.try_emplace(label);
+    if (fresh) {
+        it->second = own;
+        try {
+            int pick = 0;
+            for (const menu::SaveEditor::Paint& p : impl_->editor->liveries(label, pick)) {
+                it->second.push_back({can_show(p.name) ? p.name : "Livery " + std::to_string(it->second.size() - own.size() + 1), {p.rgb[0], p.rgb[1], p.rgb[2]}, pick});
+                ++pick;
+            }
+        } catch (const std::exception& e) {
+            LOG_WARN("Car picker: the liveries of %s: %s", label.c_str(), e.what());
+        }
+    }
+    return it->second;
+}
+
+int CarCatalog::place_of(const std::string& label, int pick, bool liveries) {
+    const std::vector<Paint>& all = choices(label, liveries);
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].pick == pick) return int(i);
+    return std::clamp(race::own_paint(label, pick), 0, int(all.size()) - 1);
 }
 
 CarCatalog::Stats CarCatalog::stats(const std::string& label) const {
@@ -756,12 +785,20 @@ private:
             if (list_[i]->label == o_.now.label) gt3_index_ = int(i);
         gt3_paint_reset();
     }
+    // The colors a car is offered in (CarPickerOptions::liveries), the paint choice of a place there, and the place shown first.
+    const std::vector<CarCatalog::Paint>& colors_of(const CarCatalog::Car* c) { return cars_->choices(c->label, o_.liveries); }
+    int pick_at(const CarCatalog::Car* c, int place) {
+        const std::vector<CarCatalog::Paint>& all = colors_of(c);
+        return all[size_t(std::clamp(place, 0, int(all.size()) - 1))].pick;
+    }
+    int first_place(const CarCatalog::Car* c) {
+        return cars_->place_of(c->label, c->label == o_.now.label ? o_.now.paint : recent_paint(c->label), o_.liveries);
+    }
     void gt3_paint_reset() {
         if (list_.empty()) return;
         const CarCatalog::Car* c = list_[size_t(gt3_index_)];
-        const int n = int(cars_->paints(c->label).size());
-        const int paint = c->label == o_.now.label ? o_.now.paint : recent_paint(c->label);
-        gt3_paint_ = std::clamp(paint, 0, std::max(0, n - 1));
+        const int n = int(colors_of(c).size());
+        gt3_paint_ = std::clamp(first_place(c), 0, std::max(0, n - 1));
     }
     void gt3_step(int d) {
         if (list_.empty()) return;
@@ -770,7 +807,7 @@ private:
     }
     void gt3_choose() {
         if (list_.empty()) return;
-        const PickedCar picked{list_[size_t(gt3_index_)]->label, o_.colors ? gt3_paint_ : 0};
+        const PickedCar picked{list_[size_t(gt3_index_)]->label, o_.colors ? pick_at(list_[size_t(gt3_index_)], gt3_paint_) : 0};
         record_recent(picked);
         chosen_(picked);
         done_ = true;
@@ -875,7 +912,7 @@ private:
                     if (const int by = grid_drag_.feed(a, gt3r::UiRect{16, 50, 578, 272}, 68))
                         grid_sel_ = std::clamp(grid_sel_ - by * 4, 0, std::max(0, int(makers_list_.size()) - 1));
                 } else if (!list_.empty() && a.sx < 160 && a.sy >= 82 && a.sy < 262) {
-                    const int n = int(cars_->paints(list_[size_t(gt3_index_)]->label).size());
+                    const int n = int(colors_of(list_[size_t(gt3_index_)]).size());
                     if (const int by = paint_drag_.feed(a, true, 30))
                         gt3_paint_ = std::clamp(gt3_paint_ - by, 0, std::max(0, n - 1));
                 } else if (a.sy >= 266) {
@@ -908,7 +945,7 @@ private:
                 else if (hit->id == 12 && mode_ == Mode::MakerCars) gt3_step(-7);
                 else if (hit->id == 13 && mode_ == Mode::MakerCars) gt3_step(7);
                 else if ((hit->id == 14 || hit->id == 15) && mode_ == Mode::MakerCars && !list_.empty()) {
-                    const int n = int(cars_->paints(list_[size_t(gt3_index_)]->label).size());
+                    const int n = int(colors_of(list_[size_t(gt3_index_)]).size());
                     gt3_paint_ = std::clamp(gt3_paint_ + (hit->id == 15 ? 1 : -1), 0, std::max(0, n - 1));
                 }
                 if (done_) return app.pop();
@@ -938,7 +975,7 @@ private:
         if (m.pressed(PadButton::L1)) gt3_step(-10);
         if (m.pressed(PadButton::R1)) gt3_step(10);
         if (m.vertical() && !list_.empty()) {
-            const int n = int(cars_->paints(list_[size_t(gt3_index_)]->label).size());
+            const int n = int(colors_of(list_[size_t(gt3_index_)]).size());
             gt3_paint_ = std::clamp(gt3_paint_ + m.vertical(), 0, std::max(0, n - 1));
         }
         if (m.pressed(PadButton::Square) && !list_.empty()) toggle_favorite(list_[size_t(gt3_index_)]);
@@ -1004,7 +1041,7 @@ private:
             return;
         }
         const CarCatalog::Car* car = list_[size_t(gt3_index_)];
-        const std::vector<CarCatalog::Paint>& paints = cars_->paints(car->label);
+        const std::vector<CarCatalog::Paint>& paints = colors_of(car);
         gt3_paint_ = std::clamp(gt3_paint_, 0, std::max(0, int(paints.size()) - 1));
         // Maker + car name.
         Logo& l = logo(app, car->maker_key);
@@ -1192,7 +1229,7 @@ private:
         preload_neighbors(app);
         const float pic_h = (panel_w - 16) * 0.6f; // the picture's 5:3 shape
         float y = top_ + 8;
-        const int paint = car_ ? std::max(rows_.selected, 0) : shown->label == o_.now.label ? o_.now.paint : recent_paint(shown->label);
+        const int paint = car_ ? pick_at(car_, rows_.selected) : shown->label == o_.now.label ? o_.now.paint : recent_paint(shown->label);
         std::vector<std::pair<std::string, int>> neighbors;
         if (!car_)
             for (int d : {-2, -1, 1, 2})
@@ -1230,7 +1267,7 @@ private:
         }
         draw_bars(ui, shown, stats, panel_x + 8, y + 4, panel_w - 16, power_ps);
         if (car_ && rows_.selected >= 0) {
-            const std::vector<CarCatalog::Paint>& p = cars_->paints(car_->label);
+            const std::vector<CarCatalog::Paint>& p = colors_of(car_);
             if (rows_.selected < int(p.size()) && (p[size_t(rows_.selected)].rgb != std::array<u8, 3>{} || p[size_t(rows_.selected)].name.rfind("Color ", 0) != 0)) {
                 const auto& rgb = p[size_t(rows_.selected)].rgb;
                 ui.fill_round(panel_x + 8, top_ + 306 - 44, 120, 36, 4, Color{rgb[0], rgb[1], rgb[2]});
@@ -1364,7 +1401,7 @@ private:
         recent_.insert(recent_.begin(), picked);
         if (recent_.size() > 12) recent_.resize(12);
         std::vector<std::string> entries;
-        for (const PickedCar& r : recent_) entries.push_back(r.label + ":" + std::to_string(r.paint));
+        for (const PickedCar& r : recent_) entries.push_back(r.label + ":" + std::to_string(race::own_paint(r.label, r.paint))); // (every picker reads these)
         config_list_set(*config_, "recent", entries);
         app_->save_config();
     }
@@ -1520,9 +1557,8 @@ private:
         }
         car_row_ = rows_.selected;
         car_ = c;
-        const int n = int(cars_->paints(c->label).size());
-        const int paint = c->label == o_.now.label ? o_.now.paint : recent_paint(c->label);
-        rows_.selected = std::clamp(paint, 0, n - 1);
+        const int n = int(colors_of(c).size());
+        rows_.selected = std::clamp(first_place(c), 0, n - 1);
         rows_.scroll.first = 0;
     }
     std::string car_value(const CarCatalog::Car* c, bool twin) {
@@ -1577,11 +1613,11 @@ private:
     void build() {
         rows_.rows.clear();
         if (car_) {
-            const std::vector<CarCatalog::Paint>& paints = cars_->paints(car_->label);
+            const std::vector<CarCatalog::Paint>& paints = colors_of(car_);
             for (size_t i = 0; i < paints.size(); ++i)
                 rows_.action(paints[i].name, "", "race in this color", [this, i] {
                     go_ = [this, i] {
-                        const PickedCar picked{car_->label, int(i)};
+                        const PickedCar picked{car_->label, pick_at(car_, int(i))};
                         record_recent(picked);
                         chosen_(picked), done_ = true;
                     };

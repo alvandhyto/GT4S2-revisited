@@ -330,8 +330,8 @@ race display picture drawn larger than the original takes the original's place o
 **Liveries** of mods are on the color page when you buy a new car in Gran Turismo mode, after the car's own paints, by name; the
 car on show changes to the one chosen. A livery's chip shows its main colors. The bought car keeps it in the garage, races and replays. It is saved by name beside the
 save (`<save>.modliveries`): with its mod switched off the car is in the paint under the livery, and wears the livery again when
-the mod is back. A repaint at GT Auto takes it off. Arcade and the Quick race do not offer liveries, and online the others see
-the paint.
+the mod is back. A repaint at GT Auto takes it off. Arcade's color page (for two players as well) and the Quick race's *Color* and car
+pages offer the liveries the same way, for that race. Online the others see the paint.
 
 **Body kits**: a mod car whose kits are cars of their own (the same name with "Kit B", "Race Kit"...) is at its dealer once. On
 its page **L2** and **R2**, or a click or tap on the arrows above the strip of cars, choose the kit; the price, figures and colors
@@ -919,7 +919,7 @@ The ones a player meets first:
   are Japan's). The European release races at 60 frames a second like the others.
 - Photo Lab: films cannot be developed; the printer page finds no printer, and the USB memory is the data folder's
   `photos/`.
-- Mods: a mod car has no electric drive; liveries are chosen only when a car is bought in Gran Turismo mode.
+- Mods: a mod car has no electric drive; a garage car's livery is chosen only when it is bought.
 
 ## Scripted play (for checks)
 
