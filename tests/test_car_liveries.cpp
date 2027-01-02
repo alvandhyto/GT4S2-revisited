@@ -449,3 +449,64 @@ TEST(car_livery_choice_as_text) {
     CHECK(race::pick_text("no_car", 3) == "3" && race::pick_of_text("no_car", "3") == 3);
     CHECK(race::pick_of_text("no_car", "2:team/stripes") == 2 && race::pick_of_text("no_car", "") == 0 && race::pick_of_text("no_car", "-4") == 0);
 }
+
+// [livery] glass = replace (GlbOptions::livery_replaces_blended): a see-through material's picture is the livery's whole, alpha
+// too; an opaque material of the same texture still has it laid over its own.
+TEST(car_livery_whole_glass) {
+    const u32 lettering = 0xFF2020E0u, clear = 0x40FFFFFFu, name = 0xFFE0E0E0u;
+    std::vector<u32> own(16, clear), pic(16, clear);
+    own[5] = lettering, pic[10] = name, pic[5] = 0x00FFFFFFu; // (the livery's: the car's letter gone, its own elsewhere)
+    const float pos[9] = {0.5f, 0.2f, 1, 1, 0.2f, 1, 0.5f, 1, 1}, uv[6] = {0.1f, 0.1f, 0.9f, 0.1f, 0.1f, 0.9f};
+    const u16 idx[4] = {0, 1, 2, 0};
+    const Bytes png = gt3r::encode_png(4, 4, own);
+    Bytes bin(68 + png.size());
+    std::memcpy(bin.data(), pos, 36), std::memcpy(bin.data() + 36, uv, 24), std::memcpy(bin.data() + 60, idx, 8);
+    std::memcpy(bin.data() + 68, png.data(), png.size());
+    while (bin.size() % 4) bin.push_back(0);
+    const std::string prim = R"({"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"material":)";
+    std::string js = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[)" + prim + "0}," + prim +
+                     R"(1}]}],"materials":[{"name":"side_window","alphaMode":"BLEND","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},)"
+                     R"({"name":"trim","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],)"
+                     R"("images":[{"name":"glass","mimeType":"image/png","bufferView":3}],"buffers":[{"byteLength":)" + std::to_string(bin.size()) +
+                     R"(}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},)"
+                     R"({"buffer":0,"byteOffset":60,"byteLength":6},{"buffer":0,"byteOffset":68,"byteLength":)" + std::to_string(png.size()) +
+                     R"(}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+                     R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+    while (js.size() % 4) js += ' ';
+    Bytes glb = {'g', 'l', 'T', 'F'};
+    const auto put32 = [&](size_t v) { for (int k = 0; k < 4; ++k) glb.push_back(u8(v >> (8 * k))); };
+    put32(2), put32(28 + js.size() + bin.size()), put32(js.size()), put32(0x4E4F534A);
+    glb.insert(glb.end(), js.begin(), js.end());
+    put32(bin.size()), put32(0x004E4942);
+    glb.insert(glb.end(), bin.begin(), bin.end());
+
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "gt4r_test_whole_glass";
+    std::filesystem::create_directories(dir);
+    const u64 key = gt3r::texture_pack::key_of(4, 4, own.data());
+    const std::string file = (dir / ("glass-" + gt3r::texture_pack::key_name(key) + ".png")).string();
+    CHECK(gt3r::write_host_file(file, gt3r::encode_png(4, 4, pic)));
+    gt3r::texture_pack::Pack pack;
+    CHECK(pack.add_file(key, file));
+    gt3r::GlbOptions o;
+    o.livery = &pack;
+    const auto texture = [&](size_t primitive) {
+        const gt3r::scene::Model m = gt3r::load_glb(glb, o);
+        return m.textures[size_t(m.meshes[0].primitives[primitive].texture)].rgba;
+    };
+    const auto over = texture(0);
+    CHECK(over.size() == 16 && over[5] == lettering); // (laid over: the car's letter shows)
+    const auto trim = texture(1);
+    o.livery_replaces_blended = true;
+    const auto whole = texture(0);
+    CHECK(whole == pic && texture(1) == trim);
+    // The window's reflection follows the same picture (it reflects as much as the texture is opaque).
+    const gt3r::scene::Model m = gt3r::load_glb(glb, o);
+    int reflections = 0;
+    for (const gt3r::scene::Mesh& mesh : m.meshes)
+        for (const gt3r::scene::Primitive& p : mesh.primitives)
+            if ((p.flags & gt3r::scene::kGlass) && (p.flags & gt3r::scene::kEnvironmentMap)) {
+                ++reflections;
+                CHECK(m.textures[size_t(p.texture)].rgba == pic);
+            }
+    CHECK(reflections > 0);
+}

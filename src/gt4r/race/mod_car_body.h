@@ -40,6 +40,7 @@ struct ModCarBody {
     std::optional<gt3r::BodyFit> donor_fit;       // donor-to-mod dimension fit for camera mounts, sparks, fallback exhaust/wing on own GLB
     std::shared_ptr<const Bytes> glb;             // a body of its own: the model's body at every level of detail
     std::string glb_path;
+    bool whole_livery_glass = false; // the worn livery's see-through pictures take the place of the body's (car_liveries.h CarPaint)
     std::optional<std::array<float, 3>> paint;    // its paint materials' color (0..1): the paint chosen of [paints]
     float lower = 0;                              // m: [model] lower_mm
     bool show_driver = true;                      // [model] driver = no: the driver figure left out

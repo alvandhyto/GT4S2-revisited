@@ -53,6 +53,7 @@ struct CarPaint {
     u32 paint = 0;
     int index = 0; // the place of `paint` in the car's list (a mod car's own body takes this)
     std::shared_ptr<const gt3r::texture_pack::Pack> livery;
+    bool whole_glass = false; // the livery's see-through pictures in place of the body's own ([livery] glass = replace)
     std::shared_ptr<const ComputedColour> computed; // paint `paint` recoloured (computed_pat)
 };
 CarPaint car_paint(db::SpecDb& db, const std::string& label, u32 pick);

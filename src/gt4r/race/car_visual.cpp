@@ -831,6 +831,7 @@ scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::strin
     go.looks = own_body_looks(); // (Gran Turismo 4's own surfaces, for materials without settings of their own)
     go.reflection_rows = std::array<float, 2>{1, 0}; // (the rows the course's factors take the place of)
     go.livery = t_livery; // (keyed by the body's embedded images: every level draws the same ones)
+    go.livery_replaces_blended = b.whole_livery_glass;
     if (t_livery) go.livery_paint = b.paint; // (the livery's paint, what its pictures were painted over)
     // (the dash's objects are drawn on their own: build_dash)
     const Bytes undashed = b.dash ? dash::without_objects(*b.glb, b.dash->objects()) : Bytes{};

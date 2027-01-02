@@ -38,6 +38,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 
 ### Mods
 - **A livery can bring its own wheels**: `wheel = <label>` in its `livery.ini` ([how](MODDING.md#liveries)), seen wherever the livery is; a wheel fitted at GT Auto stays on
+- **A livery's windows can replace the car's**: `glass = replace` in its `livery.ini`, for mod cars whose windows already carry a name
 - **Mod cars sit among the game's own cars** at the dealers and in Arcade, by kind and power, where they were at the end
 - **Point-to-point races in events and campaigns**: the Event creator and the campaign creator have the same choice for each race
 - **Hillclimbs**: a track mod can be an open road that starts in one place and ends in another, raced in one run (`open = yes`, see MODDING.md, "Open roads")

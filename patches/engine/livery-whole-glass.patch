@@ -1,0 +1,94 @@
+diff --git a/src/formats/model/gltf.cpp b/src/formats/model/gltf.cpp
+index 0352af90..1741d16e 100644
+--- a/src/formats/model/gltf.cpp
++++ b/src/formats/model/gltf.cpp
+@@ -363,6 +363,7 @@ struct LiveryPart {
+     float own[3] = {1, 1, 1};  // the material's base colour without GlbOptions::paint
+     float base[3] = {1, 1, 1}; // ... as drawn
+     bool uv = false;
++    int env = -1; // its reflection pass in the reflection mesh
+     std::vector<u32> plain; // its vertex colours without the base colour (with a livery)
+ };
+ 
+@@ -399,7 +400,9 @@ const LiveryPart& shown_part(const std::vector<const LiveryPart*>& g) {
+     return *g.front();
+ }
+ 
+-void apply_livery(scene::Model& m, scene::Mesh& body, const std::vector<LiveryPart>& parts, const GlbOptions& opt) {
++// (`env`, `passes`: the body's reflection passes, and LOD 0's by primitive, which reflect by their texture's alpha)
++void apply_livery(scene::Model& m, scene::Mesh& body, scene::Mesh& env, std::vector<scene::Primitive>* passes,
++                  const std::vector<LiveryPart>& parts, const GlbOptions& opt) {
+     for (const auto& [key, group] : livery_groups(m, body, parts)) {
+         std::shared_ptr<const texture_pack::Image> pic = opt.livery->find(key);
+         if (!pic) continue;
+@@ -410,19 +413,31 @@ void apply_livery(scene::Model& m, scene::Mesh& body, const std::vector<LiveryPa
+         std::vector<u32> templ(raw.rgba.size());
+         for (size_t i = 0; i < templ.size(); ++i) templ[i] = tinted(raw.rgba[i], under);
+         // One copy per base colour the texture is drawn in, the colour in its texels.
+-        std::map<std::array<float, 3>, int> copies; // -1: the picture covers nothing
++        std::map<std::pair<std::array<float, 3>, bool>, int> copies; // (and: in place of it whole) -1: the picture covers nothing
+         for (const LiveryPart* p : group) {
+             const std::array<float, 3> base{p->base[0], p->base[1], p->base[2]};
+-            auto it = copies.find(base);
++            const bool whole = opt.livery_replaces_blended && (body.primitives[p->primitive].flags & scene::kAlphaBlend) && pic->width && pic->height &&
++                               pic->rgba.size() == size_t(pic->width) * pic->height;
++            auto it = copies.find({base, whole});
+             if (it == copies.end()) {
+                 scene::Texture t = raw;
+-                for (u32& c : t.rgba) c = tinted(c, p->base);
+-                gtm1::overlay_livery(t, *pic, {templ.data(), raw.width, raw.height});
+-                it = copies.emplace(base, t.livery_cover ? int(m.textures.size()) : -1).first;
++                if (whole) {
++                    if (pic->width != t.width || pic->height != t.height) t.nearest = false;
++                    t.width = pic->width, t.height = pic->height, t.rgba = pic->rgba;
++                    t.livery_cover = std::make_shared<const std::vector<u8>>(t.rgba.size(), u8(255));
++                } else {
++                    for (u32& c : t.rgba) c = tinted(c, p->base);
++                    gtm1::overlay_livery(t, *pic, {templ.data(), raw.width, raw.height});
++                }
++                it = copies.emplace(std::pair{base, whole}, t.livery_cover ? int(m.textures.size()) : -1).first;
+                 if (t.livery_cover) m.textures.push_back(std::move(t));
+             }
+             if (it->second < 0) continue;
+             body.primitives[p->primitive].texture = it->second;
++            if (whole && p->env >= 0) {
++                env.primitives[size_t(p->env)].texture = it->second;
++                if (passes) (*passes)[p->primitive].texture = it->second;
++            }
+             for (u32 i = 0; i < p->count; ++i) body.vertices[p->first + i].color = p->plain[i];
+         }
+     }
+@@ -732,6 +747,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
+             for (u32 k = 0; k < p.index_count; ++k) edst[k] = esrc[k] - first + efirst;
+             e.index_count = p.index_count;
+             env.primitives.push_back(e);
++            if (lp && p.index_count) lp->back().env = int(env.primitives.size()) - 1;
+         }
+     };
+ 
+@@ -780,9 +796,9 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
+     }
+     if (bodies[0].indices.empty()) throw FormatError("glTF: no triangles");
+     if (opt.livery && parts) {
+-        apply_livery(model, bodies[0], *parts, opt);
++        apply_livery(model, bodies[0], envs[0], &body0_env_pass, *parts, opt);
+         for (size_t l = 1; l < kMaxLods; ++l)
+-            if (!bodies[l].indices.empty() && !lod_parts[l].empty()) apply_livery(model, bodies[l], lod_parts[l], opt);
++            if (!bodies[l].indices.empty() && !lod_parts[l].empty()) apply_livery(model, bodies[l], envs[l], nullptr, lod_parts[l], opt);
+     }
+     // Automatic LOD 1 / LOD 2 generation for single-LOD high-poly external .glb models.
+     // Modder-authored LOD 1 / LOD 2 nodes take precedence; LOD 0 is never modified.
+diff --git a/src/formats/model/gltf.h b/src/formats/model/gltf.h
+index f2f64160..62b30295 100644
+--- a/src/formats/model/gltf.h
++++ b/src/formats/model/gltf.h
+@@ -103,6 +103,9 @@ struct GlbOptions {
+     const texture_pack::Pack* livery = nullptr;
+     // The paint colour the pictures were painted over (the livery's paint; unset: the materials' own).
+     std::optional<std::array<float, 3>> livery_paint;
++    // On blended (see-through) materials a picture of the livery takes the texture's place whole, its alpha too, instead of
++    // going over it: a window's own lettering does not show under the livery's.
++    bool livery_replaces_blended = false;
+     // The layer of a file of several (export_glb_layers) whose nodes are loaded; empty: the nodes outside any layer
+     // and the "scenery" layer (a course's other layers, such as the road reflection, are not part of its scenery).
+     std::string layer;

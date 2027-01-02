@@ -840,6 +840,9 @@ paint = 0                ; the car's paint it goes over, from 0
   [mod wheel](#mod-wheels), which may be one that is not sold (`for_sale = no`). `wheel_front` and `wheel_rear` are for one axle,
   as a mod car's `[model]` has them. A wheel fitted at GT Auto stays on. Without the key, or when the wheel is not here (the log
   says so), the car keeps its own rims. Versions of the game before this key pass it over.
+- `glass = replace` (optional, for a mod car with a body of its own) puts the livery's pictures of see-through materials, such
+  as windows, in place of the car's own, transparency included. Use it when the car's windows carry lettering the livery
+  changes, and paint those pictures in full. Without it (`over`) they go over the car's own, as every other picture does.
 - `color = #1E3A8A` in the same file, or in a file `liveries/<name>.ini` without pictures, is a paint color of that value with
   the finish of the paint `finish` (else the nearest in color).
 - **Where they are**: when you buy a new car in Gran Turismo mode, its color page lists its liveries after its own paints, by
