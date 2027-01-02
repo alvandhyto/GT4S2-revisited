@@ -128,7 +128,6 @@ public:
     struct Options {
         u32 paint = 0;      // Pat0 paint
         int lamp_level = 0; // 0 lights off, 1 on (a night course)
-        bool spec_ii_places = false; // the camera places numbered as on a Spec II disc (db::kModCarCameras)
         bool night_body = false; // with lamp_level 0: the body with its lights on too (light_lamps: a race into the night)
         ByteSpan wing;      // a fitted wing's model set (wing/lod/<label>); empty: none
         // A fitted wheel's model set (wheel/lod/<label>, wheel/menu/<label>: a WHEEL row's label), drawn in place of the
