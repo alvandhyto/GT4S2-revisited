@@ -640,7 +640,7 @@ private:
             r.action("Start and finish", run_distance(run_line(race.course).run_m(race.section_start, race.section_finish)), "Choose them on the map", [this, k] {
                 go_ = [this, k] {
                     const ModEventRace& now = ed_.races[size_t(k)];
-                    app_.push(make_run_picker(app_, "Event creator", course_name(now.course), {now.course, float(now.section_start), float(now.section_finish)},
+                    app_.push(make_run_picker(app_, "Event creator", [this](const std::string& c) { return course_name(c); }, {now.course, float(now.section_start), float(now.section_finish)},
                         [this, k](const RaceRun& chosen) {
                             if (k < 0 || k >= int(ed_.races.size())) return;
                             ModEventRace& race = ed_.races[size_t(k)];

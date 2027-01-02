@@ -367,8 +367,8 @@ void Creator::event_pages(Panel& p) {
             });
         if (run)
             button(r, "Start and finish", run_distance(length.run_m), "Choose them on the map",
-                   [this, set_run, name = course_name(round.course), now = RaceRun{round.course, float(round.section_start), float(round.section_finish)}] {
-                app_.push(make_run_picker(app_, "Campaign editor", name, now, [set_run](const RaceRun& chosen) { set_run(chosen); }));
+                   [this, set_run, now = RaceRun{round.course, float(round.section_start), float(round.section_finish)}] {
+                app_.push(make_run_picker(app_, "Campaign editor", [this](const std::string& c) { return course_name(c); }, now, [set_run](const RaceRun& chosen) { set_run(chosen); }));
             });
         else if (!open) button(r, timed ? "Time limit" : "Laps", timed ? std::to_string(length.minutes) + " min" : std::to_string(length.laps),
                timed ? "Change the time limit in minutes" : "Change the lap count", [this, file, section, length, timed] {

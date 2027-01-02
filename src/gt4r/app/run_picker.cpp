@@ -3,7 +3,6 @@
 #include "app/landscape.h"
 #include "base/log.h"
 #include "gt4r/app/page.h"
-#include "gt4r/app/presence.h"
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/formats/course/course_file.h"
@@ -135,8 +134,8 @@ namespace {
 
 class RunScreen final : public Screen {
 public:
-    RunScreen(App& app, std::string origin, std::string name, RaceRun now, std::function<void(const RaceRun&)> chosen)
-        : origin_(std::move(origin)), name_(std::move(name)), run_(std::move(now)), chosen_(std::move(chosen)) {
+    RunScreen(App& app, std::string origin, std::function<std::string(const std::string&)> title_of, RaceRun now, std::function<void(const RaceRun&)> chosen)
+        : origin_(std::move(origin)), title_of_(std::move(title_of)), name_(title_of_(now.course)), run_(std::move(now)), chosen_(std::move(chosen)) {
         line_ = RoadLine::read(app, run_.course);
         other_ = other_direction(app, run_.course);
         settle(false);
@@ -302,7 +301,7 @@ private:
         if (!next.valid()) return false;
         line_ = std::move(next);
         std::swap(run_.course, other_);
-        name_ = course_title(app, run_.course);
+        name_ = title_of_(run_.course);
         run_.start = line_.nearest_world(a.wx, a.wz), run_.finish = line_.nearest_world(b.wx, b.wz);
         settle(true);
         return true;
@@ -425,7 +424,9 @@ private:
         ui.fill_circle(s.x, s.y, 9, gt3r::colors::kGood);
     }
 
-    std::string origin_, name_;
+    std::string origin_;
+    std::function<std::string(const std::string&)> title_of_; // a course's name, as the page that opened this one shows it
+    std::string name_;
     RaceRun run_, first_; // (first_: as it was given)
     std::function<void(const RaceRun&)> chosen_;
     RoadLine line_;
@@ -440,7 +441,7 @@ private:
 
 } // namespace
 
-std::unique_ptr<Screen> make_run_picker(App& app, std::string origin, std::string course_name, RaceRun now, std::function<void(const RaceRun&)> chosen) {
+std::unique_ptr<Screen> make_run_picker(App& app, std::string origin, std::function<std::string(const std::string&)> course_name, RaceRun now, std::function<void(const RaceRun&)> chosen) {
     return std::make_unique<RunScreen>(app, std::move(origin), std::move(course_name), std::move(now), std::move(chosen));
 }
 

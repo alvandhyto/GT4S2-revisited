@@ -898,7 +898,7 @@ private:
         if (run)
             r.action("Start and finish", run_distance(run_line().run_m(custom_.run_start, custom_.run_finish)), "choose them on the map", [this] {
                 go_ = [this] {
-                    app_.push(make_run_picker(app_, "Custom race", course_name(custom_.course), {custom_.course, custom_.run_start, custom_.run_finish}, [this](const RaceRun& chosen) {
+                    app_.push(make_run_picker(app_, "Custom race", [this](const std::string& c) { return course_name(c); }, {custom_.course, custom_.run_start, custom_.run_finish}, [this](const RaceRun& chosen) {
                         custom_.course = chosen.course, custom_.run_start = chosen.start, custom_.run_finish = chosen.finish;
                         fit_field(), keep_custom();
                     }));

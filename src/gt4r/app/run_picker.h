@@ -51,6 +51,6 @@ RaceRun first_run(App& app, const std::string& course);
 // "1.24 km"
 std::string run_distance(float metres);
 
-std::unique_ptr<Screen> make_run_picker(App& app, std::string origin, std::string course_name, RaceRun now, std::function<void(const RaceRun&)> chosen);
+std::unique_ptr<Screen> make_run_picker(App& app, std::string origin, std::function<std::string(const std::string&)> course_name, RaceRun now, std::function<void(const RaceRun&)> chosen);
 
 } // namespace gt4r
