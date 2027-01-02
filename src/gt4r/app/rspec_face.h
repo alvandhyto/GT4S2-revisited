@@ -133,6 +133,7 @@ private:
     std::shared_ptr<RspecFace> face_;
     std::string key_;                      // the page and tab last shown
     int page_ = 0, focus_ = -1, moved_ = 0; // their numbers; the row the page's cursor is on
+    std::vector<size_t> lengths_;          // how long the rows' values were, beside a side window
     std::string message_; // the last one, and when it was first shown
     u64 message_at_ = 0;
     RspecFace::Paint paint_;

@@ -282,7 +282,18 @@ NativePage::Did NativePage::update(App& app, double dt, const Look& look, PageRo
         if (to < 0) to = find([&](int i) { return !heading(i); });
         at = to;
     }
-    if (another || at != focus_) focus_ = at, ++moved_;
+    // Beside a side window a value's box is as wide as the value it was made for, and a longer one
+    // would end in dots: the rows are made again for it.
+    std::vector<size_t> lengths;
+    bool longer = false;
+    if (look.aside.shown)
+        for (const PageRow& r : rows) {
+            lengths.push_back(r.kind == PageRow::Kind::Action || r.kind == PageRow::Kind::Info ? r.value.size() : 0);
+            longer |= lengths.size() <= lengths_.size() && lengths.back() > lengths_[lengths.size() - 1];
+        }
+    lengths_ = std::move(lengths);
+    if (longer && !another) ++page_;
+    if (another || longer || at != focus_) focus_ = at, ++moved_;
 
     LobbyView v;
     v.text["page"] = "rows", v.text["place"] = look.place;
