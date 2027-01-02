@@ -1,5 +1,6 @@
 #include "gt4r/app/race_world.h"
 #include "gt4r/app/world_record.h"
+#include "gt4r/app/run_picker.h"
 
 #include "gt4r/net/lan_rules.h"
 #include "gt4r/net/net_field.h"
@@ -1110,6 +1111,13 @@ void RaceWorld::first_lines(const sim::Program& program) {
             if (kind == 2) field_->hold_rolling(i);
         }
         return;
+    }
+    if (!noted_ && setup_.point_to_point() && open_road(app_, setup_.course)) { // (a mod's road: a line left from a lap, or none)
+        const sim::ai::CourseLines& lines = field_->lines();
+        const auto& main = lines.line(std::max(lines.resolve(sim::ai::CourseLines::kMain), 0));
+        const bool rises = std::is_sorted(main.begin(), main.end(), [](const auto& x, const auto& y) { return x.dist < y.dist; });
+        if (main.empty()) LOG_WARN("Open road %s: no drivers' line, the opponents need one", setup_.course.c_str());
+        else if (!rises) LOG_WARN("Open road %s: the drivers' line does not run from the road's first checkpoint line to its last, the opponents will lose their way", setup_.course.c_str());
     }
     if (!program.known()) return;
     for (size_t i = 0; i < starts_.size(); ++i) {

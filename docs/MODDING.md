@@ -858,6 +858,8 @@ first. For a course file made by hand use `gt4tool course-import <course.glb> <o
 - The whole road must lie between checkpoint lines: a car outside them has no place in the race.
 - Cars line up two by two behind `start` by themselves; the layout's own start places are not used.
 - The drivers' line runs from the first line to past the finish and is not closed. Opponents need it.
+  On a road cut from a lap, the line's first point has to be the one nearest the first checkpoint line; otherwise the
+  opponents turn round or stop (the log says so).
 - No pits, fuel use or tire wear. Smarter drivers do not drive open roads; the game's own do.
 - Not offered in online lobbies or split battles.
 - Players can also choose their own start and finish on it, in Quick race, the Event creator and the campaign creator.
