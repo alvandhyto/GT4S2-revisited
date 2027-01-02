@@ -7,8 +7,10 @@
 
 #include "base/config.h"
 #include "base/file.h"
+#include "base/log.h"
 #include "formats/model/gltf.h"
 #include "formats/model/gtm1.h"
+#include "vfs/mod_wheels.h"
 #include "vfs/vfs.h"
 
 #include <algorithm>
@@ -195,23 +197,43 @@ Bytes computed_pat(ByteSpan pat, const ComputedColour& c) {
     return out;
 }
 
-std::optional<std::array<u32, 4>> livery_chip(const gt3r::race::CustomPaint& paint) {
-    if (paint.file.empty()) return std::nullopt;
+namespace {
+// What the game reads of a livery's file beside the shared reader's keys.
+struct LiveryKeys {
+    std::optional<db::ModCarDef::Chip> chip;
+    LiveryWheels wheels;
+};
+const LiveryKeys& livery_keys(const gt3r::race::CustomPaint& paint) {
+    static const LiveryKeys none;
+    if (paint.file.empty()) return none;
     // The shared livery reader retains the source path. Cache per scan, including
-    // absent chips, so drawing a menu never reopens a file on each frame.
+    // absent keys, so drawing a menu never reopens a file on each frame.
     thread_local std::weak_ptr<const gt3r::race::CustomPaints> owner;
-    thread_local std::map<std::string, std::optional<db::ModCarDef::Chip>> chips;
+    thread_local std::map<std::string, LiveryKeys> files;
     const auto current = gt3r::race::custom_paints();
     if (owner.lock() != current) {
         owner = current;
-        chips.clear();
+        files.clear();
     }
-    auto [at, fresh] = chips.try_emplace(paint.file);
-    if (fresh)
-        if (const auto ini = gt3r::IniDocument::load(paint.file))
-            if (const auto value = ini->get("livery", "chip")) at->second = db::parse_chip(*value);
-    return at->second;
+    auto [at, fresh] = files.try_emplace(paint.file);
+    if (!fresh) return at->second;
+    LiveryKeys& k = at->second;
+    if (const auto ini = gt3r::IniDocument::load(paint.file)) {
+        if (const auto value = ini->get("livery", "chip")) k.chip = db::parse_chip(*value);
+        const std::pair<const char*, std::string*> wheels[] = {{"wheel", &k.wheels.both}, {"wheel_front", &k.wheels.front}, {"wheel_rear", &k.wheels.rear}};
+        for (const auto& [key, to] : wheels) {
+            const std::string label = gt3r::to_lower(gt3r::trim(ini->get("livery", key).value_or("")));
+            if (label.empty()) continue;
+            if (gt3r::valid_wheel_label(label)) *to = label;
+            else LOG_WARN("Livery %s: %s \"%s\": a wheel label is 1 to 32 characters of a-z, 0-9 and _", paint.file.c_str(), key, label.c_str());
+        }
+    }
+    return k;
 }
+} // namespace
+
+std::optional<std::array<u32, 4>> livery_chip(const gt3r::race::CustomPaint& paint) { return livery_keys(paint).chip; }
+LiveryWheels livery_wheels(const gt3r::race::CustomPaint& paint) { return livery_keys(paint).wheels; }
 
 std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, const std::string& label) {
     std::vector<const gt3r::race::CustomPaint*> out;

@@ -67,6 +67,14 @@ void colour_mod_body(std::optional<ModCarBody>& body, const CarPaint& paint);
 // Explicit swatch on a livery, independent of the underlying paint and any body recoloring.
 std::optional<std::array<u32, 4>> livery_chip(const gt3r::race::CustomPaint& paint);
 
+// A livery's own rims ([livery] wheel, wheel_front, wheel_rear of its file: a disc wheel's label or a mod's), as a mod car's
+// [model] has them; "" each that it does not name. Not whether the wheels are here.
+struct LiveryWheels {
+    std::string both, front, rear;
+    bool any() const { return !both.empty() || !front.empty() || !rear.empty(); }
+};
+LiveryWheels livery_wheels(const gt3r::race::CustomPaint& paint);
+
 // A car's installed liveries, in the order its color lists show them after its own paints (paint choice own count + k).
 std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, const std::string& label);
 

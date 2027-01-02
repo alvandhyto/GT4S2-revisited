@@ -17,6 +17,7 @@
 #include "gt4r/script/adc.h"
 #include "gt4r/save/game_data.h"
 #include "gt4r/race/car_liveries.h"
+#include "gt4r/race/car_spec.h"
 #include "gt4r/race/mod_car_body.h"
 #include "gt4r/sim/car_spec.h"
 #include "gt4r/sim/equipment.h"
@@ -1938,6 +1939,50 @@ TEST(mod_car_axles) {
         db::SpecDb sdb = open_db(*disc, write_car("axle_default.ini", std::string(kCar) + "\n[model]\nwheel = all_rim\nwheel_front = front_rim\n"));
         CHECK(race::mod_car_wheel(sdb, "gt4r_test_coupe_26") == "front_rim"); // (the front's)
         CHECK(race::mod_car_wheels(sdb, "impreza_wrx_sti_00").front.empty() && !race::mod_car_wheels(sdb, "impreza_wrx_sti_00").own_rear());
+    }
+
+    // A livery's own rims ([livery] wheel, wheel_front, wheel_rear): in place of the car's where the wheel is here; a fitted one stays.
+    {
+        db::SpecDb sdb = open_db(*disc, write_car("axle_livery.ini", std::string(kCar) + "\n[model]\nwheel = all_rim\nwheel_rear = rear_rim\n"));
+        const std::string coupe = "gt4r_test_coupe_26", impreza = "impreza_wrx_sti_00";
+        const db::Labels* rims = sdb.labels("WHEEL");
+        std::vector<std::string> some; // (the table's first entry is no wheel: dir.txt)
+        if (rims)
+            for (const auto& [name, id] : rims->entries)
+                if (some.size() < 2 && name.find('.') == std::string::npos) some.push_back(name);
+        CHECK(some.size() == 2);
+        some.resize(2);
+        const std::string a = some[0], b = some[1];
+        const std::filesystem::path mods = std::filesystem::temp_directory_path() / "gt4r_test_livery_wheels" / "mods";
+        std::filesystem::remove_all(mods);
+        const auto livery = [&](const std::string& name, const std::string& car, const std::string& keys) {
+            std::filesystem::create_directories(mods / "team" / "liveries");
+            const std::string ini = "[livery]\nname = " + name + "\nmodel = " + car + "\ncolor = #102030\n" + keys;
+            CHECK(gt3r::write_host_file((mods / "team" / "liveries" / (name + ".ini")).string(), Bytes(ini.begin(), ini.end())));
+        };
+        livery("a_both", coupe, "wheel = " + a + "\n");
+        livery("b_rear", coupe, "wheel = " + a + "\nwheel_rear = " + b + "\n");
+        livery("c_front", coupe, "wheel_front = " + b + "\n");
+        livery("d_gone", coupe, "wheel = gt4r_no_such_rim\n");
+        livery("e_bad", coupe, "wheel = ../rim\n");
+        livery("f_none", coupe, "");
+        livery("a_disc", impreza, "wheel = " + b + "\n");
+        gt3r::Vfs vfs(&disc->volume());
+        vfs.scan_mods(mods.string(), nullptr);
+        const auto before = gt3r::race::custom_paints();
+        const auto liveries = race::load_car_liveries(sdb, vfs);
+        CHECK(liveries->size() == 7 && liveries->errors().empty());
+        gt3r::race::set_custom_paints(liveries);
+        const auto worn = [&](const std::string& car, int k, const std::string& fitted = {}) {
+            return race::mod_car_wheels(sdb, car, fitted, int(race::car_paints(sdb, car).size()) + k);
+        };
+        const auto is = [](const race::AxleWheels& r, const std::string& front, const std::string& rear) { return r.front == front && r.rear == rear; };
+        CHECK(is(worn(coupe, 0), a, a) && is(worn(coupe, 1), a, b) && is(worn(coupe, 2), b, "rear_rim"));
+        CHECK(is(worn(coupe, 3), "all_rim", "rear_rim") && is(worn(coupe, 4), "all_rim", "rear_rim") && is(worn(coupe, 5), "all_rim", "rear_rim"));
+        CHECK(is(worn(coupe, 0, "bbs_001w"), "bbs_001w", "bbs_001w"));
+        CHECK(is(race::mod_car_wheels(sdb, coupe, {}, 0), "all_rim", "rear_rim")); // (one of its own paints)
+        CHECK(is(worn(impreza, 0), b, b) && is(worn(impreza, 0, a), a, a) && is(race::mod_car_wheels(sdb, impreza, {}, 0), "", ""));
+        gt3r::race::set_custom_paints(before);
     }
 
     // Tire pictures.

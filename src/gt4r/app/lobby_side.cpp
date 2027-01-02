@@ -141,7 +141,7 @@ bool TurningCar::draw(App& app, const SDL_FRect& dst, const gt3r::PickerCar& car
             std::optional<race::ModCarBody> b = race::mod_car_body(*db, label, true, 0, cp.index);
             race::colour_mod_body(b, cp);
             if (b) o.mod_body = std::make_shared<const race::ModCarBody>(std::move(*b));
-            const race::AxleWheels wheels = race::mod_car_wheels(*db, label, car.wheel);
+            const race::AxleWheels wheels = race::mod_car_wheels(*db, label, car.wheel, paint);
             s.loading = std::async(std::launch::async, [gpu = app.gpu(), vfs = app.vfs(), path = "car/menu/" + e->model, spec = s.next_spec, o, label, wheels]() mutable {
                 const std::optional<Bytes> file = vfs->read(path);
                 if (!file || !car::CarFile::is_car(*file)) throw FormatError("no showroom model " + path);

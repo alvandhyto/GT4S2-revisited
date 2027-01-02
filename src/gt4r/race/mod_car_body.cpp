@@ -2,6 +2,8 @@
 
 #include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/db/mod_cars.h"
+#include "gt4r/formats/db/mod_wheels.h"
+#include "gt4r/race/car_liveries.h"
 #include "gt4r/race/car_spec.h"
 
 #include "base/file.h"
@@ -9,6 +11,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <type_traits>
 
 namespace gt4r::race {
@@ -142,11 +145,28 @@ std::array<std::shared_ptr<const gt3r::scene::Texture>, 2> ModCarBody::tire_pict
 
 std::string mod_car_wheel(db::SpecDb& db, const std::string& label, const std::string& fitted) { return mod_car_wheels(db, label, fitted).front; }
 
-AxleWheels mod_car_wheels(db::SpecDb& db, const std::string& label, const std::string& fitted) {
+AxleWheels mod_car_wheels(db::SpecDb& db, const std::string& label, const std::string& fitted, int pick) {
     if (!fitted.empty()) return {fitted, fitted};
-    const db::ModCarDef* def = db.mod_cars().def(label);
-    if (!def) return {};
-    return {def->wheel_front.empty() ? def->wheel : def->wheel_front, def->wheel_rear.empty() ? def->wheel : def->wheel_rear};
+    AxleWheels out;
+    if (const db::ModCarDef* def = db.mod_cars().def(label))
+        out = {def->wheel_front.empty() ? def->wheel : def->wheel_front, def->wheel_rear.empty() ? def->wheel : def->wheel_rear};
+    const gt3r::race::CustomPaint* livery = pick < 0 ? nullptr : livery_of_pick(db, label, pick);
+    if (!livery) return out;
+    const LiveryWheels own = livery_wheels(*livery);
+    if (!own.any()) return out;
+    const auto here = [&](const std::string& wheel) {
+        if (wheel.empty()) return false;
+        if (db.mod_wheels().find(wheel)) return true;
+        if (const db::Labels* disc = db.labels("WHEEL"); disc && disc->id(wheel)) return true;
+        thread_local std::set<std::string> told; // (asked every frame: said once)
+        if (told.insert(livery->file + ":" + wheel).second)
+            LOG_WARN("Livery %s: no wheel %s on the disc or in the mods: the car keeps its own", livery->file.c_str(), wheel.c_str());
+        return false;
+    };
+    if (here(own.both)) out = {own.both, own.both};
+    if (here(own.front)) out.front = own.front;
+    if (here(own.rear)) out.rear = own.rear;
+    return out;
 }
 
 std::optional<ModCarBody> mod_car_body(db::SpecDb& db, const std::string& label, bool menu, int time_of_day, int paint) {

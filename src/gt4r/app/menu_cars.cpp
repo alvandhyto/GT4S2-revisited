@@ -189,7 +189,7 @@ void MenuCars::end_frame() {
 }
 
 MenuCars::Car* MenuCars::car(const std::string& code, int color, const std::string& wing, const std::string& fitted_wheel) {
-    const race::AxleWheels wheels = app_.db() ? race::mod_car_wheels(*app_.db(), code, fitted_wheel) : race::AxleWheels{fitted_wheel, fitted_wheel};
+    const race::AxleWheels wheels = app_.db() ? race::mod_car_wheels(*app_.db(), code, fitted_wheel, color) : race::AxleWheels{fitted_wheel, fitted_wheel};
     const std::string& wheel = wheels.front;
     const bool per_pixel = app_.per_pixel_reflections(); // (a changed setting builds the car again)
     const std::string key = code + "#" + std::to_string(color) + "#" + wing + "#" + wheel + (wheels.own_rear() ? "/rear:" + wheels.rear : std::string()) +

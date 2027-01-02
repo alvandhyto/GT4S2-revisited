@@ -836,6 +836,10 @@ paint = 0                ; the car's paint it goes over, from 0
   the chip, never the car. Without it the game takes one to three main colors from the livery's pictures, passing over small
   logos and the dark parts every livery of the car shares. It works them out once and keeps them in `livery-chips.txt` in the
   data folder until the pictures change.
+- `wheel = my_rim` (optional) gives the car other rims while it wears the livery: a disc wheel's label or the label of a
+  [mod wheel](#mod-wheels), which may be one that is not sold (`for_sale = no`). `wheel_front` and `wheel_rear` are for one axle,
+  as a mod car's `[model]` has them. A wheel fitted at GT Auto stays on. Without the key, or when the wheel is not here (the log
+  says so), the car keeps its own rims. Versions of the game before this key pass it over.
 - `color = #1E3A8A` in the same file, or in a file `liveries/<name>.ini` without pictures, is a paint color of that value with
   the finish of the paint `finish` (else the nearest in color).
 - **Where they are**: when you buy a new car in Gran Turismo mode, its color page lists its liveries after its own paints, by
@@ -844,8 +848,8 @@ paint = 0                ; the car's paint it goes over, from 0
 - **Saves**: a car's livery is kept by name (`<mod folder>/<livery folder>`), beside the save in `<save>.modliveries`; the save
   itself holds the paint under it. Without the mod the car is in that paint, and wears the livery again when the mod is back.
   So do not rename the folders of a livery you have shared.
-- Not on GT Auto's paint page (a repaint takes the livery off) or on other players' screens online, which
-  show the paint; the online lobby's color pages leave them out.
+- Not on GT Auto's paint page (a repaint takes the livery off). Online the others see the livery unless they have *Other
+  players' liveries* off; its own rims only when they have the same livery installed.
 
 ---
 

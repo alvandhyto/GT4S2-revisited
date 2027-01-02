@@ -81,11 +81,13 @@ struct ModCarBody {
 std::string mod_car_wheel(db::SpecDb& db, const std::string& label, const std::string& fitted = {});
 // Each axle's rim: a fitted one (`fitted`: a menu's, entry's or saved equipment's) on all four wheels; else the mod car's
 // own, the front's [model] wheel_front, the rear's wheel_rear, each else [model] wheel; "" the body car's rim on that axle.
+// `pick`: the car's paint choice. A livery with rims of its own (car_liveries.h livery_wheels; a disc car's too) has them in
+// place of the car's, each that is here; one that is not leaves the car's.
 struct AxleWheels {
     std::string front, rear;
     bool own_rear() const { return rear != front; } // the rear wheels wear a rim of their own (race/car_visual.h Options)
 };
-AxleWheels mod_car_wheels(db::SpecDb& db, const std::string& label, const std::string& fitted = {});
+AxleWheels mod_car_wheels(db::SpecDb& db, const std::string& label, const std::string& fitted = {}, int pick = -1);
 
 // A mod car's body for the menus' model (`menu`) or a race's at a time of day (0 day, 1 evening, 2 night), in paint `paint`
 // (the menus' number); none for a disc car or a mod car drawn as its body car is. Reads the .glb.
