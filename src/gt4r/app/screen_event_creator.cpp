@@ -383,6 +383,12 @@ private:
         if (added && can_run(app_, course)) it->second = RoadLine::read(app_, course);
         return it->second;
     }
+    // The run its course starts with; laps (an open road: the whole of it) where it has none.
+    void set_first_run(ModEventRace& race) {
+        const RaceRun run = can_run(app_, race.course) ? first_run(app_, race.course) : RaceRun{race.course, -1, -1};
+        race.section = run.start >= 0;
+        if (race.section) race.section_start = run.start, race.section_finish = run.finish;
+    }
     std::string course_name(const std::string& label) const {
         for (const auto& [l, n, grid] : courses_)
             if (l == label) return n;
@@ -617,17 +623,17 @@ private:
                             ModEventRace& race = ed_.races[size_t(k)];
                             race.course = course;
                             // (the points were places on the other track)
-                            if (race.section) race.section = can_run(app_, course), race.section_start = 0, race.section_finish = .5f;
+                            if (race.section) set_first_run(race);
                             dirty_ = true;
                         }
                     }));
             };
         });
         if (race.section || run_line(race.course).valid())
-            r.choice("Race", {"Laps", "Point to point"}, race.section ? 1 : 0, [&race, this, k](size_t i) {
+            r.choice("Race", {open_road(app_, race.course) ? "Whole road" : "Laps", "Point to point"}, race.section ? 1 : 0, [&race, this, k](size_t i) {
                 race.section = i == 1, dirty_ = true;
                 if (!race.section) return;
-                race.section_start = 0, race.section_finish = .5f;
+                set_first_run(race);
                 if (size_t(k) < ed_.limits.time_limits.size()) ed_.limits.time_limits[size_t(k)] = 0;
             });
         if (race.section)
@@ -643,7 +649,7 @@ private:
                         }));
                 };
             });
-        else {
+        else if (!open_road(app_, race.course)) {
             // Its length: a number of laps, or a time limit (the race then runs until the time is over, as the disc's timed
             // endurance races).
             const int now = ed_.limits.time_limit(size_t(k));

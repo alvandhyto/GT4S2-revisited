@@ -5,6 +5,7 @@
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway.h"
 #include "gt4r/formats/course/runway_gtrw.h"
+#include "gt4r/formats/db/specdb.h"
 #include "gt4r/race/race_display.h"
 #include "gt4r/race/start_rule.h"
 
@@ -109,6 +110,21 @@ bool can_run(App& app, const std::string& course) {
     if (!app.db()) return false;
     const auto s = race::course_start(*app.db(), course);
     return s.known && s.way != 2 && !s.strip;
+}
+
+bool open_road(App& app, const std::string& course) {
+    const db::SpecDb::ModCourse* c = app.db() ? app.db()->mod_course(course) : nullptr;
+    return c && c->open_road;
+}
+
+RaceRun first_run(App& app, const std::string& course) {
+    if (!open_road(app, course)) return {course, 0, .5f};
+    const float length = RoadLine::read(app, course).length_m;
+    if (!(length > 0)) return {course, -1, -1};
+    const db::SpecDb::ModCourse& c = *app.db()->mod_course(course);
+    const float start = c.open_start >= 0 && c.open_start < length ? c.open_start : 0;
+    const float finish = c.open_finish > start && c.open_finish <= length ? c.open_finish : length - std::min(150.0f, (length - start) * 0.1f);
+    return {course, start / length, finish / length};
 }
 
 namespace {

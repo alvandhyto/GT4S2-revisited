@@ -163,6 +163,10 @@ public:
         std::string label, name, mod, file, error;
         u32 id = 0; // its COURSE row; 0: left out
         bool no_lap = false; // from one place to another (COURSE +0x12)
+        // `open = yes`: an open road, each race on it one run from `start` to `finish` (metres along it; -1: not given, and the
+        // race takes the road's: app/run_picker.h first_run).
+        bool open_road = false;
+        float open_start = -1, open_finish = -1;
         ModCourseMenu menu;  // its [menu]
         gt3r::course::CourseWeather weather;
         std::string base;     // the disc course it starts from; empty: none, or a file of the mod

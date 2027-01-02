@@ -76,4 +76,12 @@ Bytes env0_with_wet_settings(ByteSpan env0, ByteSpan like);
 // FormatError on another surface, and on dirt or snow with a wet road.
 std::optional<u8> mod_course_surface(const gt3r::IniDocument& ini, std::optional<u8> base = std::nullopt);
 
+// Ours: `[course] open = yes`, a road from one place to another (a hillclimb), and where its races start and finish, `start`
+// and `finish` in whole metres along it (-1: not given). Throws FormatError on other values.
+struct CourseOpenRoad {
+    bool open = false;
+    float start = -1, finish = -1;
+};
+CourseOpenRoad mod_course_open_road(const gt3r::IniDocument& ini);
+
 } // namespace gt4r::course

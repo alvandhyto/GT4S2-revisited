@@ -836,6 +836,33 @@ The full rules are in [formats/course.md](formats/course.md#course-recipes). To 
 gt4tool course-recipe game.iso mods/my_mod/courses/my_track.ini work/my_track
 ```
 
+### Open roads (hillclimbs)
+
+A road that starts in one place and ends in another. Every race on it is one run: no laps, and no lap or course records.
+
+```ini
+[course]
+name = My Hillclimb
+open = yes           ; an open road (no without it)
+start = 80           ; where races start, whole metres from the first checkpoint line (0 without it)
+finish = 4200        ; where they finish (without it: the end, less 150 m or a tenth of the road)
+```
+
+Draw it in Blender as any course ([below](#editing-a-course-in-blender)), with the road's checkpoint lines in order from
+the bottom to the top. `open = yes` measures it from the first line to the last and does not join the last back to the
+first. For a course file made by hand use `gt4tool course-import <course.glb> <out> --open`.
+
+- Put the **first checkpoint line behind the last car of the grid**, about 60 m before the start for six cars. When the grid
+  does not fit, the game moves the start up the road until it does.
+- Put the **last checkpoint line well past the finish**, 150 m or more, so cars have room to stop.
+- The whole road must lie between checkpoint lines: a car outside them has no place in the race.
+- Cars line up two by two behind `start` by themselves; the layout's own start places are not used.
+- The drivers' line runs from the first line to past the finish and is not closed. Opponents need it.
+- No pits, fuel use or tire wear. Smarter drivers do not drive open roads; the game's own do.
+- Not offered in online lobbies or split battles.
+- Players can also choose their own start and finish on it, in Quick race, the Event creator and the campaign creator.
+- `open = yes` with a `base` from the disc and no road of its own makes one run of that lap: a quick way to try it.
+
 ### Editing a course in Blender
 
 ```bash
@@ -859,7 +886,7 @@ layout layer.
 | Gran Turismo mode's course halls | the same: free run, practice, race event and photo drive, as for the disc's courses |
 | Quick race, Event creator | after the disc's courses |
 | Mod events | `course = <label>` |
-| Online lobbies | after the disc's courses, for the host to choose ([Online](#online)) |
+| Online lobbies | after the disc's courses, for the host to choose ([Online](#online)); not open roads |
 
 ```ini
 [course]
@@ -956,6 +983,19 @@ disc's opponents (`gt4sample_megane_20_ide_00`) is that opponent with its parts;
 **`[race1]` to `[race10]`**: `course`, `laps`, `time_limit` (minutes, up to 1440), `cars` (six at most), `skill`
 (Arcade's Easy, Normal or Hard pace; `professional` is Hard), `start` (`standing` or `rolling`), `tire_wear`, `catch_up`,
 `grid` (`listed`: the opponents in their list's order) and `place` (`1`: you on pole).
+
+**From point to point**: `section = true` with `section_start` and `section_finish`, fractions of the lap from the start line
+(0 to 1), makes a race one run between two places of any course instead of laps (`laps` and `time_limit` are then not used).
+A finish below the start runs over the start line. The grid is set behind the start. For the other direction use the
+course's reverse, `r_<label>`. On an open road, a race without these runs the whole road.
+
+```ini
+[race1]
+course = grandvalley
+section = true
+section_start = 0.25
+section_finish = 0.8
+```
 
 For a rally like the game's own: `league = rally`, `cars = 1` in each race, and a dirt or snow course (dirt or snow
 tires are then required). Mod events do not count towards the game's completion. Their results and prize cars are saved
@@ -1112,7 +1152,7 @@ All are `gt4tool <command> <disc> ...`. Run `gt4tool` alone for the full list.
 | `car-lamps <disc> <label>` | a disc car's lamps as a `[lamps]` section |
 | `ai <disc> events` | race labels (for `[opponent] races` and events) |
 | `course-glb <disc> <course> <out.glb>` | a course as a `.glb` for Blender |
-| `course-import <course.glb> <out>` | a `.glb` back into a course file (no disc needed) |
+| `course-import <course.glb> <out> [--open]` | a `.glb` back into a course file (no disc needed); `--open`: an [open road](#open-roads-hillclimbs) |
 | `course-recipe <disc> <mod>/courses/<label>.ini <out>` | the course file and drivers' file a recipe makes |
 | `sweep <disc> courses [filter]` | race computer cars round courses to check them |
 

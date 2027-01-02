@@ -890,8 +890,8 @@ private:
         });
         const bool run = custom_.point_to_point();
         if (run || can_run_here(custom_.course))
-            r.choice("Race", {"Laps", "Point to point"}, run ? 1 : 0, [this](size_t i) {
-                if (i == 1) custom_.run_start = 0, custom_.run_finish = .5f;
+            r.choice("Race", {open_road(app_, custom_.course) ? "Whole road" : "Laps", "Point to point"}, run ? 1 : 0, [this](size_t i) {
+                if (const RaceRun first = first_run(app_, custom_.course); i == 1) custom_.run_start = first.start, custom_.run_finish = first.finish;
                 else custom_.run_start = custom_.run_finish = -1;
                 keep_custom();
             });
@@ -904,13 +904,13 @@ private:
                     }));
                 };
             });
-        else {
+        else if (!open_road(app_, custom_.course)) {
             std::vector<std::string> laps;
             for (int n = 1; n <= kMaxLaps; ++n) laps.push_back(std::to_string(n));
             r.choice("Laps", laps, size_t(std::clamp(custom_.laps, 1, kMaxLaps) - 1), [this](size_t i) { custom_.laps = int(i) + 1, keep_custom(); });
         }
         day_rows(r, custom_.course, custom_.day, [this](DayChoice d) { custom_.day = d, keep_custom(); });
-        if (!run && can_choose_start(custom_.course))
+        if (!run && !open_road(app_, custom_.course) && can_choose_start(custom_.course))
             r.choice("Start type", {"Default", "Standing", "Rolling"}, size_t(custom_.start),
                      [this](size_t i) { custom_.start = race::StartChoice(i), keep_custom(); });
         r.action("Your car", cars_->name(custom_.car.label) + ", " + paint_name(custom_.car), "choose another", [this] {
@@ -1110,8 +1110,8 @@ private:
         if (pages_[pages_.size() - 2].kind == Page::Custom) {
             // (the points were places on the other track)
             if (custom_.point_to_point() && custom_.course != label) {
-                const bool run = can_run_here(label);
-                custom_.run_start = run ? 0 : -1, custom_.run_finish = run ? .5f : -1;
+                const RaceRun run = can_run_here(label) ? first_run(app_, label) : RaceRun{label, -1, -1};
+                custom_.run_start = run.start, custom_.run_finish = run.finish;
             }
             custom_.course = label;
             fit_field();

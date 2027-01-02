@@ -1092,6 +1092,31 @@ TEST(mod_event_fuel_usage_scale_roundtrip) {
     CHECK(!warnings.empty() && warnings[0].find("fuel_usage_scale") != std::string::npos);
 }
 
+// A race from point to point: written and read back, in the race's rules; a file without one has laps as before.
+TEST(disc_mod_event_point_to_point) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    gt3r::data::ModEventDef d;
+    gt3r::data::ModEventRace r;
+    r.course = "tsukuba", r.section = true, r.section_start = 0.25f, r.section_finish = 0.75f;
+    d.title = "Section", d.races = {r};
+    std::string error;
+    const std::optional<gt3r::data::ModEventDef> back = gt3r::data::parse_mod_event(gt3r::data::format_mod_event(d), "section", &error);
+    CHECK(back && back->races.size() == 1 && back->races[0].section && back->races[0].section_start == 0.25f && back->races[0].section_finish == 0.75f);
+    ModEventFlow m(*disc, "section",
+        "[event]\ntitle = Section\nleague = r/beginner/beginner\nprizes = 1000\n"
+        "[field]\nopponents = civic_sir2_92\n"
+        "[race1]\ncourse = tsukuba\nsection = true\nsection_start = 0.25\nsection_finish = 0.75\n"
+        "[race2]\ncourse = tsukuba\nlaps = 3\n");
+    CHECK(m.f->gt_mode_with_a_car());
+    const auto& events = menu::natives_of(*m.f->rt)->db().db->mod_events();
+    const db::ModRaceRules *r1 = events.rules("am_x_m_section_0001"), *r2 = events.rules("am_x_m_section_0002");
+    CHECK(r1 && r1->run_start == 0.25f && r1->run_finish == 0.75f);
+    CHECK(!r2 || (r2->run_start < 0 && r2->run_finish < 0));
+    const ByteSpan row1 = m.row("am_x_m_section_0001"), row2 = m.row("am_x_m_section_0002");
+    CHECK(row1.size() > 0x43 && row1[0x18] == 0 && row1[0x43] == 1 && row2.size() > 0x43 && row2[0x43] == 3);
+}
+
 TEST(disc_mod_event_tire_wear_scale_and_legacy) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");

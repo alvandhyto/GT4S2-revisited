@@ -80,6 +80,12 @@ language, and the options' Language changes it.
    single race (its start, tires and pages). Gran Turismo 4 sets no skill per driver (Arcade's difficulty only chooses which
    cars race), and no race of the game has a catch-up: the opponents drive as Arcade's do. *Save as...* keeps a race under a
    name (the same name replaces it); saved races follow *Custom race* in the list ({Square} deletes one).
+   *Race* set to *Point to point* makes it one run between two places of the track instead of laps. *Start and finish* opens
+   a map of the track: move the start and the finish along the road, and where the track has a reverse version choose the
+   direction there too. A finish behind the start is reached over the start line. The cars line up two by two behind the
+   start, the mini-map shows the start (green) and the finish (chequered), and the results show each car's time. These races
+   set no lap or course records. A track mod can also be an open road, such as a hillclimb: its race is the whole road, once.
+   Online lobbies have neither.
    *Time of day* draws a race at another hour (Dawn, Morning, Midday, Evening, Sunset, Dusk, Twilight or Night), and *Time
    speed* lets the clock run while you race, from ten minutes of the day to eight hours in each minute of the race. The
    cars' lamps and headlights come on after sunset. It is there in a custom race, Arcade's single race and the events of
@@ -389,7 +395,7 @@ one of Gran Turismo mode's races fields it ("As in Sunday Cup") or tuned with th
 race's room for opponents (at most five). An event's page has its title, description, banner and ticket (any PNG,
 cropped to fit), its hall, single races or a championship, its car rules (license, type, drivetrain, engine, tires (the course's by default), country,
 power, weight, length, model years and a list of the cars allowed), its prizes (by place, the champion's bonus, the points, a prize car and its color), its opponents and
-its races. A race's page has its course, a time limit or laps, the drivers' skill, its own opponents or the event's, how many race you,
+its races. A race's page has its course, a time limit, laps or a start and a finish (*Point to point*, as in a custom race), the drivers' skill, its own opponents or the event's, how many race you,
 the start, tire wear (on discs with a race that has it), the grid and your place on it. Every change is saved as it is
 made; **Put back** on a page undoes what was changed there. Gran Turismo mode lists the events once the creator is left.
 **Export .zip** saves an event as a mod of its own that another player installs from the Mods page.

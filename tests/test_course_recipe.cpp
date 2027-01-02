@@ -88,6 +88,16 @@ TEST(course_recipe_parts_table) {
     CHECK(throws([&] { surface("[course]\nsurface = ice\n"); }));
     CHECK(throws([&] { surface("[course]\nsurface = snow\n[conditions]\nroad = wet\n"); }));
     CHECK(throws([&] { surface("[conditions]\nroad = damp\n"); }));
+    // An open road.
+    const auto open = [](const char* text) { return course::mod_course_open_road(gt3r::IniDocument::parse(text)); };
+    CHECK(!open("[course]\nname = x\n").open && !open("[course]\nopen = no\n").open);
+    const course::CourseOpenRoad whole = open("[course]\nopen = yes\n"), part = open("[course]\nopen = Yes\nstart = 60\nfinish = 2400\n");
+    CHECK(whole.open && whole.start == -1 && whole.finish == -1);
+    CHECK(part.open && part.start == 60 && part.finish == 2400);
+    CHECK(throws([&] { open("[course]\nopen = maybe\n"); }));
+    CHECK(throws([&] { open("[course]\nstart = 60\n"); }));                          // (not an open road)
+    CHECK(throws([&] { open("[course]\nopen = yes\nstart = near\n"); }));
+    CHECK(throws([&] { open("[course]\nopen = yes\nstart = 500\nfinish = 400\n"); }));
 }
 
 TEST(course_recipe_small) {

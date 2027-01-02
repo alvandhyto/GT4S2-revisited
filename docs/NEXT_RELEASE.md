@@ -14,7 +14,8 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **Time of day**: race at dawn, morning, midday, evening, sunset, dusk, twilight or night, and let the clock run while you race with *Time speed*. Lamps and headlight beams come on after sunset. Courses made for evening or night keep their own light
 - **Mod cars' lights** come on at dusk and go off at dawn while the clock runs, on cars that come with a night model. Thanks to [JacobF9K00](https://github.com/JacobF9K00)
 - **Smarter drivers**: opponents that practice the course and then race on their own line, at four levels (Easy, Normal, Hard, Professional). They learn a new course while you are on the race's page, and the page shows how far they are, with a progress bar if you start early, and what they learned is kept for next time. Events from the Event creator can have them too (*Smarter drivers* on the event's page), and so can campaigns: one event, every event (*All races*), or as each player likes (**Settings → Views & replays**). Tarmac courses only
-- Both are off until you choose them, and both are based on [VeganPizza40](https://github.com/VeganPizza40)'s work in [GT3 Race Edition](https://github.com/VeganPizza40/GT3-Race-Edition). Thank you!
+- **Point-to-point races**: in a *Custom race*, set *Race* to *Point to point* and choose the start and the finish on a map of the track. Tracks that have a reverse version let you choose the direction too. The race's mini-map shows both places. These races set no lap or course records
+- Time of day and smarter drivers are off until you choose them, and both are based on [VeganPizza40](https://github.com/VeganPizza40)'s work in [GT3 Race Edition](https://github.com/VeganPizza40/GT3-Race-Edition). Thank you!
 
 ### Controls
 - **Steer with the left stick as a GT FORCE wheel**: the stick turns a steering wheel, and the car steers by the game's own rules for it. Turn it on in Controls (*Left stick steers as*), and set its sensitivity and how fast it turns. Each player has their own
@@ -26,6 +27,8 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 - **New car rules for the host**: minimum and maximum weight, drivetrain (RWD, FWD, AWD, 2WD, or by engine place: FR, FF, MR, RR) and the most front and rear downforce, under Race Rules > Car rules. Garage cars count with their parts and settings. Players on an older version do not see these rules, but the host's game still keeps a car that breaks them from starting
 
 ### Mods
+- **Point-to-point races in events and campaigns**: the Event creator and the campaign creator have the same choice for each race
+- **Hillclimbs**: a track mod can be an open road that starts in one place and ends in another, raced in one run (`open = yes`, see MODDING.md, "Open roads")
 - **Mod dealerships in campaigns**: the campaign creator can put every installed mod car at its dealer, or only the dealerships you choose (**Dealers → Mod dealerships**). Body kits are chosen on the dealer's page as in the normal game. Players need the same mods
 - **A mod's ZIP can be dropped on any R-Spec menu**, not only on Settings
 - **The Mods page counts a mod's courses**, and a mod's own page says where each one is in Arcade and Gran Turismo mode ("World Circuits, at the end")

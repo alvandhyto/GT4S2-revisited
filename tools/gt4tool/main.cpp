@@ -641,7 +641,7 @@ const Command kCommands[] = {
     {"modcar", "<disc> <mods folder | a mod's folder> [disc:<label> ...] (cmd_modcar.cpp)", 1, gt4r::tool::cmd_modcar},
     {"car-lamps", "<disc> <car label>: its lamps as a mod car's [lamps] section (cmd_carlamps.cpp)", 1, gt4r::tool::cmd_carlamps},
     {"cardb", "<disc> list | <label> [what] | --batch <what> <label>... (specs | curve | parts | events | all)", 1, gt4r::tool::cmd_cardb},
-    {"course-glb", "<disc> <course> <out.glb> [nomodels] [notextures]; course-import <course.glb> <out> takes no disc (cmd_course.cpp)", 2,
+    {"course-glb", "<disc> <course> <out.glb> [nomodels] [notextures]; course-import <course.glb> <out> [--open] takes no disc (cmd_course.cpp)", 2,
      gt4r::tool::cmd_course_glb},
     {"course-recipe", "<disc> <mod>/courses/<label>.ini <out>: the course file a recipe makes, its drivers' file as <out>.ad (cmd_course.cpp)", 2,
      gt4r::tool::cmd_course_recipe},

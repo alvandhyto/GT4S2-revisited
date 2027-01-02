@@ -330,12 +330,13 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(const gt3r::GlbDocument& glb, ByteSpan rn
         // (a lap: the length is the ring of the middles; otherwise a run whose length stays)
         double ring_sum = 0;
         for (size_t k = 0; k < was.size(); ++k) ring_sum += step(was[k].middle, was[(k + 1) % was.size()].middle);
-        const bool ring = was.empty() || std::fabs(ring_sum - road.length) <= 0.01 * std::max(1.0, ring_sum);
+        const bool ring = !opt.open && (was.empty() || std::fabs(ring_sum - road.length) <= 0.01 * std::max(1.0, ring_sum));
         std::array<float, 2> from{0, 0}, heading{0, 1};
         const std::vector<Runway::Place>& g = edit.grid ? *edit.grid : road.grid;
         if (!g.empty()) from = {g[0].pos.x, g[0].pos.z}, heading = {std::sin(g[0].heading), std::cos(g[0].heading)};
         const std::vector<LayoutCheckpointLine> order = layout_checkpoint_order(layout_checkpoint_lines(layer, fresh), ring, from, heading);
         const size_t n = order.size();
+        if (opt.open && n < 2) throw FormatError("layer \"layout\": an open road needs two checkpoint lines or more");
         std::vector<Runway::Checkpoint> cps;
         std::vector<bool> kept(n);
         for (size_t k = 0; k < n; ++k) {
@@ -372,6 +373,7 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(const gt3r::GlbDocument& glb, ByteSpan rn
         for (size_t k = 0; unchanged && k < cps.size(); ++k)
             unchanged = kept[k] && same(cps[k].left, was[k].left) && same(cps[k].middle, was[k].middle) && same(cps[k].right, was[k].right) &&
                         bits(cps[k].v) == bits(was[k].v);
+        if (opt.open && (cps.front().v != 0 || cps.back().v != road.length)) unchanged = false; // (a lap's road until now)
         if (!unchanged || fresh) {
             // Distances: measured along the middles (3D) from the first checkpoint that is where it was with its distance
             // (else the first with a distance; else the first, at 0).
@@ -380,8 +382,8 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(const gt3r::GlbDocument& glb, ByteSpan rn
                 if (kept[k] && std::isfinite(order[k].distance)) anchor = k;
             for (size_t k = 0; k < n && anchor == n; ++k)
                 if (std::isfinite(order[k].distance)) anchor = k;
-            const double at = anchor < n ? order[anchor].distance : 0;
-            anchor = anchor < n ? anchor : 0;
+            const double at = anchor < n && !opt.open ? order[anchor].distance : 0;
+            anchor = anchor < n && !opt.open ? anchor : 0;
             std::vector<double> along(n, 0);
             for (size_t k = 1; k < n; ++k) along[k] = along[k - 1] + step(cps[k - 1].middle, cps[k].middle);
             const double total = n ? along[n - 1] + (ring && n > 1 ? step(cps[n - 1].middle, cps[0].middle) : 0) : 0;
@@ -390,7 +392,8 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(const gt3r::GlbDocument& glb, ByteSpan rn
                 if (ring && total > 0) d = std::fmod(std::fmod(d, total) + total, total);
                 cps[k].v = float(d);
             }
-            edit.length = ring ? float(total) : road.length;
+            edit.length = ring || opt.open ? float(total) : road.length;
+            edit.open = opt.open;
             edit.checkpoints = std::move(cps);
             out.checkpoints = true;
         }
@@ -455,7 +458,7 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(const gt3r::GlbDocument& glb, ByteSpan rn
             }
             // Headings (and the radius of an arc whose ends moved): the direction the line arrives at each point.
             bool closed = false;
-            if (n >= 4) closed = std::hypot(double(pt_f(line.front(), 4)) - pt_f(line.back(), 4), double(pt_f(line.front(), 8)) - pt_f(line.back(), 8)) < 250.0;
+            if (n >= 4 && !opt.open) closed = std::hypot(double(pt_f(line.front(), 4)) - pt_f(line.back(), 4), double(pt_f(line.front(), 8)) - pt_f(line.back(), 8)) < 250.0;
             std::vector<bool> changed(n);
             for (size_t i = 0; i < n; ++i) changed[i] = moved[i] || (n > 1 && (i || closed) && moved[i ? i - 1 : n - 1]);
             // (in the file's frame: the heading h points (-sin h, cos h), and grows turning left)

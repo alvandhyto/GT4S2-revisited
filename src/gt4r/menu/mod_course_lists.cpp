@@ -80,7 +80,7 @@ Value course_entry(GameNatives& n, const ModCourse& c, const std::string& key, b
     if (c.height > 0) o->set("height", Value::number(c.height));
     else o->property("height", [rt, label = c.label] { return Value::number(course_road(*rt, label).height); });
     o->set("has_reverse", Value::integer(has_reverse));
-    o->set("can_splitbattle", Value::integer(c.cars >= 2));
+    o->set("can_splitbattle", Value::integer(c.cars >= 2 && !c.no_lap)); // (a split battle is laps)
     o->set("can_arcade", Value::integer(c.cars >= 2)); // (Arcade's single race needs an opponent)
     return object_value(o);
 }

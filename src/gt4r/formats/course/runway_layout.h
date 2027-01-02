@@ -39,6 +39,9 @@ struct Rnw4LayoutOptions {
     // Every object read as made anew in a 3D program (the `_GT3R_*` numbers and the places' extras ignored), so each
     // part is made by the rules alone.
     bool always_rebuilt = false;
+    // An open road (a hillclimb): the checkpoints go from the first place to the last and not back, 0 m at the first and the
+    // road's length at the last, whatever the road `rnw4` was.
+    bool open = false;
 };
 struct Rnw4LayoutFromGlb {
     Bytes rnw4, ad;

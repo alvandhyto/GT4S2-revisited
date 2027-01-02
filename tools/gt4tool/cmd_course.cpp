@@ -98,15 +98,16 @@ int cmd_course_recipe(Disc& disc, const std::vector<std::string>& a) {
 // The commands that take no disc; -1 when the arguments are none of them.
 int course_main(int argc, char** argv) {
     if (argc < 2 || std::strcmp(argv[1], "course-import") != 0) return -1;
-    if (argc != 4) {
-        std::fprintf(stderr, "usage: gt4tool course-import <course.glb> <out>\n");
+    const bool open = argc == 5 && std::strcmp(argv[4], "--open") == 0;
+    if (argc != 4 && !open) {
+        std::fprintf(stderr, "usage: gt4tool course-import <course.glb> <out> [--open]\n");
         return 2;
     }
     try {
         std::ifstream f(argv[2], std::ios::binary);
         if (!f) return std::fprintf(stderr, "error: cannot read %s\n", argv[2]), 1;
         const Bytes glb((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        const course::CourseGlbFiles out = course::import_course_glb_files(glb);
+        const course::CourseGlbFiles out = course::import_course_glb_files(glb, std::nullopt, open);
         if (!save(argv[3], out.course)) return std::fprintf(stderr, "error: cannot write %s\n", argv[3]), 1;
         std::printf("%s: %zu bytes\n", argv[3], out.course.size());
         if (out.drivers) {

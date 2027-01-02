@@ -765,6 +765,13 @@ void SpecDb::read_mod_courses(std::string_view list) {
                 } else if (!has_base) r[0x11] = 6;
             }
             if (r.size() > 0x11) c.surface = r[0x10], c.cars = r[0x11];
+            course::CourseOpenRoad open = course::mod_course_open_road(*ini);
+            if (open.open) {
+                // One way (+0x12 1), no drag strip (+0x13 below 2), no pits, so neither fuel nor tire wear (+0x14 0, as Las Vegas).
+                if (r.size() <= 0x14) throw FormatError("open: this disc's courses have no such setting");
+                r[0x12] = 1, r[0x13] = std::min<u8>(r[0x13], 1), r[0x14] = 0;
+                c.open_road = true, c.open_start = open.start, c.open_finish = open.finish;
+            }
             c.no_lap = r.size() > 0x12 && r[0x12] != 0;
             // (from the label, as a mod car's: a recording keeps its course by this number, whatever mods come and go)
             c.id = mod_row_id(c.label, "COURSE", 0);

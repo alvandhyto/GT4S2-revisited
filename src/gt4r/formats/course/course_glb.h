@@ -64,7 +64,9 @@ struct CourseGlbFiles {
     Bytes course;
     std::optional<Bytes> drivers;
 };
-CourseGlbFiles import_course_glb_files(ByteSpan glb, std::optional<ByteSpan> drivers = std::nullopt);
+// `open`: the layout is an open road's (Rnw4LayoutOptions::open); throws FormatError for a Prologue course's road, which has
+// no such layout.
+CourseGlbFiles import_course_glb_files(ByteSpan glb, std::optional<ByteSpan> drivers = std::nullopt, bool open = false);
 
 // The sections that name slot 1's models: its visibility lists (2, 3, 4, 7, 8) and the lamp glows' lists (29).
 std::vector<int> scenery_list_slots();

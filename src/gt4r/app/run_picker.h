@@ -43,6 +43,11 @@ struct RoadLine {
 std::string other_direction(App& app, const std::string& course);
 // Whether a race from point to point can be held there (the course has a road with a distance along it).
 bool can_run(App& app, const std::string& course);
+// Whether the course is a mod's open road (`open = yes`): every race on it is one run.
+bool open_road(App& app, const std::string& course);
+// The run a course starts with: an open road's own start and finish (its end less a run-off where its INI names none), else
+// the first half of the lap. Its start is -1 when the road cannot be read.
+RaceRun first_run(App& app, const std::string& course);
 // "1.24 km"
 std::string run_distance(float metres);
 

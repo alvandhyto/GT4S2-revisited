@@ -530,10 +530,13 @@ Bytes rnw4_build(ByteSpan d, const RoadMesh& road, Rnw4BuildReport* report, cons
                     x0 = std::min(x0, double(pos[v][0])), x1 = std::max(x1, double(pos[v][0]));
                     z0 = std::min(z0, double(pos[v][2])), z1 = std::max(z1, double(pos[v][2]));
                 }
-                for (size_t k = 0; k < ncp; ++k) {
+                const bool open = new_checkpoints && layout->open;
+                for (size_t k = 0; k + (open ? 1 : 0) < ncp; ++k) {
                     const auto& b = stretch_box[k];
                     if (x1 < b[0] || b[2] < x0 || z1 < b[1] || b[3] < z0 || !overlap(stretch[k], tp)) continue;
-                    s.insert(u16((k + ncp - 1) % ncp)), s.insert(u16(k)), s.insert(u16((k + 1) % ncp));
+                    s.insert(u16(k));
+                    if (!open || k > 0) s.insert(u16((k + ncp - 1) % ncp));
+                    if (!open || k + 2 < ncp) s.insert(u16((k + 1) % ncp));
                 }
             }
         }

@@ -214,6 +214,8 @@ public:
         bool rival = false;
     };
     void draw_map_on_screen(float x, float y, float k, std::span<const Mark> marks, float opacity);
+    // Ours: a point-to-point race's start (green) and finish (chequered) on every course map, at course places.
+    void set_run_marks(Mark start, Mark finish);
     // The Race Monitor's tire panel (its movie's external "tire", 0x3D7EAC): the tire diagram at (x0 + 12, y0 + 10) of the
     // external's box and the fuel gauge at (x0 + 60, y0 + 44), both from their top left, at the external's opacity; the
     // diagram's tires black while the race wears none, the gauge at a quarter of it while no fuel is counted (0x354E38).

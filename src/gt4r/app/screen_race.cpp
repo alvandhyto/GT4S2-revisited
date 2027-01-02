@@ -34,6 +34,7 @@
 #include "gt4r/app/grid_rows.h"
 #include "gt4r/app/options_tiles.h"
 #include "gt4r/app/replay_picture.h"
+#include "gt4r/app/run_picker.h"
 #include "gt4r/app/race_common.h"
 #include "gt4r/app/race_hud.h"
 #include "app/overlay_draw.h"
@@ -1018,11 +1019,18 @@ FuelUsageSetting race_fuel_usage(App& app, const Setup& setup, const std::string
 // The current race's start and finish where it is from point to point: the mod event race's own, else the Quick race's. Never
 // online, nor on a saved replay (its record has them).
 std::array<float, 2> race_run(App& app, const Setup& setup, const std::string& race_code) {
-    if (setup.world_record || setup.online || setup.rail || setup.conductor != race::Conductor::Other || setup.solo || free_run(setup.sequence)) return {-1, -1};
+    if (setup.world_record || setup.online || setup.rail || setup.conductor != race::Conductor::Other) return {-1, -1};
+    // (an open road's own run, alone too; not in a practice, which has no finish)
+    const auto own = [&]() -> std::array<float, 2> {
+        if (free_practice(setup) || !open_road(app, setup.course)) return {-1, -1};
+        const RaceRun run = first_run(app, setup.course);
+        return {run.start, run.finish};
+    };
+    if (setup.solo || free_run(setup.sequence)) return own();
     std::array<float, 2> run = {setup.run_start, setup.run_finish};
     if (!race_code.empty() && app.db())
         if (const db::ModRaceRules* r = app.db()->mod_events().rules(race_code); r && r->run_start >= 0) run = {r->run_start, r->run_finish};
-    if (!(run[0] >= 0 && run[0] <= 1 && run[1] >= 0 && run[1] <= 1) || run[0] == run[1]) return {-1, -1};
+    if (!(run[0] >= 0 && run[0] <= 1 && run[1] >= 0 && run[1] <= 1) || run[0] == run[1]) return own();
     return run;
 }
 
@@ -10557,6 +10565,12 @@ private:
             if (setup_.bspec) spectator_ = true;
             hud_ = std::make_unique<RaceHud>(app, race_->course().section(course::kSlotMiniMap));
             if (hud_->ready()) hud_->use_mod_hud(app.chosen_mod_hud(), app.mods_generation()); // (its pictures read here, not in the race)
+            if (const WorldSetup& w = race_->world().setup(); w.point_to_point())
+                if (const RoadLine line = RoadLine::read(app, setup_.course); line.valid()) {
+                    const race::StartRace& s = race_->world().start_race(); // (metres, as the race has them)
+                    const RoadLine::Point a = line.place(s.run_start / line.length_m), b = line.place(s.run_finish / line.length_m);
+                    hud_->set_run_marks({a.wx, a.wz}, {b.wx, b.wz});
+                }
             prologue_hud_.reset();
             if (!hud_->ready()) { // (Prologue's display)
                 auto p = std::make_unique<PrologueHud>(app, race_->course().section(course::kSlotMiniMap));

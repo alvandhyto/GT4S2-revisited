@@ -294,7 +294,7 @@ static std::optional<Bytes> plain_scenery_from_glb(const gt3r::GlbDocument& glb,
 
 Bytes import_course_glb(ByteSpan glb) { return import_course_glb_files(glb).course; }
 
-CourseGlbFiles import_course_glb_files(ByteSpan file, std::optional<ByteSpan> drivers) {
+CourseGlbFiles import_course_glb_files(ByteSpan file, std::optional<ByteSpan> drivers, bool open) {
     const gt3r::GlbDocument glb(file);
     auto blobs = glb.blobs();
     if (blobs.empty() || blobs[0].first != "table") throw FormatError("course .glb: it holds no course's sections");
@@ -316,10 +316,11 @@ CourseGlbFiles import_course_glb_files(ByteSpan file, std::optional<ByteSpan> dr
     // The road (RNW4 in slot 55, or GTRW in slot 28 on Prologue's courses): its layer, then its layout.
     bool rnw4 = false;
     for (const auto& [slot, bytes] : sections) rnw4 |= slot == kSlotRunway && Runway::is_runway(bytes);
+    if (open && !rnw4) throw FormatError("course .glb: an open road needs a Gran Turismo 4 road (RNW4)");
     for (auto& [slot, bytes] : sections) {
         if (rnw4 && slot == kSlotRunway) {
             bytes = road_from_glb(glb, bytes);
-            Rnw4LayoutFromGlb l = rnw4_layout_from_glb(glb, bytes, ad ? ByteSpan(*ad) : ByteSpan());
+            Rnw4LayoutFromGlb l = rnw4_layout_from_glb(glb, bytes, ad ? ByteSpan(*ad) : ByteSpan(), {.open = open});
             bytes = std::move(l.rnw4);
             if (ad) ad = std::move(l.ad);
         } else if (!rnw4 && slot == kSlotRoadGtrw && is_gtrw(bytes)) {

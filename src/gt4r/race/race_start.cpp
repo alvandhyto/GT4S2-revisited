@@ -1,6 +1,7 @@
 #include "gt4r/race/race_start.h"
 
 #include "gt4r/race/race_flow.h"
+#include "gt4r/sim/start_grid.h"
 
 #include "base/ee_math.h"
 

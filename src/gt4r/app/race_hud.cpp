@@ -339,6 +339,9 @@ struct RaceHud::Impl {
     void draw_status(const HudState& s, float sx, float sy);
     void draw_targets(const HudState& s);
     void draw_tires(const HudState& s, const DisplayPlace& place);
+    std::optional<std::array<Mark, 2>> run_marks; // (set_run_marks)
+    // On the map drawn at `at`, `k` a picture pixel; `screen`: in the window's pixels, not the display's units.
+    void draw_run_marks(const DisplayRect& at, float k, float opacity, bool screen = false);
     void draw_map(const HudState& s, const DisplayRect* box = nullptr); // (`box`: fitted into it, in place of the disc's place)
     // The chase panel's rectangle (L, R, C its middle, B its bottom) in its forms: the whole picture's and a stacked half's, or
     // one of two side by side (its parts tied to no side of the screen).
@@ -1658,6 +1661,32 @@ void RaceHud::Impl::draw_words(const HudState& s) {
     }
 }
 
+void RaceHud::set_run_marks(Mark start, Mark finish) { impl_->run_marks = {start, finish}; }
+
+void RaceHud::Impl::draw_run_marks(const DisplayRect& at, float k, float opacity, bool screen) {
+    if (!run_marks) return;
+    const auto box = [&](float x, float y, float w, float h, u8 red, u8 green, u8 blue) {
+        if (!screen) return fill({x, y, w, h}, red, green, blue, opacity);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, red, green, blue, u8(255 * std::clamp(opacity, 0.0f, 1.0f)));
+        const SDL_FRect d{x, y, w, h};
+        SDL_RenderFillRect(r, &d);
+    };
+    for (int i = 0; i < 2; ++i) {
+        const Mark& m = (*run_marks)[size_t(i)];
+        float mx, my;
+        map.map(m.x, m.z, mx, my);
+        const float x = at.x + mx * k, y = at.y + my * k, s = screen ? 3.5f * k : std::max(2.5f, 3.5f * k), edge = s * 0.3f;
+        box(x - s - edge, y - s - edge, 2 * (s + edge), 2 * (s + edge), 0, 0, 0);
+        if (i == 0) box(x - s, y - s, 2 * s, 2 * s, 60, 220, 90);
+        else
+            for (int q = 0; q < 4; ++q) {
+                const u8 c = q == 0 || q == 3 ? 255 : 20;
+                box(x - s + float(q % 2) * s, y - s + float(q / 2) * s, s, s, c, c, c);
+            }
+    }
+}
+
 // The course map with the cars on it; it neither turns nor scrolls.
 void RaceHud::Impl::draw_map(const HudState& s, const DisplayRect* box) {
     const DisplayPlace* p = cur->find(element::kMap);
@@ -1679,6 +1708,7 @@ void RaceHud::Impl::draw_map(const HudState& s, const DisplayRect* box) {
     SDL_SetTextureAlphaMod(map_texture, u8(255 * std::clamp(s.opacity, 0.0f, 1.0f)));
     const SDL_FRect dst = to_ui(at);
     SDL_RenderTexture(r, map_texture, nullptr, &dst); // (the map at its place: the cars are placed on it)
+    draw_run_marks(at, k, s.opacity);
     for (size_t i = 1; i < s.cars.size(); ++i) marker(lettered ? letter(i) : rival, s.cars[i], kNeutral, s.opacity);
     if (lettered) {
         marker(letter(0), s.cars[0], 0x805EA8F2u, s.opacity);
@@ -1698,6 +1728,7 @@ void RaceHud::draw_map_on_screen(float x, float y, float k, std::span<const Mark
     SDL_SetTextureAlphaMod(m.map_texture, u8(255 * std::clamp(opacity, 0.0f, 1.0f)));
     const SDL_FRect dst{x, y, w * k, h * k};
     SDL_RenderTexture(m.r, m.map_texture, nullptr, &dst); // (at its place: the cars are placed on it)
+    m.draw_run_marks({x, y, w * k, h * k}, k, opacity, true);
     for (const Mark& mk : marks) {
         const Impl::Picture& pic = m.picture(mk.rival ? "point_rival" : "point_target");
         if (!pic.texture) continue;
@@ -1753,6 +1784,7 @@ void RaceHud::draw_map_box(float x0, float y0, float w, float h, std::span<const
     SDL_SetTextureAlphaMod(m.map_texture, u8(255 * std::clamp(opacity, 0.0f, 1.0f)));
     const SDL_FRect dst = to_ui(at);
     SDL_RenderTexture(m.r, m.map_texture, nullptr, &dst); // (at its place: the cars are placed on it)
+    m.draw_run_marks(at, k, opacity);
     // In a large field, reserve space for the followed car first. Use a dot when another
     // label would overlap it or a neighbor, especially while the pack is still on the grid.
     if (cars.size() > race::MonitorRows::kCount) {

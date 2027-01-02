@@ -1672,6 +1672,34 @@ TEST(race_flow_goal_ends_a_race_without_a_lap) {
     }
 }
 
+// A race from point to point (ours): each car ends where its own distance from the start passes the run's length, over the line
+// too, and no lap is counted.
+TEST(race_flow_point_to_point) {
+    struct Run { float start, finish; };
+    for (const Run run : {Run{0.2f, 0.7f}, Run{0.8f, 0.3f}}) {
+        Field f({2.5f, 2.0f}, 0);
+        for (size_t i = 0; i < 2; ++i) f.at[i] = run.start * kLap - 5 - 5 * float(i), f.publish(i);
+        race::FlowSetup s;
+        s.start = race::StartType::None, s.laps = 3, s.lap_length = kLap, s.no_lap = true;
+        s.run_start = run.start * kLap, s.run_finish = run.finish * kLap;
+        CHECK(s.point_to_point() && std::fabs(s.run_length() - 0.5f * kLap) < 0.1f);
+        race::RaceFlow flow(s, f.cars);
+        CHECK(flow.place(0) == 1 && flow.place(1) == 2);
+        int ticks = 0;
+        for (; ticks < 4000 && !flow.car(0).finished; ++ticks) f.step(), flow.step(f.cars);
+        CHECK(flow.car(0).finished && !flow.car(1).finished);
+        CHECK(std::fabs(f.at[0] - (run.start + 0.5f) * kLap) <= 2.6f);
+        for (int i = 0; i < 4000 && !flow.car(1).finished; ++i) f.step(), flow.step(f.cars);
+        CHECK(flow.car(1).finished && flow.place(0) == 1 && flow.place(1) == 2);
+        CHECK(flow.run_ms(0) > 0 && flow.run_ms(1) > flow.run_ms(0));
+    }
+    // Without the run the same field races its laps.
+    race::FlowSetup s;
+    s.lap_length = kLap;
+    CHECK(!s.point_to_point());
+    CHECK(race::run_offset(10, kLap - 10, kLap) == 20 && race::run_offset(kLap - 10, 10, kLap) == -20);
+}
+
 TEST(race_middle_message_fades) {
     for (int hz : {50, 60}) {
         const auto digit = [hz](int n, int step) {

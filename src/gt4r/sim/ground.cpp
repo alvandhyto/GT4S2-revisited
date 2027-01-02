@@ -329,6 +329,7 @@ bool RoadGround::distance_along(const Vec3& p, float& v, int* hint) const {
         const float off = std::fabs(side_i + (side_j - side_i) * t); // (the checkpoints' heights are not the road's)
         if (off >= best) return;
         float vj = d.v;
+        if (vj < c.v && c.v >= r.length) return; // (an open road: nothing from its end to its start)
         if (vj < c.v) vj += r.length; // the pair across the lap's end
         best = off, found = true;
         v = c.v + (vj - c.v) * t;

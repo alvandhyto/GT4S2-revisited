@@ -77,6 +77,7 @@ struct Rnw4Layout {
     // of the lap.
     std::optional<std::vector<Runway::Checkpoint>> checkpoints;
     float length = 0;
+    bool open = false; // an open road's checkpoints: no stretch from the last back to the first
     // The places of the sections (+0x0A grid, +0x0E staff), as many as the road has; empty: as they are.
     struct SectionPlaces {
         std::vector<Runway::Place> grid, staff;

@@ -338,7 +338,7 @@ void Creator::event_pages(Panel& p) {
         const auto& original = document(file);
         const auto length = race_length(*e, base, index);
         const bool timed = length.minutes > 0;
-        const bool run = round.section;
+        const bool run = round.section, open = open_road(app_, round.course);
         // (`chosen` none: laps again; the event's own file may hold a run, which "false" puts aside)
         const auto set_run = [this, file, section, disc = base != nullptr, course = round.course](const std::optional<RaceRun>& chosen) {
             auto doc = draft_->open(file);
@@ -360,14 +360,17 @@ void Creator::event_pages(Panel& p) {
             write(file, doc);
         };
         if (run || can_run(app_, round.course))
-            button(r, "Race", run ? "Point to point" : "Laps", run ? "Race laps instead" : "Race from one point of the track to another",
-                   [set_run, run, course = round.course] { set_run(run ? std::nullopt : std::optional(RaceRun{course, 0, .5f})); });
+            button(r, "Race", run ? "Point to point" : open ? "Whole road" : "Laps", !run ? "Race from one point of the track to another" : open ? "Race the whole road instead" : "Race laps instead",
+                   [this, set_run, run, course = round.course] {
+                if (run) return set_run(std::nullopt);
+                if (const RaceRun first = first_run(app_, course); first.start >= 0) set_run(first);
+            });
         if (run)
             button(r, "Start and finish", run_distance(length.run_m), "Choose them on the map",
                    [this, set_run, name = course_name(round.course), now = RaceRun{round.course, float(round.section_start), float(round.section_finish)}] {
                 app_.push(make_run_picker(app_, "Campaign editor", name, now, [set_run](const RaceRun& chosen) { set_run(chosen); }));
             });
-        else button(r, timed ? "Time limit" : "Laps", timed ? std::to_string(length.minutes) + " min" : std::to_string(length.laps),
+        else if (!open) button(r, timed ? "Time limit" : "Laps", timed ? std::to_string(length.minutes) + " min" : std::to_string(length.laps),
                timed ? "Change the time limit in minutes" : "Change the lap count", [this, file, section, length, timed] {
             number(timed ? "Time limit in minutes" : "Laps", timed ? length.minutes : length.laps, 1,
                    timed ? gt3r::data::kModEventMaxTimeLimit : 99, [this, file, section, timed](int value) {

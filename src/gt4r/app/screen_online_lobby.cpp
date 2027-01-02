@@ -385,11 +385,12 @@ private:
         set_courses(std::move(courses));
     }
 
-    // The mods' courses not in the list yet, at its end (the places before keep their numbers).
+    // The mods' courses not in the list yet, at its end (the places before keep their numbers). Not the open roads: a lobby's
+    // races are laps.
     void add_mod_courses(std::vector<gt3r::LobbyCourse>& courses) {
         courses_mods_ = app_.mods_generation();
         for (const db::SpecDb::ModCourse& c : app_.db()->mod_courses())
-            if (c.loaded() && c.cars >= 2 && app_.vfs()->exists("crs/" + c.label) &&
+            if (c.loaded() && !c.no_lap && c.cars >= 2 && app_.vfs()->exists("crs/" + c.label) &&
                 std::none_of(courses.begin(), courses.end(), [&](const gt3r::LobbyCourse& have) { return have.label == c.label; }))
                 courses.push_back({c.label, can_show(c.name) && !c.name.empty() ? c.name : c.label});
     }
