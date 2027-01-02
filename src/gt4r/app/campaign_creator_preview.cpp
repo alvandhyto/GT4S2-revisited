@@ -255,8 +255,8 @@ void Creator::Details::event() {
         fact("Event", e->title(*editor.catalog_));
         fact("Race", std::to_string(i + 1) + " of " + std::to_string(e->rounds.size()));
         if (panel.page != Page::Round) {
-            const auto length = race_length(*e, base, i);
-            fact("Campaign", length.minutes ? std::to_string(length.minutes) + " min" : count(length.laps, "lap", "laps"));
+            const auto length = editor.race_length(*e, base, i);
+            fact("Campaign", length.run_m > 0 ? run_distance(length.run_m) + " point to point" : length.minutes ? std::to_string(length.minutes) + " min" : count(length.laps, "lap", "laps"));
         }
         if (base && i < base->rounds.size()) {
             const auto& original = base->rounds[i];
@@ -284,8 +284,8 @@ void Creator::Details::event() {
             heading("Race order");
             for (size_t j = 0; j < e->def.races.size(); ++j) {
                 const auto& r = e->def.races[j];
-                const auto [laps, minutes] = race_length(*e, base, j);
-                fact(std::to_string(j + 1) + ". " + editor.course_name(r.course), minutes ? std::to_string(minutes) + " min" : count(laps, "lap", "laps"));
+                const auto [laps, minutes, run] = editor.race_length(*e, base, j);
+                fact(std::to_string(j + 1) + ". " + editor.course_name(r.course), run > 0 ? run_distance(run) + " point to point" : minutes ? std::to_string(minutes) + " min" : count(laps, "lap", "laps"));
             }
         }
     }

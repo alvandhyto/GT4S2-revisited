@@ -35,6 +35,7 @@
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/app/race_common.h"
+#include "gt4r/app/run_picker.h"
 #include "gt4r/app/text_field.h"
 
 #include "app/opponent_grid.h"
@@ -166,6 +167,8 @@ struct CustomRace {
     std::string name; // a saved race's ("" : not saved)
     std::string course;
     int laps = 2, place = -1; // the player's start place (0 the front; -1 the back)
+    float run_start = -1, run_finish = -1; // a point-to-point race: shares of the course from its start line (-1: laps)
+    bool point_to_point() const { return run_start >= 0 && run_finish >= 0; }
     DayChoice day;
     SmartChoice smart;
     PickedCar car;
@@ -187,6 +190,10 @@ struct CustomRace {
         const auto get = [&](const char* k) { return cfg.get(section, k).value_or(""); };
         name = get("name"), course = get("course");
         if (const std::string v = get("laps"); !v.empty()) laps = std::clamp(std::atoi(v.c_str()), 1, kMaxLaps);
+        if (const std::string v = get("run"); !v.empty()) {
+            float a = -1, b = -1;
+            if (std::sscanf(v.c_str(), "%f:%f", &a, &b) == 2 && a >= 0 && a < 1 && b >= 0 && b < 1 && a != b) run_start = a, run_finish = b;
+        }
         if (const std::string v = get("place"); !v.empty()) place = std::atoi(v.c_str());
         day = DayChoice::parse(get("time"), get("time_speed"));
         smart = SmartChoice::parse(get("smart"));
@@ -201,6 +208,11 @@ struct CustomRace {
     }
     void write(gt3r::IniDocument& cfg, const std::string& section) const {
         cfg.set(section, "name", name), cfg.set(section, "course", course), cfg.set(section, "laps", std::to_string(laps));
+        if (point_to_point()) {
+            char run[48];
+            std::snprintf(run, sizeof run, "%.7f:%.7f", double(run_start), double(run_finish));
+            cfg.set(section, "run", run);
+        } else cfg.remove(section, "run");
         cfg.set(section, "time", day.time_text()), cfg.set(section, "time_speed", day.speed_text());
         cfg.set(section, "smart", SmartChoice::key(smart.choice)), cfg.set(section, "models", std::to_string(models));
         cfg.set(section, "place", std::to_string(place)), cfg.set(section, "car", car.label + ":" + std::to_string(car.paint));
@@ -394,7 +406,7 @@ public:
             const CustomRace& setup = *preview.setup;
             line(course_name(setup.course), true);
             line(cars_->name(setup.car.label));
-            line(std::to_string(setup.laps) + (setup.laps == 1 ? " lap" : " laps"));
+            line(setup.point_to_point() ? std::string("Point to point") : std::to_string(setup.laps) + (setup.laps == 1 ? " lap" : " laps"));
             if (setup.chosen) {
                 const int count = int(setup.opponents.size()) + 1;
                 line(count == 1 ? "Solo" : "Grid position   " + std::to_string(setup.grid_slots().front() + 1) + " of " + std::to_string(count));
@@ -773,6 +785,15 @@ private:
         }
         return start_available_;
     }
+    // (rows are rebuilt on every frame: each course is looked up once)
+    bool can_run_here(const std::string& course) {
+        if (course != run_course_) run_course_ = course, run_possible_ = can_run(app_, course);
+        return run_possible_;
+    }
+    const RoadLine& run_line() {
+        if (custom_.course != line_course_) line_course_ = custom_.course, run_line_ = RoadLine::read(app_, line_course_);
+        return run_line_;
+    }
     bool can_choose_start(const QuickEvent& e) {
         return (e.kind == Kind::Event || e.kind == Kind::Arcade) && can_choose_start(e.course);
     }
@@ -867,13 +888,29 @@ private:
         r.action("Course", course_name(custom_.course), "Courses", [this] {
             go_ = [this] { open_courses(custom_.course, true); };
         });
-        {
+        const bool run = custom_.point_to_point();
+        if (run || can_run_here(custom_.course))
+            r.choice("Race", {"Laps", "Point to point"}, run ? 1 : 0, [this](size_t i) {
+                if (i == 1) custom_.run_start = 0, custom_.run_finish = .5f;
+                else custom_.run_start = custom_.run_finish = -1;
+                keep_custom();
+            });
+        if (run)
+            r.action("Start and finish", run_distance(run_line().run_m(custom_.run_start, custom_.run_finish)), "choose them on the map", [this] {
+                go_ = [this] {
+                    app_.push(make_run_picker(app_, "Custom race", course_name(custom_.course), {custom_.course, custom_.run_start, custom_.run_finish}, [this](const RaceRun& chosen) {
+                        custom_.course = chosen.course, custom_.run_start = chosen.start, custom_.run_finish = chosen.finish;
+                        fit_field(), keep_custom();
+                    }));
+                };
+            });
+        else {
             std::vector<std::string> laps;
             for (int n = 1; n <= kMaxLaps; ++n) laps.push_back(std::to_string(n));
             r.choice("Laps", laps, size_t(std::clamp(custom_.laps, 1, kMaxLaps) - 1), [this](size_t i) { custom_.laps = int(i) + 1, keep_custom(); });
         }
         day_rows(r, custom_.course, custom_.day, [this](DayChoice d) { custom_.day = d, keep_custom(); });
-        if (can_choose_start(custom_.course))
+        if (!run && can_choose_start(custom_.course))
             r.choice("Start type", {"Default", "Standing", "Rolling"}, size_t(custom_.start),
                      [this](size_t i) { custom_.start = race::StartChoice(i), keep_custom(); });
         r.action("Your car", cars_->name(custom_.car.label) + ", " + paint_name(custom_.car), "choose another", [this] {
@@ -995,7 +1032,8 @@ private:
             menu::GameState& g = rt->game();
             menu::RaceRequest& q = g.race;
             q = menu::RaceRequest{};
-            q.sequence = "single_race", q.race = "sample_entry_6", q.course = custom_.course, q.laps = std::clamp(custom_.laps, 1, kMaxLaps);
+            q.sequence = "single_race", q.race = "sample_entry_6", q.course = custom_.course, q.laps = custom_.point_to_point() ? 1 : std::clamp(custom_.laps, 1, kMaxLaps);
+            q.run_start = custom_.run_start, q.run_finish = custom_.run_finish;
             q.car = custom_.car.label, q.paint = custom_.car.paint, q.manual = manual_ ? 1 : 0, q.garage_slot = -1;
             q.assist_asm = g.option_int("assist_asm", 0), q.assist_tcs = g.option_int("assist_tcs", 0);
             const int n = std::min(int(custom_.opponents.size()), kMaxOpponents);
@@ -1024,7 +1062,7 @@ private:
             s.menus = rt.get(), s.sequence = "single_race";
             custom_.place = std::min(custom_.place, n);
             s.grid_slots = custom_.grid_slots();
-            if (can_choose_start(custom_.course)) s.start_choice = custom_.start;
+            if (!custom_.point_to_point() && can_choose_start(custom_.course)) s.start_choice = custom_.start;
             s.tire_wear = custom_.tire_wear;
             s.fuel_usage = custom_.fuel_usage;
             s.quick_race = true;
@@ -1070,6 +1108,11 @@ private:
         if (result == CoursePicker::Result::Cancelled) return pages_.pop_back();
         const auto& label = course_list_[size_t(picker_.course())].label;
         if (pages_[pages_.size() - 2].kind == Page::Custom) {
+            // (the points were places on the other track)
+            if (custom_.point_to_point() && custom_.course != label) {
+                const bool run = can_run_here(label);
+                custom_.run_start = run ? 0 : -1, custom_.run_finish = run ? .5f : -1;
+            }
             custom_.course = label;
             fit_field();
             keep_custom();
@@ -1264,6 +1307,7 @@ private:
         if (!env) return;
         std::string page, save_name;
         std::optional<race::StartChoice> start;
+        float points[2] = {-1, -1}; // points=<start>:<finish>, a custom race from point to point
         bool fill = false, day_given = false, smart_given = false, wear_given = false, fuel_given = false;
         for (std::string_view kv : gt3r::split(env, ',')) {
             const size_t eq = kv.find('=');
@@ -1286,6 +1330,7 @@ private:
             else if (k == "time") day_.time = race::TimeOfDay::time_index(v), day_given = true;
             else if (k == "time_speed") day_.speed = race::TimeOfDay::speed_index(std::atoi(v.c_str())), day_given = true;
             else if (k == "smart") smart_ = SmartChoice::parse(v), smart_given = true;
+            else if (k == "points") std::sscanf(v.c_str(), "%f:%f", &points[0], &points[1]);
             else if (k == "run") free_run_ = v == "free";
             else if (k == "opponents") alone_ = v == "none";
             else if (k == "start_type") start = race::start_choice(v);
@@ -1323,6 +1368,7 @@ private:
             if (start) custom_.start = *start;
             const int laps = laps_;
             if (laps > 0) custom_.laps = laps;
+            if (points[0] >= 0 && points[1] >= 0) custom_.run_start = points[0], custom_.run_finish = points[1];
             if (day_given) custom_.day = day_;
             if (smart_given) custom_.smart = smart_;
             if (cars_->find(car_.label) && SDL_getenv("GT4R_QUICKRACE") && std::string(SDL_getenv("GT4R_QUICKRACE")).find("car=") != std::string::npos) custom_.car = car_;
@@ -1356,6 +1402,9 @@ private:
     bool alone_ = false; // a Gran Turismo mode event's race without its opponents ([quickrace] opponents = none)
     std::string start_course_;
     bool start_available_ = false;
+    std::string run_course_, line_course_; // the courses can_run_here and run_line last read
+    bool run_possible_ = false;
+    RoadLine run_line_;
     race::StartChoice start_ = race::StartChoice::Default;
     TireWearSetting wear_ = TireWearSetting::Default; // Event and Arcade setup ([quickrace] tire_wear)
     FuelUsageSetting fuel_usage_ = FuelUsageSetting::Default; // Event and Arcade setup ([quickrace] fuel_usage)

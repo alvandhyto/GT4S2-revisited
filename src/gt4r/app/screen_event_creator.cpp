@@ -25,6 +25,7 @@
 #include "gt4r/app/lobby_side.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
+#include "gt4r/app/run_picker.h"
 #include "gt4r/app/text_field.h"
 
 #include "base/file.h"
@@ -376,6 +377,12 @@ private:
         return 0;
     }
 
+    // A course's road, read once; empty where no race from point to point can be held.
+    const RoadLine& run_line(const std::string& course) {
+        const auto [it, added] = run_lines_.try_emplace(course);
+        if (added && can_run(app_, course)) it->second = RoadLine::read(app_, course);
+        return it->second;
+    }
     std::string course_name(const std::string& label) const {
         for (const auto& [l, n, grid] : courses_)
             if (l == label) return n;
@@ -571,7 +578,8 @@ private:
             const ModEventRace& race = ed_.races[k];
             const bool own = !ed_.championship && !race.opponents.empty();
             const auto minutes = ed_.limits.time_limit(k);
-            const auto length = minutes ? std::to_string(minutes) + " min" : count_of(size_t(race.laps), "lap", "laps");
+            const auto length = race.section ? run_distance(run_line(race.course).run_m(race.section_start, race.section_finish)) + " point to point"
+                              : minutes ? std::to_string(minutes) + " min" : count_of(size_t(race.laps), "lap", "laps");
             r.action("Race " + std::to_string(k + 1), course_name(race.course) + ", " + length + (own ? ", custom lineup" : ""),
                      "Edit track, race length and opponents", [this, k] { open(Page::Race, int(k)); });
         }
@@ -606,13 +614,36 @@ private:
                 app_.push(make_course_picker(app_, "Event creator", courses_, ed_.races[size_t(k)].course,
                     [this, k](const std::string& course) {
                         if (k >= 0 && k < int(ed_.races.size()) && ed_.races[size_t(k)].course != course) {
-                            ed_.races[size_t(k)].course = course;
+                            ModEventRace& race = ed_.races[size_t(k)];
+                            race.course = course;
+                            // (the points were places on the other track)
+                            if (race.section) race.section = can_run(app_, course), race.section_start = 0, race.section_finish = .5f;
                             dirty_ = true;
                         }
                     }));
             };
         });
-        {
+        if (race.section || run_line(race.course).valid())
+            r.choice("Race", {"Laps", "Point to point"}, race.section ? 1 : 0, [&race, this, k](size_t i) {
+                race.section = i == 1, dirty_ = true;
+                if (!race.section) return;
+                race.section_start = 0, race.section_finish = .5f;
+                if (size_t(k) < ed_.limits.time_limits.size()) ed_.limits.time_limits[size_t(k)] = 0;
+            });
+        if (race.section)
+            r.action("Start and finish", run_distance(run_line(race.course).run_m(race.section_start, race.section_finish)), "Choose them on the map", [this, k] {
+                go_ = [this, k] {
+                    const ModEventRace& now = ed_.races[size_t(k)];
+                    app_.push(make_run_picker(app_, "Event creator", course_name(now.course), {now.course, float(now.section_start), float(now.section_finish)},
+                        [this, k](const RaceRun& chosen) {
+                            if (k < 0 || k >= int(ed_.races.size())) return;
+                            ModEventRace& race = ed_.races[size_t(k)];
+                            race.course = chosen.course, race.section_start = chosen.start, race.section_finish = chosen.finish;
+                            dirty_ = true;
+                        }));
+                };
+            });
+        else {
             // Its length: a number of laps, or a time limit (the race then runs until the time is over, as the disc's timed
             // endurance races).
             const int now = ed_.limits.time_limit(size_t(k));
@@ -647,7 +678,7 @@ private:
             for (int n = 1; n <= most; ++n) counts.push_back(count_of(size_t(n), "car", "cars"));
             r.choice("Opponents per race", counts, size_t(now - 1), [&race, this](size_t i) { race.cars = int(i) + 1, dirty_ = true; });
         }
-        r.choice("Start", {"Track default", "Standing", "Rolling"}, size_t(std::clamp(race.start, -1, 1) + 1),
+        if (!race.section) r.choice("Start", {"Track default", "Standing", "Rolling"}, size_t(std::clamp(race.start, -1, 1) + 1),
                  [&race, this](size_t i) { race.start = int(i) - 1, dirty_ = true; });
         {
             // (choosing a tire wear scale clears the race's tire_wear key)
@@ -1070,6 +1101,7 @@ private:
             if (p.race >= 0 && p.race < int(ed_.races.size())) {
                 const ModEventRace& r = ed_.races[size_t(p.race)];
                 l.side = course_name(r.course);
+                if (r.section) add("Point to point, " + run_distance(run_line(r.course).run_m(r.section_start, r.section_finish)) + ".");
                 add("Room for " + count_of(size_t(db::mod_race_opponent_room(ed_.championship)), "opponent", "opponents") + " here.");
                 std::string cars;
                 for (const ModEventCar& c : race_pool(r)) cars += (cars.empty() ? "" : ", ") + entry_name(c);
@@ -1190,6 +1222,7 @@ private:
             if (!course_preview_) course_preview_ = std::make_unique<CoursePicker>(app);
             if (course_preview_->draw_preview(r.course, {x, y, w, w * .49f})) y += w * .49f + 8;
             line(course_name(r.course), colors::kAccent);
+            if (r.section) line("Point to point, " + run_distance(run_line(r.course).run_m(r.section_start, r.section_finish)), colors::kDim);
             const auto& opponents = race_pool(r);
             line(count_of(size_t(racing_you(r)), "opponent", "opponents") + " per race", colors::kDim);
             y += 6;
@@ -1460,6 +1493,7 @@ private:
     gt3r::PickerFilter car_filter_;
     std::unique_ptr<TurningCar> car_preview_;
     std::unique_ptr<CoursePicker> course_preview_;
+    std::map<std::string, RoadLine> run_lines_; // (run_line)
     std::unique_ptr<DiscPicture> disc_picture_;
     std::string disc_banner_;
     std::vector<gt3r::PickerCourse> courses_;

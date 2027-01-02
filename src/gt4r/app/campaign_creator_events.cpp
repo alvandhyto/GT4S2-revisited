@@ -229,6 +229,11 @@ Options smart_levels(const std::string& unset) {
 Creator::RaceLength Creator::race_length(const Event& event, const DiscEvent* base, size_t index) {
     // A disc reference only stores the race length when the author changes it.
     const auto section = "race" + std::to_string(index + 1);
+    if (const auto& r = event.def.races[index]; r.section) {
+        const auto [it, added] = run_lines_.try_emplace(r.course);
+        if (added) it->second = RoadLine::read(app_, r.course);
+        return {1, 0, it->second.run_m(float(r.section_start), float(r.section_finish))};
+    }
     if (base && index < base->rounds.size() && !event.sets(section, "laps") && !event.sets(section, "time_limit"))
         return {base->rounds[index].laps, base->rounds[index].minutes};
     return {event.def.races[index].laps, event.def.limits.time_limit(index)};
@@ -333,7 +338,36 @@ void Creator::event_pages(Panel& p) {
         const auto& original = document(file);
         const auto length = race_length(*e, base, index);
         const bool timed = length.minutes > 0;
-        button(r, timed ? "Time limit" : "Laps", timed ? std::to_string(length.minutes) + " min" : std::to_string(length.laps),
+        const bool run = round.section;
+        // (`chosen` none: laps again; the event's own file may hold a run, which "false" puts aside)
+        const auto set_run = [this, file, section, disc = base != nullptr, course = round.course](const std::optional<RaceRun>& chosen) {
+            auto doc = draft_->open(file);
+            const auto place = [](float v) {
+                char text[32];
+                std::snprintf(text, sizeof text, "%.7f", double(v));
+                return std::string(text);
+            };
+            if (chosen) {
+                doc.set(section, "section", "true");
+                doc.set(section, "section_start", place(chosen->start)), doc.set(section, "section_finish", place(chosen->finish));
+                doc.remove(section, "laps"), doc.remove(section, "time_limit");
+                if (chosen->course != course) doc.set(section, "course", chosen->course);
+            } else {
+                if (disc) doc.remove(section, "section");
+                else doc.set(section, "section", "false");
+                doc.remove(section, "section_start"), doc.remove(section, "section_finish");
+            }
+            write(file, doc);
+        };
+        if (run || can_run(app_, round.course))
+            button(r, "Race", run ? "Point to point" : "Laps", run ? "Race laps instead" : "Race from one point of the track to another",
+                   [set_run, run, course = round.course] { set_run(run ? std::nullopt : std::optional(RaceRun{course, 0, .5f})); });
+        if (run)
+            button(r, "Start and finish", run_distance(length.run_m), "Choose them on the map",
+                   [this, set_run, name = course_name(round.course), now = RaceRun{round.course, float(round.section_start), float(round.section_finish)}] {
+                app_.push(make_run_picker(app_, "Campaign editor", name, now, [set_run](const RaceRun& chosen) { set_run(chosen); }));
+            });
+        else button(r, timed ? "Time limit" : "Laps", timed ? std::to_string(length.minutes) + " min" : std::to_string(length.laps),
                timed ? "Change the time limit in minutes" : "Change the lap count", [this, file, section, length, timed] {
             number(timed ? "Time limit in minutes" : "Laps", timed ? length.minutes : length.laps, 1,
                    timed ? gt3r::data::kModEventMaxTimeLimit : 99, [this, file, section, timed](int value) {

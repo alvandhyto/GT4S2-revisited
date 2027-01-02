@@ -82,7 +82,9 @@ void Resolver::apply_race_defaults(Event& e, const DiscEvent* original, Ini& def
         const bool alone = own == 0; // (a race alone stays alone)
         if (!alone && d.cars >= 0 && !e.overrides(sec, "cars")) put("cars", std::to_string(std::min(d.cars, room)));
         if (!alone && d.place > 0 && !e.overrides(sec, "place")) put("place", std::to_string(std::min(d.place, room + 1)));
-        if (d.laps > 1 && e.hall != "endurance" && !e.overrides(sec, "laps") && !e.overrides(sec, "time_limit")) {
+        const auto section = gt3r::to_lower(definition.get(sec, "section").value_or(""));
+        const bool run = section == "true" || section == "1" || section == "yes"; // (from point to point: no laps)
+        if (d.laps > 1 && !run && e.hall != "endurance" && !e.overrides(sec, "laps") && !e.overrides(sec, "time_limit")) {
             int laps = 0;
             if (disc) laps = disc->minutes ? 0 : disc->laps;
             else if (std::atoi(definition.get(sec, "time_limit").value_or("0").c_str()) == 0)
@@ -300,7 +302,6 @@ void Resolver::event(const Ini& ini) {
         if (r.catch_up == 1) issue(key + " catch_up", "GT Mode does not support catch-up", true);
         if (r.skill == 3) issue(key + " skill", "The hardest drivers on this disc are Arcade Hard", true);
         if (def->championship && !r.opponents.empty()) issue(key, "Set championship opponents in [field]");
-        if (r.section) issue(key, "Section races are unavailable in GT Mode");
         if (auto v = definition.get(section, "place"); v && gt3r::to_lower(*v) != "last")
             number(*v, key + " place", 1, db::mod_race_opponent_room(def->championship) + 1);
         if (auto v = definition.get(section, "time_limit"); v && *v != "0" && e.overrides(section, "laps") && e.overrides(section, "time_limit"))

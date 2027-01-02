@@ -6,6 +6,7 @@
 #include "gt4r/app/lobby_side.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
+#include "gt4r/app/run_picker.h"
 #include "gt4r/app/text_field.h"
 #include "gt4r/campaign/edit_event.h"
 #include "gt4r/campaign/mod_dealers.h"
@@ -132,8 +133,9 @@ private:
     void export_file(const std::string& path);
 
     // Events and race order.
-    struct RaceLength { int laps, minutes; };
-    static RaceLength race_length(const Event& event, const DiscEvent* base, size_t index);
+    struct RaceLength { int laps, minutes; float run_m = 0; }; // (run_m: a point-to-point race's length)
+    std::map<std::string, RoadLine> run_lines_;
+    RaceLength race_length(const Event& event, const DiscEvent* base, size_t index);
     std::string hall_name(const std::string& id) const;
     Options halls(bool all = true) const;
     Options events() const;
