@@ -6559,7 +6559,7 @@ public:
         // virtual 36: its fader +0xBC), its words on their own times. (Nor is it drawn under the Race Monitor.)
         const bool monitor_up = monitor_ && race_->watched() && !race_->replaying();
         const bool license_fading = is_license(sequence_) && !prologue_hud_ && results_shown();
-        if (setup_.hud && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
+        if (setup_.hud && !place_camera_ && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
                 hud_state_.gt7 = app.video().race_display == settings::RaceDisplay::Gt7;
                 const race::ModHud* mod_hud = app.chosen_mod_hud();
