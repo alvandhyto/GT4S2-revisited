@@ -9327,7 +9327,9 @@ private:
         // The garage car's condition block as the step left it (Gran Turismo 4's step only: it started from the car's).
         if (const sim::Session* ss = race_->world().session(); ss && ss->gt4_rules() && setup_.player_condition && q.garage_slot >= 0) r.condition = ss->condition(0);
         r.bspec_distance_m = race_->bspec_distance();
-        if (race_->aspec_race() && !r.watched) r.score = race_->aspec_taken();
+        // (a single race's points are kept as its course's best: not those of a run over a part of it)
+        const bool part = sequence_ == "single_race" && race_->world().start_race().run_start >= 0;
+        if (race_->aspec_race() && !r.watched && !part) r.score = race_->aspec_taken();
         if (is_license(sequence_)) {
             r.kind = menu::RaceResult::Kind::License;
             // ❓ The test's grading: the time against the page's gold, silver and bronze times.
