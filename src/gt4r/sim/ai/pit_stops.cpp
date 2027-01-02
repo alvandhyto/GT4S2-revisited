@@ -8,6 +8,17 @@
 
 namespace gt4r::sim::ai {
 
+namespace {
+
+// The stop line's point where the car of a place on the grid (0: the pole) has its box. The program's six cars have points
+// 8 .. 3, the road's pit stops; ours past them share those after the first in turn (below point 3 a car never stops).
+int box_of(int place) {
+    constexpr int kFirst = 8, kBoxes = 6;
+    return place < kBoxes ? kFirst - place : kFirst - 1 - (place - kBoxes) % (kBoxes - 1);
+}
+
+} // namespace
+
 PitHooks session_pit_hooks(Session& session) {
     PitHooks h;
     Session* s = &session;
@@ -50,20 +61,10 @@ PitStops::PitStops(const Field& field, const Program& program, size_t cars, PitH
     : flow_(program), hooks_(std::move(hooks)), race_(race), cars_(cars), last_d_(cars), last_lap_(cars, 0), stops_(cars, 0), lap_state_(cars, 0), records_(cars), default_choice_(cars, false), pending_(cars), took_default_(cars, false), recorded_(cars, false) {
     if (program.known()) race_.refuel_rate = program.b(0x620E25);
     japan_ = program.known() && program.release() == Release::Japan;
+    online_test_ = program.known() && program.release() == Release::OnlineTest;
     for (const LinePoint& p : field.lines().line(CourseLines::kPitStop)) line_.dist.push_back(F(p.dist)), line_.heading.push_back(F(p.heading));
     // A car's box (0x363B10 by 0x46BDA0): the stop line's point 8 less its place on the grid (none without the line).
-    // Our bigger fields (as GT3R): the stop line has boxes for six cars (points 3 .. 8); a car past the sixth place shares
-    // the boxes behind the first car's (points 7 .. 3, in turn), instead of a point that is no box (the lane's markers, or
-    // none at all), where it drove through without stopping.
-    for (size_t i = 0; i < cars; ++i) {
-        int place = i < race_.box_places.size() ? race_.box_places[i] : int(i);
-        if (place >= 6) place = 1 + (place - 6) % 5;
-        cars_[i].box = line_.dist.empty() ? 0 : gt3r::s8(8 - place);
-        // (ours: each car's box and where it is on the stop line)
-        LOG_INFO("Pits: car %zu: grid place %d, box %d at %.1f m (stop line %zu points, lane start %.1f m)", i,
-                 i < race_.box_places.size() ? race_.box_places[i] : int(i), int(cars_[i].box),
-                 double(line_.box_dist(cars_[i].box).host()), line_.dist.size(), double(line_.marker(1).host()));
-    }
+    for (size_t i = 0; i < cars; ++i) cars_[i].box = line_.dist.empty() ? 0 : gt3r::s8(box_of(i < race_.box_places.size() ? race_.box_places[i] : int(i)));
     // (a pit start's hold, F +0x4BA = 120 from the set-up 0x363B10: counted down by the stop's routine 0x35C0B8 as any hold)
     if (hooks_.start_hold)
         for (size_t i = 0; i < cars; ++i) cars_[i].hold = hooks_.start_hold(i);
@@ -184,7 +185,7 @@ void PitStops::after(const Session& session, Field& field) {
         const collide::Body& body = session.body(i);
         in.contact = body.wall_hit != 0 || body.car_hit != 0;
         in.contact_43C = body.wall_hit != 0;
-        in.lines = !line_.dist.empty();
+        in.lines = !line_.dist.empty() && (!online_test_ || race_.pits);
         in.crossed = crossings > last_lap_[i];
         // On the pit lane (phase 18, 0x369888): a wheel on the ground on a triangle flagged bit 0, in a race with pit stops.
         // A car held in its box stands lifted, its wheels flagged off the ground: it keeps the flag it had (on the lane after a

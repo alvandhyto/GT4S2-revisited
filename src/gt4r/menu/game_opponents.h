@@ -8,13 +8,13 @@
 #include "gt4r/base/types.h"
 #include "sim/exact/car_record.h"
 
+#include "gt4r/base/program_random.h"
+
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace gt4r::menu {
-
-struct ProgramRandom;
 
 namespace opponents {
 
@@ -67,6 +67,7 @@ struct PickInput {
     std::vector<std::string> list;
     F offset, range;
     int count = 5;
+    int count_cap = 5; // the most places the pick draws (5: the original's limit; a wider count draws what it asks, up to it)
     bool dirt = false;
     bool every_category = false; // Spec II's toggleMultiCategoryAI: every car's category reads 0
     std::function<bool(const std::string&, int& category)> category;  // false: no such car

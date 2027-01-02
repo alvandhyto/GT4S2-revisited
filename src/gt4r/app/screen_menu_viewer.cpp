@@ -4,6 +4,7 @@
 
 #include "gt4r/app/app.h"
 #include "gt4r/app/game_area.h"
+#include "gt4r/race/gt4_achievements.h"
 #include "gt4r/app/game_options.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/sixtieths.h"
@@ -14,6 +15,7 @@
 #include "gt4r/app/menu_models.h"
 #include "gt4r/app/menu_movies.h"
 #include "gt4r/app/screen_saves.h"
+#include "gt4r/save/host_files.h"
 #include "gt4r/app/suspend_resume.h"
 #include "gt4r/race/suspend_career.h"
 #include "gt4r/race/suspend_checkpoint.h"
@@ -29,6 +31,7 @@
 #include "gt4r/app/logger_face.h"
 #include "gt4r/app/menu_painter.h"
 #include "gt4r/app/menu_pointer.h"
+#include "app/menu_tools.h"
 #include "gt4r/app/menu_slides.h"
 #include "gt4r/app/online.h"
 #include "gt4r/app/options_tiles.h"
@@ -86,6 +89,27 @@ void play_sound_call(audio::MenuSound& s, const menu::SoundCall& c) {
 }
 
 
+// The career as it was when the race was suspended, back in the running menus and their saved game.
+bool resume_career(menu::Runtime& rt, const sim::suspend::LaunchShell& launch, std::string& err) {
+    const auto handle = menu::active_save_handle(rt, launch.save_card_id);
+    const auto natives = menu::natives_of(rt);
+    if (!handle || !handle->save || !natives || handle->save->exists() != 0) {
+        err = race::suspend::failure_message(race::suspend::FailureKind::SaveMissing);
+        return false;
+    }
+    std::string why;
+    if (!race::suspend::restore_career(launch, *handle->save, handle->codes, rt.game(), &why)) {
+        LOG_WARN("Resume: career restore refused: %s", why.c_str());
+        err = race::suspend::failure_message(race::suspend::FailureKind::CareerMovedOn);
+        return false;
+    }
+    natives->card_save = handle->save;
+    natives->game_loaded();
+    menu::GameState& g = rt.game();
+    g.major_menu_project = "gtmode", g.next_menu_project = "gtmode", g.major_menu_page = "TopRoot";
+    return true;
+}
+
 class MenuViewer : public Screen {
 public:
     // `player`: the game itself (make_game_screen): from power on, no lists, no log beside the
@@ -94,14 +118,13 @@ public:
     bool autodemo_ = false; // the title's time-out is playing its demonstrations (menu::autodemo_step)
     bool attract_replay_ = false; // the race asked for is one of them (RaceStart::attract)
 
-    explicit MenuViewer(App& app, bool player = false, std::string new_card = {}, bool online = false,
+    explicit MenuViewer(App& app, bool player = false, campaign::Launch launch = {}, bool online = false,
                         std::optional<race::suspend::Checkpoint> resume = std::nullopt, std::string place = {})
-        : new_card_(std::move(new_card)), place_(std::move(place)), player_(player), pending_resume_(std::move(resume)) {
+        : launch_(std::move(launch)), previous_(app.playing_campaign()), place_(std::move(place)), player_(player), pending_resume_(std::move(resume)) {
+        if (player_ && !online) app.achievements.reset_progress();
+        if (launch_.fresh) new_card_ = launch_.card;
         start_boot_ = player;
         online_start_ = online;
-        // The copyright notice and "Presents" before the menus are not shown: the game starts at the Polyphony Digital logo
-        // (GT4R_MENU advertise=1 shows them).
-        advertise_on_ = false;
         const auto list = [&app](const std::string& folder) { return app.vfs()->list_dir(folder); };
         for (const std::string& name : menu::list_projects(list)) {
             const std::vector<std::string> languages = menu::project_languages(list, name);
@@ -145,6 +168,8 @@ public:
 
     bool follows_aspect() const override { return runtime_ || player_; }
     bool takes_dropped_mod() const override { return !follows_aspect(); }
+    bool landscape_ui() const override { return !follows_aspect(); }
+    bool menu_input_any_device() const override { return landscape_ui(); }
     bool holds_dynamic_resolution() const override { return true; }
     void on_event(App&, const SDL_Event& e) override {
         if (car_zoom_) car_zoom_->event(e, *runtime_, boxes_, page_x_, page_scale_);
@@ -160,13 +185,14 @@ public:
             if (back) typing_.type("\b");
         }
     }
-    gt3r::TouchLayout touch_layout() const override { return follows_aspect() ? gt3r::TouchLayout::Menu : gt3r::TouchLayout::None; } // (the game's menus: the pad)
+    gt3r::TouchLayout touch_layout() const override { return follows_aspect() && !suspend_prompt_.active() ? gt3r::TouchLayout::Menu : gt3r::TouchLayout::None; } // (the game's menus: the pad)
 
     // The game's title (Arcade's top page): the update dialog may open over it; the Discord status says which menus run.
     std::pair<std::string, std::string> where() const {
         if (!runtime_ || !runtime_->project() || runtime_->open_pages().empty()) return {};
         return {runtime_->project()->name(), runtime_->open_pages().front()->data.name()};
     }
+    void cancel_contact() override { drag_ = {}; }
     bool update_prompts() const override { return player_ && title_frames_ >= 180; } // (the title shown a moment: faded in)
     bool presence(App&, net::PresenceText& t) override {
         if (!player_) return false;
@@ -206,6 +232,8 @@ public:
             open(app);
             for (size_t i = 0; i < pages_.size(); ++i)
                 if (pages_[i]->name == start_page_) page_sel_ = int(i);
+            projects_list_.focus(project_sel_);
+            pages_list_.focus(page_sel_);
             if (start_run_ && project_) run(app, false);
         }
         if (runtime_) {
@@ -216,27 +244,40 @@ public:
             if (error_.empty() || m.pressed(PadButton::Cross) || m.pressed(PadButton::Triangle)) app.pop();
             return;
         }
-        if (m.pressed(PadButton::Triangle)) {
-            if (full_) full_ = false;
+        // The inspection tools own the pointer only until a script begins.
+        const auto& actions = app.pointer();
+        const int tool = tools_.clicked(actions, Back);
+        if (tool == Back || m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            if (full_) full_ = false, pages_list_.focus(page_sel_);
             else if (project_) close();
             else app.pop();
             return;
         }
-        if (m.pressed(PadButton::Square)) state_ = state_ == 0 ? kFocusBits : state_ == kFocusBits ? kActive : state_ == kActive ? kInsensitive : 0;
+        if (m.pressed(PadButton::Square) || tool == State)
+            state_ = state_ == 0 ? kFocusBits : state_ == kFocusBits ? kActive : state_ == kActive ? kInsensitive : 0;
         if (!project_) {
             if (projects_.empty()) return;
-            const bool clicked = mouse_.pick(app, 0, project_sel_, int(projects_.size()));
-            const int page = m.pressed(PadButton::L1) ? -kRows : m.pressed(PadButton::R1) ? kRows : 0;
-            project_sel_ = std::clamp(project_sel_ + m.vertical() + page, 0, int(projects_.size()) - 1);
-            if (m.pressed(PadButton::Cross) || clicked) return open(app);
-            if (m.pressed(PadButton::Start)) run(app, true);
+            const int hit = projects_list_.update(m, actions, dt, int(projects_.size()), 25);
+            project_sel_ = projects_list_.selected;
+            if (hit >= 0) return open(app);
+            if (m.pressed(PadButton::Start) || tool == Boot) run(app, true);
             return;
         }
-        const int pages = int(pages_.size());
-        if (pages && !full_) mouse_.pick(app, 0, page_sel_, pages);
-        if (pages) page_sel_ = std::clamp(page_sel_ + m.vertical() + (m.pressed(PadButton::L1) ? -kRows : 0), 0, pages - 1);
-        if (m.pressed(PadButton::Cross)) full_ = !full_;
-        if (m.pressed(PadButton::R1)) run(app, false);
+        const int count = int(pages_.size());
+        if (count) {
+            if (!full_) {
+                pages_list_.update(MenuInput{}, actions, dt, count);
+                page_sel_ = pages_list_.selected;
+            }
+            const int delta = m.vertical() - (m.pressed(PadButton::L1) ? 25 : 0);
+            if (delta) pages_list_.focus(page_sel_ = std::clamp(page_sel_ + delta, 0, count - 1));
+            if (tool == Expand || m.pressed(PadButton::Cross)) {
+                if (full_) pages_list_.focus(page_sel_);
+                full_ = !full_;
+                pages_list_.cancel();
+            }
+        }
+        if (tool == Run || m.pressed(PadButton::R1)) run(app, false);
     }
 
     void render(App& app, Ui& ui) override {
@@ -251,48 +292,57 @@ public:
             ui.footer("{Cross}: back");
             return;
         }
-        const char* states = state_ == kFocusBits ? "focused" : state_ == kActive ? "active" : state_ == kInsensitive ? "unavailable" : "at rest";
+        const auto& palette = ui.palette();
+        gt3r::UiRect body = gt3r::menu_body(ui);
         if (project_ && full_ && page_sel_ < int(pages_.size())) {
-            // The page over the whole height, as wide as the running menus show it.
-            const float scale = float(Ui::kHeight) / 480.0f, side = game_area::menu_side();
-            drawer_->beside = side, drawer_->wide = side > 0;
-            menu::fit_wide(*pages_[size_t(page_sel_)], side);
-            ui.fill(0, 0, ui.width(), Ui::kHeight, {0, 0, 0});
-            drawer_->draw(*project_, *pages_[size_t(page_sel_)], (ui.width() - 640 * scale) / 2, 0, scale, state_);
+            // A clean, full-height 4:3 page. Tap the image to return to the list.
+            tools_.clear();
+            tools_.add({0, 0, ui.width(), ui.height()}, Expand);
+            const float scale = std::min(ui.width() / 640, ui.height() / 480);
+            ui.fill(0, 0, ui.width(), ui.height(), {0, 0, 0});
+            drawer_->beside = 0, drawer_->wide = false;
+            drawer_->draw(*project_, *pages_[size_t(page_sel_)], (ui.width() - 640 * scale) / 2,
+                          (ui.height() - 480 * scale) / 2, scale, state_);
             return;
         }
-        ui.header("MENU PAGES", project_ ? project_->name() + "  (" + project_->module_name() + ", " + project_->language() + ")" : std::string());
-        const int n = project_ ? int(pages_.size()) : int(projects_.size());
-        const int sel = project_ ? page_sel_ : project_sel_;
-        const int first = ui.list_window(n, sel, kRows), over = mouse_.over(app, 0);
-        mouse_.begin(), mouse_.rows(0, first, std::min(kRows, n - first), 4, 24, 200, 12);
-        for (int i = 0; i < kRows && first + i < n; ++i) {
-            const int idx = first + i;
-            const float y = 26 + float(i) * 12;
-            if (idx == sel || idx == over) ui.fill(4, y - 2, 200, 12, idx == sel ? colors::kHighlight : colors::kPanel);
-            ui.text(8, y, Ui::clip(project_ ? pages_[size_t(idx)]->name : projects_[size_t(idx)].name, 190), colors::kText);
+        if (!project_) {
+            tools_.header(ui, "Menu projects", std::to_string(projects_.size()) + " projects", Back, {{Boot, "Run from boot"}});
+            if (!error_.empty()) body = gt3r::menu_message(ui, body, error_, true);
+            projects_list_.draw(ui, body, int(projects_.size()), [&](int i, gt3r::UiRect box, bool current, bool held) {
+                const auto& entry = projects_[size_t(i)];
+                gt3r::menu_row(ui, box, entry.name, entry.language + "   >", current, false, true, held);
+            });
+            if (projects_.empty()) gt3r::menu_note(ui, body, "No menu projects found");
+            gt3r::menu_footer(ui, "{Cross} Open   {L1}/{R1} Page   {Start} Run from boot   {Triangle} Back");
+            return;
         }
-        if (n > kRows) ui.text_right(200, Ui::kHeight - 30, std::to_string(sel + 1) + "/" + std::to_string(n), colors::kDim);
-        const float px = 212, py = 26, pw = Ui::kWidth - px - 6, ph = Ui::kHeight - 50 - py;
-        ui.fill(px, py, pw, ph, colors::kPanel);
-        if (!error_.empty()) ui.text(px + 6, py + 6, Ui::clip(error_, pw - 12), colors::kBad);
-        if (project_ && page_sel_ < n) {
-            const LiveWidget& page = *pages_[size_t(page_sel_)];
-            const float scale = std::min(pw / 640.0f, (ph - 14) / 480.0f);
-            const float x = px + (pw - 640 * scale) / 2, y = py;
+        const char* state = state_ == kFocusBits ? "Focused" : state_ == kActive ? "Active" : state_ == kInsensitive ? "Unavailable" : "At rest";
+        tools_.header(ui, project_->name(), project_->module_name() + "   /   " + project_->language(), Back,
+                      {{State, state, state_ != 0, 106}, {Expand, "Full screen"}, {Run, "Run script"}});
+        if (!error_.empty()) body = gt3r::menu_message(ui, body, error_, true);
+        const float list = std::floor(body.w * 0.38f);
+        const int n = int(pages_.size());
+        pages_list_.draw(ui, {body.x, body.y, list, body.h}, n, [&](int i, gt3r::UiRect box, bool current, bool held) {
+            gt3r::menu_row(ui, box, pages_[size_t(i)]->name, "", current, false, true, held);
+        });
+        const gt3r::UiRect preview{body.x + list + 4, body.y, body.w - list - 4, body.h};
+        if (page_sel_ < n) {
+            const auto& page = *pages_[size_t(page_sel_)];
+            const float scale = std::min(preview.w / 640, (preview.h - 24) / 480);
+            const float x = preview.x + (preview.w - 640 * scale) / 2, y = preview.y + (preview.h - 24 - 480 * scale) / 2;
             ui.fill(x, y, 640 * scale, 480 * scale, {0, 0, 0});
             drawer_->draw(*project_, page, x, y, scale, state_);
-            ui.text(px + 6, py + ph - 12, std::to_string(drawer_->widgets_drawn) + " widgets drawn " + states, colors::kDim);
-        } else if (!project_) {
-            ui.text(px + 6, py + 6, "The game's menus, a project each: its pages drawn from the", colors::kDim);
-            ui.text(px + 6, py + 18, "disc's layout, pictures, text and fonts.", colors::kDim);
-        }
-        ui.footer(project_ ? "{Up/Down}: page  {Cross}: whole screen  {Square}: state  {R1}: run its script  {Triangle}: back"
-                           : "{Up/Down}: select  {Cross}: open  {Start}: run the menus from boot  {Triangle}: back");
+            tools_.add(preview, Expand);
+            ui.label({preview.x, preview.bottom() - 24, preview.w, 24},
+                     std::to_string(drawer_->widgets_drawn) + " widgets", 14, palette.muted, 0.5f);
+        } else gt3r::menu_note(ui, preview, "No pages");
+        gt3r::menu_footer(ui, "{Up/Down} Page   {Cross} Full screen   {Square} State   {R1} Run script   {Triangle} Back");
     }
 
 private:
-    static constexpr int kRows = 25;
+    enum { Back = 1, Boot, Expand, State, Run };
+    gt3r::MenuTools tools_;
+    gt3r::MenuList projects_list_, pages_list_;
     struct Entry {
         std::string name, language;
     };
@@ -306,6 +356,7 @@ private:
             pages_.clear();
             for (const Widget& page : project_->pages()) pages_.push_back(LiveWidget::build(page, nullptr));
             page_sel_ = 0;
+            pages_list_.reset();
             error_.clear();
         } catch (const std::exception& ex) {
             close();
@@ -328,13 +379,30 @@ private:
             Disc* disc = app.disc();
             if (disc) config.program_image = [disc] { return disc->program_image(); }, config.specii = disc->info().specii;
             if (disc) config.region = disc->info().region, config.product = disc->info().product; // (Prologue: "jp", its units, PS and kgfm)
-            config.data_dir = app.save_dir();
+            config.data_dir = launch_.dir.empty() ? app.save_dir() : launch_.dir;
+            if (player_) {
+                app_ = &app;
+                app.play_campaign(launch_.campaign);
+                config.campaign = launch_.campaign;
+                config.campaign_test = launch_.test;
+                mods_seen_ = app.mods_generation();
+                if (!launch_.test && !online_start_ && !launch_.dir.empty())
+                    config.remember_career = [libs = app.campaigns().libraries(), id = launch_.id()] { return libs.remember(id); };
+                if (config.campaign) app.db(); // install liveries before the menus build the race database
+            }
             config.console_card = !card_.empty(); // (GT4R_MENU card=: the original's card pages)
-            config.new_card = new_card_;
+            // A suspended championship can belong to a different slot than
+            // the library's current one. Open the exact slot we validated.
+            config.new_card = launch_.card;
             config.gt3r_dir = gt3r_data_dir(), config.choose_earlier_save = true, config.map_leaderboard = leaderboard_page_shown(app), config.title_rspec = config.specii && rspec_menu_shown(app); // (the Status page's transfer: screen_earlier_saves.cpp)
+            if (config.campaign && config.campaign->rules.transfer) config.earlier_save_dir = app.save_dir();
             while (!config.data_dir.empty() && (config.data_dir.back() == '/' || config.data_dir.back() == '\\')) config.data_dir.pop_back();
             if (!projects_.empty()) config.language = projects_[size_t(std::clamp(project_sel_, 0, int(projects_.size()) - 1))].language;
-            runtime_ = std::make_unique<menu::Runtime>([vfs](const std::string& path) { return vfs->read(path); }, config);
+            achievement_files_ = {};
+            runtime_ = std::make_unique<menu::Runtime>([vfs, this](const std::string& path) {
+                achievement_files_.read(path);
+                return vfs->read(path);
+            }, config);
             car_zoom_ = MenuCarZoom::for_disc(disc);
             if (card_ == "none") runtime_->game().card.connected = false;
             else if (card_ == "saved") runtime_->game().card.has_game_data = true, runtime_->game().username = "Player"; // a stand-in for a saved game
@@ -392,6 +460,10 @@ private:
             };
             MenuMovies* movies = movies_.get();
             movies_->course_art = [&app] { return app.course_art(); };
+            movies_->other_still = [&app](const std::string& name) -> const gt3r::Tex1::Image* {
+                const size_t slash = name.find_last_of('/');
+                return app.db() ? app.db()->mod_course_screen(slash == std::string::npos ? name : name.substr(slash + 1)) : nullptr;
+            };
             movies_->expand_alpha = [runtime] { return runtime->movie_expand_alpha; };
             cars_ = std::make_unique<MenuCars>(app);
             cars_->movies = movies_.get(), cars_->on_event = movies_->on_event;
@@ -421,33 +493,13 @@ private:
                 race::suspend::Checkpoint cp = std::move(*pending_resume_);
                 pending_resume_.reset();
                 std::string err;
-                const std::optional<menu::ActiveSaveHandle> handle = menu::active_save_handle(*runtime_);
-                if (!handle || !disc) {
+                if (!resume_career(*runtime_, cp.launch, err)) {
                     stop();
-                    error_ = race::suspend::failure_message(race::suspend::FailureKind::SaveMissing);
+                    error_ = err;
                     return;
                 }
-                const std::string card_id = !cp.launch.save_card_id.empty() ? cp.launch.save_card_id
-                                                                             : (handle->save ? handle->save->card() : std::string());
-                save::GameSave save(card_id, handle->codes, runtime_->reader(), disc->info().product);
-                if (!race::suspend::restore_career(cp.launch, save, handle->codes, runtime_->game(), &err)) {
-                    LOG_WARN("Resume: career restore refused: %s", err.c_str());
-                    stop();
-                    error_ = race::suspend::failure_message(save.exists() == 0 ? race::suspend::FailureKind::CareerMovedOn
-                                                                               : race::suspend::FailureKind::SaveMissing);
-                    return;
-                }
-                menu::GameState& g = runtime_->game();
-                g.major_menu_project = "gtmode";
-                g.next_menu_project = "gtmode";
-                g.major_menu_page = "TopRoot";
                 runtime_->finish();
                 std::unique_ptr<Screen> race = make_suspended_race_screen(app, std::move(cp), runtime_.get());
-                if (!race) {
-                    stop();
-                    error_ = race::suspend::failure_message(race::suspend::FailureKind::RestoreFailed);
-                    return;
-                }
                 resume_launched_ = true;
                 cover(app, std::move(race));
                 return;
@@ -475,21 +527,32 @@ private:
         }
     }
     // The game from its start again with another game (`load`: its folder) or a new one (`new_card`), the one played saved before.
-    void restart(const std::string& load, const std::string& new_card) {
-        if (!runtime_ || !app_) return;
+    std::string restart(campaign::Launch next) {
+        if (!runtime_ || !app_) return "The game is no longer running.";
         App& app = *app_;
-        menu::autosave(*runtime_);
-        if (!load.empty())
-            if (const auto n = menu::natives_of(*runtime_)) n->library().set_current(load);
+        if (const auto n = menu::natives_of(*runtime_); n && runtime_->game().valid_game_data && !n->unreadable &&
+                n->saved_print && n->saved_print != menu::game_print(*n)) {
+            const auto why = menu::save_game_now(*runtime_);
+            if (!why.empty()) return why;
+        } else menu::autosave(*runtime_);
+        if (!next.fresh && !app.campaigns().libraries().select(next.id(), next.card)) return "Could not select this saved game.";
         stop();
-        new_card_ = new_card;
+        app.achievements.reset_progress();
+        launch_ = std::move(next);
+        new_card_ = launch_.fresh ? launch_.card : std::string();
         advertise_on_ = false, skip_opening_ = true;
         run(app, true);
+        return {};
     }
     // The transitions' pictures (the screen can go without stop(): another disc chosen; the app ends with the screens
     // before the renderer).
 public:
-    ~MenuViewer() override { release_pictures(); }
+    ~MenuViewer() override {
+        if (runtime_ && player_) menu::autosave(*runtime_); // (the app ends with the game being played: saved as when it is left)
+        release_pictures();
+        if (app_ && player_) app_->play_campaign(previous_);
+        if (launch_.test) host::remove_all(launch_.dir);
+    }
 
 private:
     void release_pictures() {
@@ -559,32 +622,18 @@ private:
                             if (check_suspend_identity(app, cp.identity, &err) &&
                                 race::suspend::valid_launch_context(cp.context, cp.launch, &err)) {
                                 if (cp.launch.career_linked) {
-                                    const auto handle = menu::active_save_handle(*runtime_);
-                                    if (handle && app.disc()) {
-                                        const std::string card_id = !cp.launch.save_card_id.empty()
-                                                                        ? cp.launch.save_card_id
-                                                                        : (handle->save ? handle->save->card() : std::string());
-                                        save::GameSave save(card_id, handle->codes, runtime_->reader(), app.disc()->info().product);
-                                        if (race::suspend::restore_career(cp.launch, save, handle->codes, runtime_->game(), &err)) {
-                                            pending_start_.reset();
-                                            runtime_->game().major_menu_project = "gtmode";
-                                            runtime_->game().next_menu_project = "gtmode";
-                                            runtime_->game().major_menu_page = "TopRoot";
-                                            if (!runtime_->finished()) runtime_->finish();
-                                            if (audio::AppSound* sound = app.sound()) sound->menu().stop_music(), sound->menu().stop_stream();
-                                            if (std::unique_ptr<Screen> race = make_suspended_race_screen(app, std::move(cp), runtime_.get())) {
-                                                cover(app, std::move(race));
-                                                return;
-                                            }
-                                        }
+                                    if (resume_career(*runtime_, cp.launch, err)) {
+                                        pending_start_.reset();
+                                        if (!runtime_->finished()) runtime_->finish();
+                                        if (audio::AppSound* sound = app.sound()) sound->menu().stop_music(), sound->menu().stop_stream();
+                                        cover(app, make_suspended_race_screen(app, std::move(cp), runtime_.get()));
+                                        return;
                                     }
                                 } else {
                                     pending_start_.reset();
                                     if (audio::AppSound* sound = app.sound()) sound->menu().stop_music(), sound->menu().stop_stream();
-                                    if (std::unique_ptr<Screen> race = make_suspended_race_screen(app, std::move(cp))) {
-                                        cover(app, std::move(race));
-                                        return;
-                                    }
+                                    cover(app, make_suspended_race_screen(app, std::move(cp)));
+                                    return;
                                 }
                             }
                             if (!err.empty()) error_ = err;
@@ -616,9 +665,18 @@ private:
         // Mods installed or switched since: their new cars into the menus' database and makers' lists (an online download).
         if (app.mods_generation() != mods_seen_) {
             mods_seen_ = app.mods_generation();
-            if (runtime_)
-                if (const std::vector<std::string> added = menu::refresh_mod_cars(*runtime_); !added.empty())
-                    LOG_INFO("Menus: %zu mod cars added (%s ...)", added.size(), added[0].c_str());
+            if (launch_.campaign) {
+                std::string why;
+                const auto checked = app.campaigns().find(launch_.id(), why);
+                if (!checked || checked->fingerprint != launch_.campaign->fingerprint) {
+                    menu::autosave(*runtime_);
+                    stop();
+                    error_ = why.empty() ? "Campaign changed. Reopen the save to use the new version." : why;
+                    return;
+                }
+            }
+            if (const std::vector<std::string> added = menu::refresh_mod_cars(*runtime_); !added.empty())
+                LOG_INFO("Menus: %zu mod cars added (%s ...)", added.size(), added[0].c_str());
         }
         // The developer's viewer: Select and Start together stop the running menus.
         if (!player_ && m.held(PadButton::Select) && m.pressed(PadButton::Start)) return stop();
@@ -698,6 +756,15 @@ private:
             const menu::Runtime::Pad pad = menu_runtime_pad(app.menu_pad());
             for (int i = 0; i < steps; ++i) {
                 runtime_->set_pad(car_zoom_ ? car_zoom_->pad(*runtime_, pad) : pad), runtime_->update();
+                if (player_ && app.achievements.active()) {
+                    const auto& pages = runtime_->open_pages();
+                    const auto page = pages.empty() ? "" : pages.back()->data.name();
+                    const auto parent = pages.size() < 2 ? "" : pages[pages.size() - 2]->data.name();
+                    const bool r1 = (runtime_->pad().buttons & menu::Runtime::Pad::kR1) != 0;
+                    race::gt4_menu(*app.achievements.memory(), runtime_->game(), runtime_->project_name(), page,
+                                   r1, achievement_files_.update(page, parent));
+                    app.achievements.frame();
+                }
                 // A cross transition covering the page and waiting covered: the pointer stays where it was, and goes to the
                 // next page's focus once that page comes in (a recording of the original's GT mode pages; ❓ the program's
                 // mechanism is not read).
@@ -719,8 +786,12 @@ private:
             if (runtime_->take_saves_asked()) {
                 SavesHooks hooks;
                 hooks.save_now = [this]() { return menu::save_game_now(*runtime_); };
-                hooks.load = [this](const std::string& card) { restart(card, {}); };
-                hooks.new_game = [this](const std::string& card) { restart({}, card); };
+                if (launch_.test) {
+                    menu::save_game_now(*runtime_);
+                    return;
+                }
+                if (const auto n = menu::natives_of(*runtime_)) hooks.active_card = n->card().card();
+                hooks.start = [this](campaign::Launch next) { return restart(std::move(next)); };
                 cover(app, make_saves_screen(app, hooks));
                 return;
             }
@@ -791,8 +862,7 @@ private:
                     if (const auto step = menu::autodemo_step(*runtime_, false)) run_demo(*step);
                     else autodemo_ = false, key ? runtime_->note_input() : void();
                 }
-                if (!race_ && !runtime_->finished()) {
-                } else if (!race_) {
+                if (!race_ && runtime_->finished()) {
                     // Between two projects, the loading page: the next project starts once its
                     // black covers the last page, and the page fades out over it.
                     if (loading_ && !loading_->active()) loading_->set_quick(app.video().quick_loading), loading_->begin(unsigned(runtime_->frame() / 7));
@@ -825,7 +895,6 @@ private:
                     start.menus = runtime_.get();
                     start.sequence = race_->sequence;
                     start.attract = std::exchange(attract_replay_, false);
-                    const menu::RaceRequest req_copy = *race_;
                     if (player_ && !start.attract && start.sequence != "replay" && start.sequence != "race_view" &&
                         start.sequence != "photo_develop" && !suspend_runs_.empty() && app.disc() &&
                         app.disc()->info().game != Game::Prologue) {
@@ -836,12 +905,12 @@ private:
                                 const auto rec = saves.store(sr.kind).read(&io_err);
                                 if (!rec) continue;
                                 const auto launch = race::suspend::read_launch_shell(rec->bytes);
-                                if (!launch || !race::suspend::moves_career_on(*launch, req_copy)) continue;
+                                if (!launch || !race::suspend::moves_career_on(*launch, *race_)) continue;
                                 const std::string card_id = !launch->save_card_id.empty()
                                                                 ? launch->save_card_id
                                                                 : (handle->save ? handle->save->card() : std::string());
                                 save::GameSave save(card_id, handle->codes, runtime_->reader(), app.disc()->info().product);
-                                if (race::suspend::career_unchanged(*launch, save, handle->codes)) {
+                                if (race::suspend::career_unchanged(*launch, save)) {
                                     pending_start_ = std::move(start);
                                     race_.reset();
                                     suspend_prompt_.open(sr);
@@ -1059,11 +1128,11 @@ private:
         const Way w = way();
         return w == Way::Keys || w == Way::Display;
     }
-    // Select does what the button does where the page's scripts do nothing with it.
     // The opening movie's page (the boot project's MovieRoot, demo_movie's at the title's time-out).
     bool opening_movie_page() const {
         return runtime_ && !runtime_->finished() && runtime_->current_page() && runtime_->current_page()->name == "MovieRoot";
     }
+    // Select does what the button does where the page's scripts do nothing with it.
     bool select_is_ours() const {
         const auto [project, page] = page_id();
         return menu::select_is_app_button(project, page, in_ring()) && (way() != Way::Menu || rspec_menu_shown(*app_));
@@ -1164,7 +1233,9 @@ private:
         if (const std::shared_ptr<LiveWidget> p = runtime_->current_page()->child("Pane"))
             if (const std::optional<menu::Rect> g = p->data.rect("geometry")) pane = *g;
         const float cx = pane.x + pane.w / 2, cy = pane.y + std::max(pane.h, 120.0f) / 2;
-        const gt3r::UiRect b = menu_button_ = {x + (cx - 110) * scale, (cy - 22) * scale, 220 * scale, 44 * scale};
+        const float bh = ui.touch() ? std::max(44.0f, 44 * scale) : 44 * scale;
+        const gt3r::UiRect b = menu_button_ = {x + (cx - 110) * scale, cy * scale - bh / 2, 220 * scale, bh};
+        ui.touch_first(b);
         float mx = 0, my = 0;
         const bool hover = app_->mouse_at(mx, my) && b.contains(mx, my);
         ui.button(b, way() == Way::Display ? "Display Settings" : "Controller Settings", true, hover, true);
@@ -1284,7 +1355,6 @@ private:
     // as it, its lit face as lit as button_lit_, "R-Spec" on it, narrowed to fit, with `before` UI units at its left kept for the
     // icon. False when the disc has no such button.
     bool draw_game_button(const gt3r::UiRect& d, float before) {
-        if (!live_drawer_ || !runtime_) return false;
         const std::optional<GameButton> g = game_button();
         if (!g) return false;
         const menu::Rect own = g->button->data.rect("geometry").value_or(menu::Rect{});
@@ -1444,7 +1514,7 @@ private:
     std::unique_ptr<menu::Project> project_;
     std::unique_ptr<PageDrawer> drawer_;
     std::vector<std::shared_ptr<LiveWidget>> pages_;
-    RowPointer mouse_; // the lists'
+    race::AchievementMenuFiles achievement_files_;
     std::unique_ptr<menu::Runtime> runtime_;
     u32 mods_seen_ = 0; // App::mods_generation when the menus last looked
     // The R-Spec button: where it is drawn now (slide_menu_button) and how lit (fade_menu_button), and when they last moved.
@@ -1475,6 +1545,8 @@ private:
     std::unique_ptr<OnlineMenus> online_; // the online races' part of the menus
     std::unique_ptr<PageDrawer> live_drawer_;
     std::unique_ptr<MenuMovies> movies_; // the running menus' movie faces
+    campaign::Launch launch_;
+    std::shared_ptr<const campaign::Resolved> previous_;
     std::string new_card_;               // a new game to make there (started so)
     std::string place_;                  // where to open the game instead of at power on (menu::ask_for_place)
     bool skip_opening_ = false;
@@ -1484,6 +1556,8 @@ private:
     std::unique_ptr<MenuSlides> slides_; // and slide shows
     std::unique_ptr<MenuLoading> loading_; // the page between projects
     std::unique_ptr<MenuAdvertise> advertise_; // the pictures before the first menus
+    // The copyright notice and "Presents" before the menus are not shown: the game starts at the Polyphony Digital logo
+    // (GT4R_MENU advertise=1 shows them).
     bool advertise_on_ = false;
     MenuCursor cursor_;
     std::vector<menu::DrawnBox> boxes_; // the pages' widgets as last drawn, and where (app/menu_pointer.h)
@@ -1536,18 +1610,32 @@ private:
 } // namespace
 
 std::unique_ptr<Screen> make_menu_viewer(App& app) { return std::make_unique<MenuViewer>(app); }
-std::unique_ptr<Screen> make_game_screen(App& app, const std::string& new_card) { return std::make_unique<MenuViewer>(app, true, new_card); }
-std::unique_ptr<Screen> make_game_screen_at(App& app, std::string place) { return std::make_unique<MenuViewer>(app, true, std::string(), false, std::nullopt, std::move(place)); }
-std::unique_ptr<Screen> make_online_game_screen(App& app) { return std::make_unique<MenuViewer>(app, true, std::string(), true); }
+std::unique_ptr<Screen> make_career_screen(App& app, campaign::Launch launch) { return std::make_unique<MenuViewer>(app, true, std::move(launch)); }
+std::unique_ptr<Screen> make_game_screen(App& app, const std::string& new_card) {
+    SavesHooks fallback;
+    const auto id = new_card.empty() ? app.campaigns().libraries().active() : std::string();
+    auto launch = app.campaigns().prepare(id, "", !new_card.empty(), fallback.message);
+    if (!launch) return make_saves_screen(app, std::move(fallback));
+    if (!new_card.empty()) launch->card = new_card;
+    return make_career_screen(app, std::move(*launch));
+}
+std::unique_ptr<Screen> make_game_screen_at(App& app, std::string place) {
+    SavesHooks fallback;
+    auto launch = app.campaigns().prepare(app.campaigns().libraries().active(), "", false, fallback.message);
+    if (!launch) return make_saves_screen(app, std::move(fallback));
+    return std::make_unique<MenuViewer>(app, true, std::move(*launch), false, std::nullopt, std::move(place));
+}
+std::unique_ptr<Screen> make_online_game_screen(App& app) { return std::make_unique<MenuViewer>(app, true, campaign::Launch{}, true); }
 std::unique_ptr<Screen> make_resumed_game_screen(App& app, race::suspend::Checkpoint&& cp) {
-    return std::make_unique<MenuViewer>(app, true, std::string(), false, std::move(cp));
+    SavesHooks fallback;
+    auto launch = app.campaigns().resume(cp.launch.save_card_id, fallback.message);
+    if (!launch) return make_saves_screen(app, std::move(fallback));
+    return std::make_unique<MenuViewer>(app, true, std::move(*launch), false, std::move(cp));
 }
 
 } // namespace gt4r
 
 // ---- The running menus drawn over another screen (menu_painter.h).
-
-#include "gt4r/app/menu_painter.h"
 
 namespace gt4r {
 

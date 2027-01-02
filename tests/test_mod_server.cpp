@@ -47,14 +47,24 @@ public:
     }
     ~Server() {
         if (fd_ < 0) return;
+        // A connection of our own ends the wait for one: shutdown() on a listening socket does not on macOS.
+        stopping_ = true;
+        sockaddr_in a{};
+        socklen_t n = sizeof a;
+        ::getsockname(fd_, reinterpret_cast<sockaddr*>(&a), &n);
+        const int wake = ::socket(AF_INET, SOCK_STREAM, 0);
+        ::connect(wake, reinterpret_cast<sockaddr*>(&a), n);
         ::shutdown(fd_, SHUT_RDWR);
         thread_.join();
+        ::close(wake);
         ::close(fd_);
     }
 
 private:
+    std::atomic<bool> stopping_{false};
     void serve() {
         for (int c; (c = ::accept(fd_, nullptr, nullptr)) >= 0; ::close(c)) {
+            if (stopping_) return void(::close(c));
             std::string in;
             char part[1024];
             while (in.find("\r\n\r\n") == std::string::npos) {

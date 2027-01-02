@@ -68,6 +68,8 @@ CarSoundFiles car_sound_files(gt3r::Vfs& vfs, const std::string& car_label);
 // An "ENGN" bank. The shared engine's reader, and for the few banks whose layers are not
 // stored in the order of the table, each layer's size from the next sample in the data.
 gt3r::sound::EngineBank parse_engine_bank(ByteSpan file);
+// The same from a mod's file on this computer; null (a log line) when it is none.
+std::shared_ptr<const gt3r::sound::EngineBank> read_mod_bank(const std::string& path);
 
 // A wheel's surface as the sounds tell surfaces apart (the game's surface index): the road's
 // material, or for a wet triangle (flags bit 1) 20 for materials 0 and 7, 21 for 1, 10, 11

@@ -24,6 +24,7 @@ constexpr size_t kGarageKeyAt = 0x135E4, kGarageSerialAt = 0x135F8;
 struct Codes {
     std::function<u64(u32 table, const std::string& label)> code; // ~0: none
     std::function<std::string(u64 code)> label;                    // "": none
+    std::shared_ptr<const campaign::Resolved> campaign{}; // the identity required by this library
 };
 
 // The codes of a disc's car database (labels by the table a code names).

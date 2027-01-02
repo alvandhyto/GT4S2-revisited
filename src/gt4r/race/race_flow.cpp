@@ -19,6 +19,16 @@ std::vector<int> grid_places(size_t entries, size_t player) {
     return place;
 }
 
+std::string place_text(int place) { return std::to_string(std::clamp(place, 1, kMaxRaceCars)); }
+
+std::pair<size_t, size_t> results_page_range(size_t rows, size_t page, size_t per_page) {
+    if (rows == 0 || per_page == 0) return {0, 0};
+    const size_t pages = (rows + per_page - 1) / per_page;
+    const size_t at = std::min(page, pages - 1);
+    const size_t begin = at * per_page;
+    return {begin, std::min(rows, begin + per_page)};
+}
+
 int start_hold_steps(StartType type, int given_seconds, int hz) {
     switch (type) {
     case StartType::Given: return std::max(0, given_seconds) * hz;
@@ -47,6 +57,14 @@ int start_crossings(float v, float lap_length, std::span<const float> sectors, f
     return v < lap_length * 0.5f ? 1 : 0;
 }
 
+float run_offset(float v, float start, float lap_length) {
+    float d = v - start;
+    if (!(lap_length > 0)) return d;
+    while (d > lap_length * 0.5f) d -= lap_length;
+    while (d <= -lap_length * 0.5f) d += lap_length;
+    return d;
+}
+
 void RaceFlow::begin(const FlowSetup& setup, std::span<const CarState> cars) {
     setup_ = setup;
     rate_ = sim::StepRate::current();
@@ -59,6 +77,17 @@ void RaceFlow::begin(const FlowSetup& setup, std::span<const CarState> cars) {
         if (i < setup.past_line.size() && setup.past_line[i]) r.counter = 1;
         if (i < setup.marks.size()) r.mark = setup.marks[i];
         if (i < setup.back.size()) r.back = setup.back[i];
+    }
+    if (setup.point_to_point()) {
+        // The laps the drivers count: 1 on the lap the run ends in, so a run over the line starts on lap 0. Cars of one grid on
+        // both sides of the line stay one apart.
+        bool behind_line = false;
+        for (size_t i = 0; i < cars.size(); ++i) {
+            cars_[i].run = run_offset(cars[i].course_v, setup.run_start, setup.lap_length);
+            behind_line |= setup.run_start + cars_[i].run < 0;
+        }
+        const bool over = setup.run_finish <= setup.run_start && !behind_line;
+        for (CarRecord& r : cars_) r.counter = setup.run_start + r.run < 0 || over ? 0 : 1, r.back = 0, r.mark = 0;
     }
     practice_.clear();
     if (setup.practice_grid.size() == cars.size()) { // (vf2 0x3F5270: the list by grid place)
@@ -73,8 +102,9 @@ void RaceFlow::begin(const FlowSetup& setup, std::span<const CarState> cars) {
     finishers_ = 0;
     player_finish_steps_ = -1;
     started_steps_ = setup.start == StartType::Rolling || setup.start == StartType::Moving ? -1 : hold_ > 0 ? -1 : 0;
-    // A rolling start's clock stands until the first car takes the line (K +0xCBE4, cleared by vf20 0x347928).
-    clock_running_ = setup.start != StartType::Rolling || setup.player_clock;
+    // A rolling start's clock stands until the first car takes the line (K +0xCBE4, cleared by vf20 0x347928); a free practice's
+    // never does (its conductor's virtual 27 leaves the flag clear).
+    clock_running_ = setup.start != StartType::Rolling || setup.player_clock || !practice_.empty();
     order_.resize(cars.size());
     sort_order(cars);
 }
@@ -97,6 +127,10 @@ void RaceFlow::sort_order(std::span<const CarState> cars) {
     for (size_t i = 0; i < order_.size(); ++i) order_[i] = i;
     std::stable_sort(order_.begin(), order_.end(), [&](size_t a, size_t b) {
         const CarRecord &ra = cars_[a], &rb = cars_[b];
+        if (setup_.point_to_point()) { // (the line on the way counts for nothing)
+            if (ra.finished != rb.finished) return ra.finished;
+            return ra.finished ? ra.finish_order < rb.finish_order : ra.run > rb.run;
+        }
         // 0x3659E8: more crossings of the line first; on equal crossings a car still running ahead of a finished one (behind it in
         // a test that ends at its goal and on a course without a lap), two finished ones by their finish, two running ones by
         // their distance.
@@ -148,21 +182,43 @@ void RaceFlow::claim_finish(size_t car, s64 units, s64 best_ms) {
     order_finishers();
 }
 
+void RaceFlow::apply_event(const gt3r::rules::Book& book, std::span<const CarState> cars,
+                           std::span<const Condition> conditions) {
+    if (cars.size() != cars_.size() || cars.size() > book.cars.size() || conditions.size() != cars.size()) return;
+    bool rank = false;
+    for (size_t i = 0; i < cars_.size(); ++i) {
+        auto& r = cars_[i];
+        if (!r.steward) r.steward.emplace();
+        auto& s = *r.steward;
+        if (s.finished || started_steps_ < 0) continue;
+        s.stops = conditions[i].services; // the native CountStop action, never a drive-through
+        s.observe(book, int(i), int(clock_ms(clock_)), conditions[i].off, cars[i].contact_kind == 2, false, r.finished);
+        if (r.finished) {
+            r.finish_units += s64(s.seconds(book, int(i))) * 3000;
+            rank = true;
+        }
+    }
+    if (rank) {
+        order_finishers();
+        sort_order(cars);
+    }
+}
+
 void RaceFlow::order_finishers() {
     std::vector<size_t> f;
     for (size_t i = 0; i < cars_.size(); ++i)
         if (cars_[i].finished) f.push_back(i);
     std::stable_sort(f.begin(), f.end(), [&](size_t a, size_t b) {
-        if (cars_[a].counter != cars_[b].counter) return cars_[a].counter > cars_[b].counter;
+        if (!setup_.point_to_point() && cars_[a].counter != cars_[b].counter) return cars_[a].counter > cars_[b].counter;
         return cars_[a].finish_units < cars_[b].finish_units;
     });
     for (size_t k = 0; k < f.size(); ++k) cars_[f[k]].finish_order = int(k);
 }
 
-void RaceFlow::resume(size_t car, int crossings, s64 base_ms, s64 clock, float v) {
+void RaceFlow::resume(size_t car, int crossings, s64 base_ms, s64 clock, float v, u8 back) {
     if (car >= cars_.size()) return;
     CarRecord& r = cars_[car];
-    r.counter = crossings, r.base_ms = base_ms, r.prev_v = v, r.back = 0;
+    r.counter = crossings, r.base_ms = base_ms, r.prev_v = v, r.back = back;
     hold_ = 0, clock_ = clock, clock_running_ = true, started_steps_ = 0;
 }
 
@@ -209,12 +265,15 @@ void RaceFlow::cross(size_t i, float was, float now, Events& ev) {
                 r.mark = 2;
             }
         }
-        // The goal (virtual 23: a test of kind 2 ends there).
-        if (setup_.goal > 0 && (setup_.test_kind == 2 || setup_.machine_test != 0)) {
+        // The goal (virtual 23): a test of kind 2 ends there; a race's car (the base conductor's 0x357D00) finishes there on a
+        // course without a lap (K +0xCBDE = 1), whatever the race's laps: Las Vegas's drag strip.
+        const bool race_goal = setup_.no_lap && setup_.test_kind == 0 && setup_.machine_test == 0 && practice_.empty() && !setup_.mission && !setup_.timed_from_start;
+        if (setup_.goal > 0 && (setup_.test_kind == 2 || setup_.machine_test != 0 || race_goal)) {
             const F d(setup_.goal);
             if (prev < d && d <= cur) {
                 end_car(i, clock_ + units((d - prev) / run), ev);
-                if (setup_.machine_test != 0) r.best_lap_ms = run_ms(i); // (❓ where the program writes it: read back by 0x35E3F0)
+                // (❓ where the program writes it: read back by 0x35E3F0; ✔ Spec II's drag race keeps the run's time in the diary)
+                if (setup_.machine_test != 0 || race_goal) r.best_lap_ms = run_ms(i);
             }
         }
         return;
@@ -255,6 +314,22 @@ void RaceFlow::cross(size_t i, float was, float now, Events& ev) {
     r.base_ms = t;
 }
 
+void RaceFlow::cross_run(size_t i, float was, float now, Events& ev) {
+    CarRecord& r = cars_[i];
+    const float lap = setup_.lap_length, raw = now - was;
+    const float moved = run_offset(now, was, lap); // (over the line it goes on)
+    if (raw > lap * 0.5f) r.back = r.back < 250 ? u8(r.back + 1) : u8(250);
+    else if (raw <= -lap * 0.5f) {
+        if (r.back != 0) --r.back;
+        else ++r.counter;
+    }
+    const float before = r.run, length = setup_.run_length();
+    r.run = before + moved;
+    if (r.finished || hold_ > 0 || !(before < length && r.run >= length)) return;
+    const float share = std::clamp((length - before) / moved, 0.0f, 1.0f);
+    end_car(i, clock_ + s64(share * float(rate_.clock_units())), ev);
+}
+
 RaceFlow::Events RaceFlow::step(std::span<const CarState> cars) {
     Events ev;
     if (cars.size() != cars_.size()) return ev;
@@ -264,7 +339,10 @@ RaceFlow::Events RaceFlow::step(std::span<const CarState> cars) {
         --hold_;
         if (hold_ > 0 && hold_ < 4 * rate_.hz && hold_ % rate_.hz == 0) ev.beep = true;
         if (hold_ > 0) {
-            for (size_t i = 0; i < cars.size(); ++i) cars_[i].prev_v = cars[i].course_v;
+            for (size_t i = 0; i < cars.size(); ++i) {
+                if (setup_.point_to_point()) cross_run(i, cars_[i].prev_v, cars[i].course_v, ev);
+                cars_[i].prev_v = cars[i].course_v;
+            }
             return ev;
         }
         ev.start = true, started_steps_ = -1;
@@ -272,7 +350,8 @@ RaceFlow::Events RaceFlow::step(std::span<const CarState> cars) {
     const bool was_started = started_steps_ >= 0;
     if (setup_.lap_length > 0)
         for (size_t i = 0; i < cars.size(); ++i) {
-            cross(i, cars_[i].prev_v, cars[i].course_v, ev);
+            if (setup_.point_to_point()) cross_run(i, cars_[i].prev_v, cars[i].course_v, ev);
+            else cross(i, cars_[i].prev_v, cars[i].course_v, ev);
             cars_[i].prev_v = cars[i].course_v;
         }
     // The clock's step (virtual 15, after the crossings: a rolling start's first in the step the line is taken).
@@ -360,8 +439,6 @@ std::vector<int> qualify_places(std::span<const s64> best_ms) {
     for (size_t i = 0; i < n; ++i) {
         size_t p = size_t(rank[i]);
         while (p < n && taken[p]) ++p;
-        if (p >= n) p = 0;
-        while (taken[p]) ++p;
         taken[p] = true, place[i] = int(p);
     }
     return place;
@@ -393,16 +470,26 @@ void ResultBoard::set_words(Words words) {
 }
 
 void ResultBoard::set_player_row(int row) {
-    // Both the old and the new row are marked (the place's colour moves).
+    // The old row is marked as the new one is (put): the place's color moves.
     if (player_row_ != row && size_t(player_row_) < rows_.size()) rows_[size_t(player_row_)].changed = true;
     player_row_ = row;
-    if (size_t(row) < rows_.size()) rows_[size_t(row)].changed = true;
 }
 
 void ResultBoard::put(size_t row, int car) {
     rows_[row].car = car;
     rows_[row].changed = true;
     if (size_t(car) == player_) set_player_row(int(row));
+}
+
+// A later finisher can displace an earlier one who owes time. Rebuild fixed rows in
+// classified order, including the winner's time used to calculate every other gap.
+void ResultBoard::reclassify(const RaceFlow& flow) {
+    begin(flow.car_count(), player_, words_, time_limit_);
+    std::vector<size_t> classified;
+    for (size_t i : flow.order())
+        if (flow.car(i).finished) classified.push_back(i);
+    finished(flow, classified);
+    follow(flow);
 }
 
 void ResultBoard::finished(const RaceFlow& flow, std::span<const size_t> cars) {
@@ -456,16 +543,32 @@ bool ResultBoard::take_changed(size_t row) {
     return c;
 }
 
+// The display schedules a middle message for its length less its fade (0x3A4E00,
+// Online 0x1CAA60). At the end of the requested length the message is gone.
+static float message_opacity(int steps, int hz, float length, float fade) {
+    if (steps < 0) return 0;
+    const float remaining = length - float(steps) / float(hz);
+    if (remaining <= 0) return 0;
+    return std::min(1.0f, remaining / fade);
+}
+
+float start_message_opacity(int steps, int hz) { return message_opacity(steps, hz, 1.0f, 0.15f); }
+float finish_message_opacity(int steps, int hz) { return message_opacity(steps, hz, 3.7f, 0.3f); }
+
 CountdownMessage countdown_message(int left, int total, bool display_full, int steps_since_start, bool start_signal, int hz) {
     CountdownMessage out;
     if (left > 1 && total > 0) {
-        // Each whole second n left is written when n x 60 + 1 steps are left (0x39D390), shown 0.8 s with a fade of
-        // 0.15 s; 4 and more only while the display is full, with no fade.
+        // The digit appears with n * hz + 1 steps left (0x39D390). Only the last three fade.
         const int n = (left + hz - 2) / hz, at = n * hz + 1;
-        if (n > 0 && at <= total && (n < 4 || display_full)) out.seconds = n, out.steps = at - left, out.hold = 0.8f, out.fade = n < 4 ? 0.15f : 0.0f;
+        if (n > 0 && at <= total && (n < 4 || display_full)) {
+            out.seconds = n;
+            out.steps = at - left;
+            out.opacity = n < 4 ? message_opacity(out.steps, hz, 0.8f, 0.15f) : 1.0f;
+        }
     } else if (left == 0 && steps_since_start >= 0 && start_signal) {
-        // START at the release: 1.0 s and a fade of 0.15 s.
-        out.start = true, out.steps = steps_since_start, out.hold = 1.0f, out.fade = 0.15f;
+        out.start = true;
+        out.steps = steps_since_start;
+        out.opacity = start_message_opacity(out.steps, hz);
     }
     return out;
 }

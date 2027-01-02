@@ -83,15 +83,27 @@ language, and the options' Language changes it.
    single race (its start, tires and pages). Gran Turismo 4 sets no skill per driver (Arcade's difficulty only chooses which
    cars race), and no race of the game has a catch-up: the opponents drive as Arcade's do. *Save as...* keeps a race under a
    name (the same name replaces it); saved races follow *Custom race* in the list ({Square} deletes one).
+   *Race* set to *Point to point* makes it one run between two places of the track instead of laps. *Start and finish* opens
+   a map of the track: move the start and the finish along the road with left and right, or click the map; going back keeps
+   them. Where the track has a reverse version, choose the
+   direction there too. A finish behind the start is reached over the start line. The cars line up two by two behind the
+   start, the mini-map shows the start (green) and the finish (chequered), and the results show each car's time. These races
+   set no lap or course records. A track mod can also be an open road, such as a hillclimb: its race is the whole road, once.
+   Online lobbies have neither.
    *Time of day* draws a race at another hour (Dawn, Morning, Midday, Evening, Sunset, Dusk, Twilight or Night), and *Time
    speed* lets the clock run while you race, from ten minutes of the day to eight hours in each minute of the race. The
    cars' lamps and headlights come on after sunset. It is there in a custom race, Arcade's single race and the events of
-   Gran Turismo mode, and in their replays. The courses made for the evening or the night (Special Stage Route 5, Hong Kong,
-   Seattle, Motegi and others) keep their own light, and so do the license tests, the missions and online races. The shadows
+   Gran Turismo mode, in online races (the host sets it, below), and in their replays. The courses made for the evening or the night (Special Stage Route 5, Hong Kong,
+   Seattle, Motegi and others) keep their own light, and so do the license tests and the missions. The shadows
    on the ground are part of the course and do not turn with the sun; they darken with it.
-   *Smarter drivers* gives your opponents another driver than the game's: Easy, Normal, Hard or Professional (Off is the game's
-   own). They learn the course before the race, so the first start with new cars or on a new course takes a while, up to a few
-   minutes with many different cars; the next race with the same ones starts at once. It is there in a custom race, Arcade's
+   *Smarter drivers* (also on an event's page in the Event creator and the campaign creator, for a whole campaign under its **Events → All races**, and for campaigns that do not say under **Settings → Views & replays**) gives your opponents
+   another driver than the game's: Easy, Normal, Hard or Professional (Off is the game's
+   own). They learn the course while the race's own page is up; if you start before they are done, a bar shows how
+   far they are and the race begins by itself. A first race with
+   new cars or on a new course takes a while, longer with
+   more different models on the grid (cars of one model learn it once between them; a custom race's
+   *Different models, at most* keeps their number down). What they learned is kept: the next race with
+   the same ones starts at once, also after the game was closed. It is there in a custom race, Arcade's
    single race and Gran Turismo mode's events, not on dirt and snow or in license tests, missions and online races. A race
    with it cannot be suspended.
 
@@ -168,7 +180,8 @@ options)*: active steering, the GT FORCE and Driving Force steering type (Amateu
 Pro's power assist and force strength; the triggers' effects (a
 DualSense's brake resistance and a buzz under the throttle at the edge of grip, each with its strength, an Xbox pad's
 impulse triggers); tilting a
-controller to steer; for a wheel which of the console's wheels it is, how far it turns, and its force feedback (one
+controller to steer; the left stick as a GT FORCE wheel (*Left stick steers as*), with how far the wheel turns for the stick and how
+fast it turns: the car then steers by the game's own rules for that wheel and its steering type; for a wheel which of the console's wheels it is, how far it turns, and its force feedback (one
 setting with the game's own); what
 each control is bound to; the songs' controls; the menu buttons; and bars that show what the race reads. On a
 control, Cross binds it, Square adds one more input to it, Select (Delete) clears it. *Songs*: the next song of the
@@ -182,6 +195,9 @@ page (a backup first, in the save folder's `backups/`). The rest is kept in `con
 [player1]
 race = modern            ; modern | original
 rumble = auto            ; auto (Modern) | modern | original
+stick_wheel = off        ; on: the left stick turns a GT FORCE wheel ([player2] has its own)
+stick_wheel_sensitivity = 1.00 ; 0.25 to 3: 2 is full lock at half the stick
+stick_wheel_speed = 360  ; degrees a second, 60 to 1440; full lock is 100 degrees from the center
 [wheel]
 kind = driving_force_pro ; driving_force_pro (900 degrees) | driving_force (200 degrees)
 rotation = 900           ; how far your wheel turns, lock to lock, as its own driver has it
@@ -331,7 +347,7 @@ race display picture drawn larger than the original takes the original's place o
 car on show changes to the one chosen. A livery's chip shows its main colors. The bought car keeps it in the garage, races and replays. It is saved by name beside the
 save (`<save>.modliveries`): with its mod switched off the car is in the paint under the livery, and wears the livery again when
 the mod is back. A repaint at GT Auto takes it off. Arcade's color page (for two players as well) and the Quick race's *Color* and car
-pages offer the liveries the same way, for that race. Online the others see the paint.
+pages offer the liveries the same way, for that race. Online the others see them too, unless they have *Other players' liveries* off.
 
 **Body kits**: a mod car whose kits are cars of their own (the same name with "Kit B", "Race Kit"...) is at its dealer once. On
 its page **L2** and **R2**, or a click or tap on the arrows above the strip of cars, choose the kit; the price, figures and colors
@@ -397,7 +413,7 @@ one of Gran Turismo mode's races fields it ("As in Sunday Cup") or tuned with th
 race's room for opponents (at most five). An event's page has its title, description, banner and ticket (any PNG,
 cropped to fit), its hall, single races or a championship, its car rules (license, type, drivetrain, engine, tires (the course's by default), country,
 power, weight, length, model years and a list of the cars allowed), its prizes (by place, the champion's bonus, the points, a prize car and its color), its opponents and
-its races. A race's page has its course, a time limit or laps, the drivers' skill, its own opponents or the event's, how many race you,
+its races. A race's page has its course, a time limit, laps or a start and a finish (*Point to point*, as in a custom race), the drivers' skill, its own opponents or the event's, how many race you,
 the start, tire wear (on discs with a race that has it), the grid and your place on it. Every change is saved as it is
 made; **Put back** on a page undoes what was changed there. Gran Turismo mode lists the events once the creator is left.
 **Export .zip** saves an event as a mod of its own that another player installs from the Mods page.
@@ -469,6 +485,14 @@ stock = muf_racing
 shop = all
 [sounds]                     ; its own engine, exhaust, turbo, blow_off, gear_whine, backfire (MODDING.md "[sounds]")
 blow_off = sounds/bov.wav
+[dash]                       ; a body of its own's working needles, digits, bar tachometer and shift light (DASH_MODS.md)
+tach_pivot = 0.36 0.82 0.55
+tach_axis = 0 0.26 -0.97
+tach_sweep_deg = -240
+[lap_box]                    ; a display of the running lap's time and number (DASH_MODS.md "Lap box")
+digits = images/box.png
+time_digits = time_m time_s1 time_s2 time_t
+lap_digits = lap_1 lap_2
 [tires]
 front = 225/40R18            ; rear = ..., or size = ... for both; width and aspect in fives
 grip_pct = 105               ; its tires as sold
@@ -484,6 +508,7 @@ wheel = my_rim               ; optional: default rim, a disc wheel or enabled wh
 exhaust = 0.4 0.3 -2.1, -0.4 0.3 -2.1  ; optional (own GLB): exhaust ends in glTF frame (x y z [dx dy dz], up to 16)
 driver = no                  ; optional: no driver figure (when the donor's sits in the wrong place); default yes
 wing = 0.0 1.1 -2.0 1.5      ; optional (own GLB): fitted GT Auto wing mount and width (m) in glTF frame
+camera_roof = 0 1.45 -0.5    ; optional (own GLB): a camera place, x y z [pitch [fov [yaw]]] in glTF frame; the others below
 ; Optional GLB variant: set extras.gt3r.layer on a scene root to "wing_body" for the complete
 ; body with stays but without the stock spoiler. It replaces the default body with a GT Auto
 ; wing fitted. Its optional moving poses use wing_speed_part_0 through wing_speed_part_3.
@@ -511,6 +536,23 @@ Whether GT Auto changes the wing is the donor's: each of the disc's cars says so
 category. For a road car with a removable spoiler, put the original spoiler only in the default body and model the
 stays from the boot surface to the `wing` mount in `wing_body`.
 The two roots can reuse unchanged meshes. GT4R does not identify a spoiler from mesh names.
+
+The cameras on a body of the mod's own, in the race and in replays, are the body car's, stretched to the car's dimensions,
+unless `[model] camera_<name>` places them: `x y z`, then optionally the pitch in degrees (positive looks up), the angle seen
+across a 4:3 picture (20 to 120 degrees) and the yaw (positive looks right, 180 back), each the body car's when left out:
+
+| Key | View |
+|---|---|
+| `camera_driver` | the in-car view's eye (also VR's and the player's own cameras'), which looks straight ahead with its own lens |
+| `camera_driver_left`, `camera_driver_right` | a replay's look aside; at `camera_driver` when only that is given |
+| `camera_chase` | the chase view, which keeps its own angle and lens |
+| `camera_roof` | the roof view |
+| `camera_bonnet`, `camera_interior` | Gran Turismo 4 Spec II's bonnet and interior views; no use on the other discs |
+| `camera_front_bumper`, `camera_rear_bumper` | the bumpers |
+| `camera_roof_ahead`, `camera_roof_back` | replays: over the roof, looking ahead (not on Spec II, whose roof view has its place) and back |
+| `camera_side_left`, `camera_side_right` | replays: beside the cabin, looking back |
+| `camera_wheel_left_ahead`, `camera_wheel_right_ahead`, `camera_wheel_left_back`, `camera_wheel_right_back` | replays: low beside the car, looking at its wheels |
+| `camera_behind`, `camera_ahead` | replays: outside the car, behind (not on Spec II, whose interior view has its place) and ahead of it |
 
 Use `[raw.SUSPENSION.all]` and `[raw.LSD.all]` for settings that must carry over to shop upgrades.
 Without `.all` the values apply only to stock parts. Set the default and ensure it lies within the
@@ -718,7 +760,9 @@ Gran Turismo 4: Prologue has no such race. Leaving the lobby goes back to where 
 2. The lobby: the grid of players with their cars, whether they are ready and their round trip; the race rules; your car;
    and the session. The host chooses the course (every course of the disc, whatever your saved game has open, and the host's
    mod courses), the laps,
-   above which round trip two cars drive through each other, tire wear, the boost for the cars behind, the car rules (a
+   above which round trip two cars drive through each other, tire wear, the boost for the cars behind, the time of day and
+   how fast it goes by (Race Rules; the same light for everyone, spectators included; a course made for the evening or the
+   night keeps its own), the car rules (a
    power limit, garage cars or not, and every car or each player's favorites alone) and the allowed tires: any of the tire
    kinds, or one alone for everybody. Everyone else sees them.
 3. Your car: Cross on *Car* opens Arcade's car selection (on another disc, the car picker), whose third tab, *Search* or *More*, has your garage's
@@ -730,7 +774,7 @@ Gran Turismo 4: Prologue has no such race. Leaving the lobby goes back to where 
 4. Each guest readies up; the host's *Start race* begins once everyone is ready and every car races on every copy (a car
    another copy's disc builds differently is named). A mod course under 32 MB is sent
    to the players who lack it while the lobby waits; a larger one must be installed by everyone beforehand, and the lobby says
-   who lacks it. *Remove a player* is the host's.
+   who lacks it. The host can *Kick* a player from their card, or *Kick until after the next race*: they cannot come back before it is over.
 5. The race goes on for nobody's pause: Start opens the game's dialog box over it, to race on or leave. The names stand over the cars, the map has the
    players' letters, the list at the right the order. A player whose connection goes leaves the race; the others race on.
 6. After the results everyone is back in the lobby for another race.
@@ -758,6 +802,8 @@ laps = 2
 ghost_ms = 150           ; contact up to this round trip; 0: always
 tire_wear = 0
 boost = 0                ; 0 none, 1 weak, 2 strong
+time = track             ; track (the course's own), dawn, morning, midday, evening, sunset, dusk, twilight, night
+time_speed = 0           ; clock seconds a second: 0, 10, 30, 60, 120, 240, 480
 max_power = 0            ; PS; 0: no limit
 min_weight = 0           ; kg; 0: no limit
 max_weight = 0           ; kg; 0: no limit
@@ -819,6 +865,37 @@ car = ...                ; your car, its paint, tire (its tire kind; -1 the car'
   camera (hold Cross on a button, or L1, L2, R1, R2, with the left stick), lens, aperture, focus, filters,
   the wheels' angle, portrait, the aspect and quality options; the photo, saved (Start) with the game's save files in
   the original's format; Photo Lab's list, preview, renaming, deleting and the slide show.
+
+## The mod store
+
+**R-Spec Menu > Mod store** (also Settings > Mods > Mod store) lists the mods of [gtmods.site](https://gtmods.site) made for this
+game. It needs an internet connection. The mods are made by players and are not tested by us.
+
+- **Kinds:** cars, courses, liveries, textures, sounds, gameplay, extras, and the PCSX2 texture packs of GT4 Rebadged. L1 / R1 go
+  from one to the next. The last tab is what you have installed.
+- **Cards:** the panel beside them shows the mod under the cursor. Cross opens its page, with its pictures, full description and web
+  page. Square installs it, or updates or cancels it.
+- **Order and search:** Select changes the order (newest, highest rated, most popular, name, oldest, largest). Start looks for a word in the names, makers
+  and authors of every kind. On a phone or with a pad the game's own keyboard opens.
+- **Stars:** each mod shows the average of its ratings in half stars, and how many there are. To give yours, open a mod and choose **Your
+  rating**: left and right choose 1 to 5 stars and Cross saves them, or press a star with the mouse or a finger. You can change it or take it
+  back. The site is not told who you are: it gets a number made for this mod from a random one in your data folder. Keep
+  `mod-store-votes.json` with your data to keep your votes.
+- **Mouse and touch:** press a card, the tabs, the buttons over the cards or the hints under them. The wheel, or a finger, moves the
+  cards.
+- **Installing:** a bar shows the download. You can leave the store meanwhile, and several mods wait in a line. A downloaded mod is
+  installed when the store or the R-Spec Menu is open, never during a race. Large ones ask first, and need about twice their size
+  in free space.
+- **Updates:** the game knows which of your mods are on the site. When there are newer versions, the store's tile in the R-Spec Menu says so
+  ("Mod store: 2 updates"). The Installed tab lists them: update one with Square, or all at once. Nothing is updated without you, and your old
+  version stays until the new one is downloaded and checked. **Look for updates at the start** turns the check off.
+- **Mods you installed by hand** are followed as well, without downloading them again: the game compares their cars and files with the
+  site's list. An exact copy of the site's file is known for certain; an older version is shown as an update. When your copy differs and
+  its version does not say which is newer, the store says "not the site's file" and leaves the choice to you. Before it replaces a copy
+  you may have changed yourself, it asks. The site is not told what you have. Folders with
+  only some of a pack's cars are not taken for the pack.
+
+If something fails, the store says why and nothing is changed. On Linux it uses the system's libcurl.
 
 ## Watching a replay
 
@@ -950,6 +1027,9 @@ GT4R_DATA_DIR=<a scratch folder> SDL_AUDIODRIVER=dummy gt4r <disc> \
 - `GT4R_MENU` and `GT4R_RACE` set up the menu pages and *Drive* screens for a check (the tops of
   `src/gt4r/app/screen_menu_viewer.cpp` and `screen_race.cpp`).
 - `--screen eventcreator` opens the Event creator.
+- `--screen achievements` opens the RetroAchievements page; in a scripted run `GT4R_ACHIEVEMENTS_SAMPLE=1` fills it with made-up ones.
+- `--screen store` opens the mod store. `GT4R_STORE_URL=http://127.0.0.1:<port>` has it ask a server of your own (https elsewhere). A
+  scripted run looks for updates at the start only with that set.
 - `--screen leaderboard` opens the online leaderboard (the title's Leaderboards) on the game's menus; `GT4R_DIRECTORY_HOST=<address:port>`
   has it ask another directory (`server/gt4r-directory` run locally).
 - The online lobby is on the game's menus too (`docs/specs/lobby-pages.md`): `GT4R_LOBBY_PAGES=0` keeps the app's own pages, which also

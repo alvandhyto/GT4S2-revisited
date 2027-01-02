@@ -75,7 +75,6 @@ private:
     std::string garage_key(int at) const;
     void toggle_favorite(const Entry& e);
     void choose(const Entry& e);
-    int color_pick(int row) const; // the paint choice of a row of the color page
     void finish(const PickedCar& picked);
 
     App& app_;

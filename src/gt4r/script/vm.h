@@ -239,6 +239,7 @@ public:
     Vm& operator=(const Vm&) = delete;
 
     const std::shared_ptr<Module>& root() const { return root_; } // "main"
+    s32 integer(const Value& v) const { return value_int(v); } // the value's integer, as this interpreter's operators take it
     void add_native_module(const std::string& name, NativeModule fill) { natives_[name] = std::move(fill); }
     static Value native(std::string name, NativeFunction fn);
 

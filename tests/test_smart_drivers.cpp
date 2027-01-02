@@ -3,11 +3,16 @@
 
 #include "test_framework.h"
 
+#include "base/file.h"
+
 #include "gt4r/sim/ai/pace_practice.h"
 #include "gt4r/sim/ai/run.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <optional>
 
 using namespace gt4r;
 using gt3r::ee::F;
@@ -26,7 +31,7 @@ double off_center(double x, double y) { // (from the oval's middle line)
     const double cx = x < 0 ? 0 : x > kStraight ? kStraight : x;
     return std::hypot(x - cx, y) - kRadius;
 }
-sim::ai::PacePath oval() {
+sim::ai::PacePath oval(unsigned threads = 1) {
     std::vector<F> xs, ys;
     for (int i = 0; i < 300; ++i) xs.push_back(F(float(i))), ys.push_back(F(float(-kRadius)));
     const int arc = int(kPi * kRadius);
@@ -40,6 +45,7 @@ sim::ai::PacePath oval() {
         xs.push_back(F(float(kRadius * std::cos(a)))), ys.push_back(F(float(kRadius * std::sin(a))));
     }
     sim::ai::PaceRoad road;
+    road.threads = threads;
     road.ground = [](F x, F y, F, sim::ai::PaceRoad::Ground& g) {
         g.height = F(0.0f), g.road = std::fabs(off_center(x.host(), y.host())) < kHalfWidth, g.kerb = false;
         return true;
@@ -128,12 +134,92 @@ TEST(smart_drivers_option) {
         CHECK(sim::ai::SmartOption::level(options) == level);
         if (level) CHECK(sim::ai::pace_level_share(level - 1) < sim::ai::pace_level_share(level));
     }
-    for (s32 bad : {0, 100, 105, 9901, -1}) {
+    for (s32 bad : {0, 100, 101, 105, 9901, -1}) {
         options[sim::ai::SmartOption::kKey] = bad;
         CHECK(sim::ai::SmartOption::level(options) == -1);
     }
+    for (int level = -1; level < sim::ai::kPaceLevels; ++level) CHECK(sim::ai::SmartOption::named(sim::ai::SmartOption::word(level)) == level);
+    CHECK(sim::ai::SmartOption::named("on") == -1);
     options[sim::ai::SmartOption::kKey] = std::string("101");
     CHECK(sim::ai::SmartOption::level(options) == -1);
+}
+
+TEST(smart_drivers_kept_plan) {
+    const sim::ai::PacePath path = oval();
+    sim::ai::PaceProfile plan;
+    plan.m = {F(10.0f), F(0.001f), F(9.0f)}, plan.wide_exit = true, plan.brake_scale = F(0.9f);
+    sim::ai::pace_speeds(path, plan, F(50.0f));
+    for (size_t i = 0; i < plan.scale.size(); ++i) plan.scale[i] = F(1.0f + float(i % 7) * 0.01f);
+    plan.aim.assign(plan.scale.size(), F(-0.25f));
+    const std::string file = "smart_drivers_test.plan";
+    CHECK(sim::ai::save_plan(file, plan));
+    const std::shared_ptr<sim::ai::PaceProfile> back = sim::ai::load_plan(file, path.p.size());
+    CHECK(back != nullptr);
+    if (back) {
+        bool same = back->scale.size() == plan.scale.size() && back->aim.size() == plan.aim.size() && back->wide_exit && back->brake_scale.bits == plan.brake_scale.bits &&
+                    back->m.lat.bits == plan.m.lat.bits && back->m.lat_k.bits == plan.m.lat_k.bits && back->m.brake.bits == plan.m.brake.bits;
+        for (size_t i = 0; same && i < plan.scale.size(); ++i) same = back->scale[i].bits == plan.scale[i].bits && back->aim[i].bits == plan.aim[i].bits;
+        CHECK(same);
+    }
+    CHECK(sim::ai::load_plan(file, path.p.size() + 1) == nullptr); // (another line's)
+    std::optional<gt3r::Bytes> bytes = gt3r::read_host_file(file);
+    CHECK(bytes.has_value());
+    if (bytes) {
+        (*bytes)[60] ^= 1;
+        CHECK(gt3r::write_host_file(file, *bytes));
+        CHECK(sim::ai::load_plan(file, path.p.size()) == nullptr); // (a changed byte)
+        bytes->resize(bytes->size() / 2);
+        CHECK(gt3r::write_host_file(file, *bytes));
+        CHECK(sim::ai::load_plan(file, path.p.size()) == nullptr); // (cut short)
+    }
+    std::remove(file.c_str());
+    CHECK(sim::ai::load_plan(file, path.p.size()) == nullptr);
+}
+
+TEST(smart_drivers_kept_line) {
+    const sim::ai::PacePath path = oval();
+    const auto same = [](const sim::ai::PacePath& a, const sim::ai::PacePath& b) {
+        if (a.p.size() != b.p.size() || a.lap.bits != b.lap.bits) return false;
+        return std::equal(a.p.begin(), a.p.end(), b.p.begin(), [](const sim::ai::PacePoint& p, const sim::ai::PacePoint& q) { return std::memcmp(&p, &q, sizeof p) == 0; });
+    };
+    CHECK(same(path, oval(3))); // (the road asked on three threads: the same line)
+    const std::string file = "smart_drivers_test_line.plan";
+    CHECK(sim::ai::save_line(file, path));
+    CHECK(same(sim::ai::load_line(file), path));
+    CHECK(sim::ai::load_plan(file, path.p.size()) == nullptr);
+    std::remove(file.c_str());
+    CHECK(!sim::ai::load_line(file).ok());
+}
+
+TEST(smart_drivers_disc_practice_behind) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
+    sim::ai::clear_practice();
+    const std::string label = "nsx_r_02";
+    const auto begin = [&] { // (what the practice is set up from is gone when this returns)
+        const std::unique_ptr<sim::Session> race = sim::Session::open(*disc, "tsukuba", std::span<const std::string>(&label, 1));
+        const size_t car[1] = {0};
+        const std::unique_ptr<sim::ai::Field> field = sim::ai::Field::open(*disc, "tsukuba", *race, car, {});
+        const std::optional<course::AiData> data = sim::ai::Field::read(*disc, "tsukuba");
+        const sim::Program program = sim::Program::load(*disc);
+        sim::ai::SmartSetup s;
+        s.race = race.get(), s.field = field.get(), s.data = &*data, s.program = &program, s.cars = {0}, s.threads = 2;
+        s.alone = [&](size_t) { return sim::Session::open(*disc, "tsukuba", std::span<const std::string>(&label, 1)); };
+        auto p = std::make_unique<sim::ai::SmartPractice>(s);
+        p->start();
+        return p;
+    };
+    std::unique_ptr<sim::ai::SmartPractice> left = begin();
+    CHECK(!left->done() && left->cars_learning() == 1 && left->progress() < 0.5f);
+    std::unique_ptr<sim::ai::SmartPractice> stays = begin();
+    CHECK(left->same(*stays));
+    left.reset(); // (a race left early: it stops, and does not wait for its laps)
+    CHECK(!stays->done());
+    const std::shared_ptr<const sim::ai::PaceShared> plans = stays->finish();
+    CHECK(stays->done() && stays->progress() == 1.0f);
+    CHECK(plans && plans->cars.size() == 1 && plans->cars[0] != nullptr);
+    CHECK(begin()->done()); // (kept: the next race with it is ready at once)
+    sim::ai::clear_practice();
 }
 
 TEST(smart_drivers_disc_race) {

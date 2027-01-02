@@ -2,6 +2,8 @@
 
 #include "states.h"
 
+#include "collide_check.h"
+
 #include "gt4r/formats/db/race_events.h"
 #include "gt4r/sim/ai/drivers.h"
 #include "gt4r/sim/ai/bspec_skill.h"
@@ -28,7 +30,7 @@
 
 namespace gt4r::diff {
 
-sim::ai::Field::Probe driver_probe(Ee& ee, const OrigRace& o, int i, float lap); // (ai.cpp)
+sim::ai::Field::Probe driver_probe(Ee& ee, const OrigRace& o, int i); // (ai.cpp)
 
 
 namespace {
@@ -39,7 +41,6 @@ constexpr u32 kBootCounter = 0x0087FA88; // +1 a vsync since boot
 constexpr u32 kPadRead = 0x426E80;       // RaceInput's virtual +0x40: the pad device's state into the controller's frame (a1)
 constexpr u32 kRaceStep = 0x34DB30;      // (conductor, 0)
 constexpr u32 kRandom = 0x874D50;        // the program's shared random stream
-constexpr u32 kBodySize = 0x4F0;         // a collision body (the manager at conductor + 0xDA6C, bodies from +0xC)
 
 struct StateFiles {
     Bytes ee, scratch, vu0;
@@ -94,47 +95,6 @@ bool race_of(Ee& ee, u32 cond, OrigRace& o, std::string& err) {
     for (u32 k = 0; k < n && k < 6; ++k) o.entries.push_back(ee.r32(arr + 4 * k));
     if (int(o.entries.size()) < o.cars) return err = "the race information lists fewer entries than cars", false;
     return true;
-}
-
-// An aid block in the interpreter's memory (the engine's ex::Aids layout).
-ex::Aids read_aids(Ee& ee, u32 at) {
-    ex::Aids a;
-    auto f = [&](u32 o) { return F::raw(ee.r32(at + o)); };
-    a.a_gain = f(0x00), a.a_thr = f(0x04), a.d_gain = f(0x08), a.c_gain = f(0x10), a.c_thr = f(0x14), a.e_gain = f(0x18);
-    a.tcs_gain = f(0x20), a.tcs_lat_a = f(0x24), a.tcs_lat_b = f(0x28), a.tcs_scale = f(0x2C);
-    for (u32 k = 0; k < 2; ++k) {
-        a.a_wheels[k] = ee.r8(at + 0x0C + k), a.d_wheels[k] = ee.r8(at + 0x0E + k);
-        a.c_wheels[k] = ee.r8(at + 0x1C + k), a.e_wheels[k] = ee.r8(at + 0x1E + k);
-    }
-    for (u32 k = 0; k < 4; ++k) a.on[k] = ee.r8(at + 0x30 + k);
-    return a;
-}
-
-void load_body(sim::collide::Body& b, const u8* rec, u32 walls) {
-    auto rd = [&](u32 o) {
-        u32 x;
-        std::memcpy(&x, rec + o, 4);
-        return x;
-    };
-    auto f = [&](u32 o) { return F::raw(rd(o)); };
-    auto wall = [&](u32 o) {
-        const u32 p = rd(o);
-        return p >= walls ? int((p - walls) / 16) : -1;
-    };
-    for (int k = 0; k < 8; ++k) {
-        sim::collide::Point& q = b.p[size_t(k)];
-        const u32 o = 0x008 + 0x44 * u32(k);
-        q.sx = f(o + 0x10), q.sy = f(o + 0x14), q.ex = f(o + 0x18), q.ey = f(o + 0x1C);
-        q.flags = rd(o + 0x20), q.hit = rd(o + 0x24), q.t = f(o + 0x28), q.wall = wall(o + 0x2C);
-        q.tx = f(o + 0x30), q.ty = f(o + 0x34), q.other = int(rd(o + 0x3C)), q.edge = int(rd(o + 0x40));
-    }
-    for (int k = 0; k < 8; ++k) {
-        sim::collide::Edge& e = b.e[size_t(k)];
-        const u32 o = 0x228 + 0x2C * u32(k);
-        e.x1c = rd(o + 0x1C), e.hit = rd(o + 0x20), e.t = f(o + 0x24), e.wall = wall(o + 0x28);
-    }
-    b.have_points = rd(0x3EC), b.enabled = rd(0x430);
-    b.rumble_steps = s32(rd(0x4E0)), b.rumble_level = f(0x4E4), b.sound_steps = s32(rd(0x4E8)), b.sound_level = f(0x4EC);
 }
 
 // A car's record image out of a state's memory.
@@ -309,19 +269,16 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
     if (res.frames < 0 || res.frames > 100000) return res.error = "the states' boot counters are not in order", res;
 
     // Each car's label and entry (its car is the equipment's +0x00).
-    std::vector<std::string> labels;
     for (int i = 0; i < o.cars; ++i) {
         const u32 entry = o.entries[size_t(i)];
-        labels.push_back(label_of_car(sdb, ee.r32(entry + 0x20)));
         StatesCar c;
-        c.label = labels.back(), c.player = i == player;
+        c.label = label_of_car(sdb, ee.r32(entry + 0x20)), c.player = i == player;
         res.cars.push_back(c);
     }
 
     // Ours: a session on the race's course with the entries' equipment, every car's record and body from state 0.
     std::unique_ptr<sim::Session> session;
     race::PadRecord pad;
-    std::copy(frame.begin(), frame.end(), pad.bytes.begin());
     const std::vector<std::string> skip = skip_list();
     auto skipped = [&](const std::string& n) {
         for (const std::string& p : skip)
@@ -329,23 +286,21 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
         return false;
     };
     auto load_ours = [&] {
-        const u32 walls = ee.r32(o.runway + 0x84), manager = o.cond + 0xDA6C;
+        const u32 walls = ee.r32(o.runway + 0x84), manager = o.cond + cond_off(0xDA6C);
         for (int i = 0; i < o.cars; ++i) {
             sim::Record r;
             r.car = session->record(size_t(i));
             r.x = session->gt4_record(size_t(i));
-            r.layout = session->wheel_layout(size_t(i));
             load(r, read_image(ee, o.car(i)));
             session->load_state(size_t(i), r.car, r.x);
-            std::vector<u8> rec(kBodySize);
-            ee.read_bytes(manager + 0xC + kBodySize * u32(i), rec.data(), kBodySize);
-            load_body(session->body(size_t(i)), rec.data(), walls);
+            load_body(ee, manager, i, walls, session->body(size_t(i)));
         }
         session->set_random_state(ee.r32(kRandom));
     };
+    sim::Program program; // (our session's)
     if (options.ours) {
         try {
-            const sim::Program program = sim::Program::load(disc);
+            program = sim::Program::load(disc);
             const gt3r::Volume::Entry* file = disc.volume().find("crs/" + res.course);
             if (!file) return res.error = "no course file for " + res.course, res;
             const Bytes data = disc.volume().read(*file);
@@ -354,20 +309,21 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
             if (!road) return res.error = "the course has no road", res;
             std::vector<sim::Entry> entries(size_t(o.cars));
             for (int i = 0; i < o.cars; ++i) {
-                ee.read_bytes(o.entries[size_t(i)] + 0x20, entries[size_t(i)].equipment.bytes.data(), sim::Equipment::kSize);
-                entries[size_t(i)].grid_place = int(ee.r32(o.entries[size_t(i)] + 0x3444));
-                // (the pedal style +0x3448: 0 automatic; the aids' switches +0x3450 ASM, +0x3454 TCS)
-                entries[size_t(i)].automatic = ee.r32(o.entries[size_t(i)] + 0x3448) == 0;
-                entries[size_t(i)].asm_on = ee.r32(o.entries[size_t(i)] + 0x3450) != 0;
-                entries[size_t(i)].tcs_on = ee.r32(o.entries[size_t(i)] + 0x3454) != 0;
-                entries[size_t(i)].wheel_aid = ee.r32(o.entries[size_t(i)] + 0x3458) != 0;
+                const u32 en = o.entries[size_t(i)];
+                const EntryLayout E = entry_layout();
+                ee.read_bytes(en + E.equipment, entries[size_t(i)].equipment.bytes.data(), sim::Equipment::kSize);
+                entries[size_t(i)].grid_place = E.narrow ? int(s16(ee.r16(en + E.start))) : int(ee.r32(en + E.start));
+                // (the pedal style: 0 automatic; the aids' switches ASM, TCS, active steering)
+                entries[size_t(i)].automatic = ee.r8(en + E.pedal) == 0;
+                entries[size_t(i)].asm_on = ee.r8(en + E.aids) != 0;
+                entries[size_t(i)].tcs_on = ee.r8(en + E.aids + E.aid_stride) != 0;
+                entries[size_t(i)].wheel_aid = ee.r8(en + E.aids + 2 * E.aid_stride) != 0;
             }
             session = std::make_unique<sim::Session>(sdb, program, std::make_shared<const course::Runway>(std::move(*road)), entries);
         } catch (const std::exception& e) {
             return res.error = std::string("our session: ") + e.what(), res;
         }
         if (std::getenv("GT4R_STATES_GLOBALS")) { // the program's data words the race left changed (the image holds others)
-            const sim::Program program = sim::Program::load(disc);
             for (u32 a = 0x620000; a < 0x624000; a += 4)
                 if (program.w(a) != ee.r32(a)) std::printf("global %06X: image %08X, race %08X\n", a, program.w(a), ee.r32(a));
             const sim::rules::BodyGlobals mine = sim::rules::body_globals(program);
@@ -412,7 +368,7 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
                 }
                 for (int i = 0; i < o.cars; ++i) {
                     sim::Record mine;
-                    mine.car = session->record(size_t(i)), mine.x = session->gt4_record(size_t(i)), mine.layout = session->wheel_layout(size_t(i));
+                    mine.car = session->record(size_t(i)), mine.x = session->gt4_record(size_t(i));
                     sim::Record theirs = mine;
                     load(theirs, read_image(ee, o.car(i)));
                     for (const Slot& sl : slots())
@@ -424,13 +380,11 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
             }
             if (print)
                 for (int i = 0; i < o.cars; ++i) {
-                    sim::Record theirs;
-                    theirs.car = session->record(size_t(i)), theirs.x = session->gt4_record(size_t(i));
-                    load(theirs, read_image(ee, o.car(i)));
+                    const sim::Record theirs = record_of(read_image(ee, o.car(i)));
                     sim::Record mine;
                     mine.car = session->record(size_t(i)), mine.x = session->gt4_record(size_t(i));
                     const std::vector<const Slot*> d = differing(theirs, mine);
-                    std::printf("  our set-up after %d held steps against state 0, car %d %s: %zu fields differ\n", options.own_start, i, labels[size_t(i)].c_str(),
+                    std::printf("  our set-up after %d held steps against state 0, car %d %s: %zu fields differ\n", options.own_start, i, res.cars[size_t(i)].label.c_str(),
                                 d.size());
                     for (const Slot* sl : d)
                         if (!skipped(sl->name))
@@ -445,7 +399,6 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
     std::unique_ptr<sim::ai::Field> field;
     if (const char* ev = std::getenv("GT4R_STATES_DRIVERS"); ev && session) {
         try {
-            const sim::Program program = sim::Program::load(disc);
             u8 rules_block[0x80];
             ee.read_bytes(o.cond + 0xF818, rules_block, sizeof rules_block);
             session->set_wear_rules(rules_block, ee.r8(o.cond + 4 + 0x69) != 0, program);
@@ -454,21 +407,17 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
             session->set_class_grip(grip);
             load_ours();
             db::SpecDb edb = sim::ai::open_specdb(disc);
-            const db::RaceEvents events(edb, [&disc](const std::string& path) -> std::optional<Bytes> {
-                const gt3r::Volume::Entry* en = disc.volume().find(path);
-                return en ? std::optional<Bytes>(disc.volume().read(*en)) : std::nullopt;
-            });
+            const db::RaceEvents events(edb, disc_reader(disc));
             const std::optional<db::RaceEvent> e = events.event(ev);
             sim::ai::Pace pace = e ? sim::ai::pace_for(*e) : sim::ai::Pace{};
             std::vector<size_t> all;
             for (int i = 0; i < o.cars; ++i) all.push_back(size_t(i));
             field = sim::ai::Field::open(disc, res.course, *session, all, pace);
-            const float lap = session->ground().road().length;
             for (int i = 0; i < o.cars; ++i) {
                 const u8 control = ee.r8(o.car(i) + kF + 0x466);
                 if (control == 1) field->set_bspec(size_t(i)), field->command(size_t(i), {int(ee.r8(o.car(i) + 0x81)), int(ee.r8(o.car(i) + 0x82))});
                 else if (control == 0) field->set_shadow(size_t(i));
-                const sim::ai::Field::Probe p = driver_probe(ee, o, i, lap);
+                const sim::ai::Field::Probe p = driver_probe(ee, o, i);
                 field->probe_set(size_t(i), p);
                 const sim::ai::Params& q = field->params(size_t(i));
                 session->set_driver_aids(size_t(i), q.aids, q.grip);
@@ -595,7 +544,7 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
                 field->step(*session, in, -1, ee.r32(o.info + 0xBC)); // (the race's start hold left)
                 if (step == 1) { // (our cars' published places were the grid's in the first step: the program's again after it)
                     load_ours();
-                    for (int i = 0; i < o.cars; ++i) field->probe_set(size_t(i), driver_probe(ee, o, i, session->ground().road().length));
+                    for (int i = 0; i < o.cars; ++i) field->probe_set(size_t(i), driver_probe(ee, o, i));
                     field->set_clock(ee.r32(o.cond + 0xF89C));
                 }
                 if (const char* fe = std::getenv("GT4R_STATES_FIELD"); fe && print && step % std::max(1, std::atoi(fe)) == 0) {
@@ -630,17 +579,7 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
                     c.steer_angle = F::raw(ee.r32(D + 0x30)).host();
                     F thr = F::raw(ee.r32(D + 0x34));
                     const u8 mode = ee.r8(D + 0x1E);
-                    if (ee.r8(0x623E50) == 0 && (mode == 1 || mode == 2)) {
-                        const ex::Car& car = session->record(size_t(i));
-                        const F cur = car.throttle_pedal;
-                        if (cur < thr) {
-                            const F n = cur + car.dt;
-                            thr = thr < n ? thr : n;
-                        } else {
-                            const F n = cur - car.dt;
-                            thr = n < thr ? thr : n;
-                        }
-                    }
+                    if (ee.r8(0x623E50) == 0 && (mode == 1 || mode == 2)) slew_pedal(session->record(size_t(i)), thr);
                     c.throttle = thr.host();
                     c.brake = F::raw(ee.r32(D + 0x38)).host();
                     c.reverse = ee.r8(D + 0x3E) != 0;
@@ -649,9 +588,7 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
                 session->step_once(in);
                 for (int i = 0; i < o.cars; ++i) {
                     const Image theirs_im = read_image(ee, o.car(i));
-                    sim::Record theirs;
-                    theirs.car = session->record(size_t(i)), theirs.x = session->gt4_record(size_t(i));
-                    load(theirs, theirs_im);
+                    const sim::Record theirs = record_of(theirs_im);
                     sim::Record mine;
                     mine.car = session->record(size_t(i)), mine.x = session->gt4_record(size_t(i));
                     StatesCar& sc = res.cars[size_t(i)];
@@ -682,16 +619,13 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
                         const u8* a = reinterpret_cast<const u8*>(&theirs) + s->member;
                         const u8* b = reinterpret_cast<const u8*>(&mine) + s->member;
                         Track& t = tracks[size_t(i)][s->name];
-                        ++t.off;
                         const double x = value_of(*s, a), y = value_of(*s, b), d = std::fabs(x - y);
                         const double rel = s->real ? d / std::max(std::fabs(x), 1e-6) : d;
                         t.worst = std::max(t.worst, rel);
                         // (GT4R_STATES_BIG=<relative>: a field counts from the first step it differs by more than that)
                         static const double big = std::getenv("GT4R_STATES_BIG") ? std::atof(std::getenv("GT4R_STATES_BIG")) : 0;
-                        if (rel <= big) {
-                            --t.off;
-                            continue;
-                        }
+                        if (rel <= big) continue;
+                        ++t.off;
                         if (t.first < 0) t.first = step, t.first_text = describe(*s, a, b, "program", "ours");
                         if (sc.first_step < 0) now.push_back(t.first_text);
                     }
@@ -748,12 +682,10 @@ StatesResult run_states(Disc& disc, const std::string& state0, const std::string
                 for (u32 k = 0; k < s.size; ++k) placed[(s.place.block == sim::layout::Block::Car ? 0 : ran.car.size()) + s.place.offset + k] = 1;
             for (u32 w = 0; w + 4 <= ran.car.size(); w += 4)
                 if (std::memcmp(&ran.car[w], &want.car[w], 4) && !placed[w])
-                    std::printf("      car +%04X (unplaced) state 1 %08X, run %08X\n", w, rd32(Bytes(want.car.begin() + w, want.car.begin() + w + 4), 0),
-                                rd32(Bytes(ran.car.begin() + w, ran.car.begin() + w + 4), 0));
+                    std::printf("      car +%04X (unplaced) state 1 %08X, run %08X\n", w, rd32(want.car, w), rd32(ran.car, w));
             for (u32 w = 0; w + 4 <= ran.params.size(); w += 4)
                 if (std::memcmp(&ran.params[w], &want.params[w], 4) && !placed[ran.car.size() + w])
-                    std::printf("      P +%04X (unplaced) state 1 %08X, run %08X\n", w, rd32(Bytes(want.params.begin() + w, want.params.begin() + w + 4), 0),
-                                rd32(Bytes(ran.params.begin() + w, ran.params.begin() + w + 4), 0));
+                    std::printf("      P +%04X (unplaced) state 1 %08X, run %08X\n", w, rd32(want.params, w), rd32(ran.params, w));
         }
         sc.position_error = dist3(ran.car.data() + kF, want.car.data() + kF);
         sc.speed_error = std::fabs(speed_of(ran.car.data()) - speed_of(want.car.data()));

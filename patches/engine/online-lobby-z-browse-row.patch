@@ -1,0 +1,86 @@
+diff --git a/src/app/online_lobby.cpp b/src/app/online_lobby.cpp
+index bd4e8b29..e02f3825 100644
+--- a/src/app/online_lobby.cpp
++++ b/src/app/online_lobby.cpp
+@@ -198,6 +198,7 @@ void OnlineLobby::course_frame(MenuInput& m) {
+ 
+ void OnlineLobby::lobby_update(MenuInput& m) {
+     if (page_ == kPageLobby && notice_seconds_ > 0) notice_seconds_ -= m.dt();
++    if (!status_.empty() && std::chrono::steady_clock::now() - status_at_ > std::chrono::seconds(5)) status_.clear();
+     net::Session& ns = net::online();
+     if (in_race_) { // back from the race
+         in_race_ = false;
+@@ -230,7 +231,7 @@ void OnlineLobby::lobby_update(MenuInput& m) {
+         ns.cancel_start();
+         status("Start cancelled: not everyone is ready", true);
+     }
+-    if (page_ != kPageStart && !ns.active()) to_start();
++    if (page_ != kPageStart && !ns.active() && !page_without_session()) to_start();
+     // A disconnect or a roster change can dismiss a picker mid-input. Never
+     // apply that press to the page that just replaced it.
+     if (page_ != previous_page) {
+@@ -713,6 +714,7 @@ void OnlineLobby::start_action(int row, bool circle) {
+         if (server_.empty()) begin_edit(Edit::Server);
+         else create();
+         return;
++    case kBrowse: open_lobby_browser(); return;
+     // Cross opens the last code / address for editing, Enter there joins; Circle only edits.
+     case kJoinCode: begin_edit(Edit::Code, circle ? After::Nothing : After::JoinCode); return;
+     case kHostIp: host(); return;
+@@ -897,6 +899,7 @@ void OnlineLobby::render_start(Ui& ui) {
+         bool enabled = !opening_, arrows = false;
+         switch (i) {
+         case kCreate: label = "Create session"; v = server_.empty() ? "Set relay server" : "Share a code"; break;
++        case kBrowse: label = "Browse internet lobbies"; v = lobby_browser_value(); break;
+         case kJoinCode: label = "Join with code"; v = net::format_code(net::normalize_code(code_)); break;
+         case kHostIp: label = "Host a race"; v = "UDP " + std::to_string(port_); break;
+         case kJoinIp: label = "Join by address"; v = address_; break;
+diff --git a/src/app/online_lobby.h b/src/app/online_lobby.h
+index e9d7683d..8c3ec054 100644
+--- a/src/app/online_lobby.h
++++ b/src/app/online_lobby.h
+@@ -22,6 +22,7 @@
+ #include "net/lookup.h"
+ #include "net/session.h"
+ 
++#include <chrono>
+ #include <memory>
+ #include <optional>
+ #include <span>
+@@ -124,6 +125,11 @@ protected:
+     virtual std::string start_hint() const { return ""; }
+     virtual std::vector<LobbyRow> start_rows() { return {}; }
+     virtual void start_row_action(int id, int h) {}
++    // The list of the internet lobbies (ours), its row between Create and Join with a code: a side page.
++    virtual std::string lobby_browser_value() const { return ""; }
++    virtual void open_lobby_browser() {}
++    // The open side page is used before a session is (that list): it stays open without one.
++    virtual bool page_without_session() const { return false; }
+     // The lobbies of the local network (net/discovery.h): the start page lists the open ones of `disc` after the relay server,
+     // and a session hosted by address answers for itself. nullopt: none listed, none answered.
+     struct Lan {
+@@ -254,6 +260,7 @@ protected:
+         status_ = std::move(s);
+         status_bad_ = bad;
+         notice_seconds_ = bad ? 6 : 3;
++        status_at_ = std::chrono::steady_clock::now();
+     }
+     const std::string& status_text() const { return status_; }
+     void set_courses(std::vector<LobbyCourse> courses) { courses_ = std::move(courses); }
+@@ -346,7 +353,7 @@ protected:
+     u16 port_ = net::kDefaultPort;
+ 
+     // ---- The pages' own parts, for a side that shows them another way (GT4 SpecII Revisited's menu pages).
+-    enum StartRow { kCreate, kJoinCode, kHostIp, kJoinIp, kName, kServer };
++    enum StartRow { kCreate, kBrowse, kJoinCode, kHostIp, kJoinIp, kName, kServer };
+     enum class Edit { Address, Name, Code, Server };
+     enum class After { Nothing, JoinCode, JoinAddress };
+     // The lobby page's rows: the grid's scroll, the side's under the grid, Course, Laps, Ghost cars, the side's rules,
+@@ -453,6 +460,7 @@ protected:
+     SDL_Window* text_window_ = nullptr; // where text is typed (begin_edit)
+     std::string status_;
+     bool status_bad_ = false;
++    std::chrono::steady_clock::time_point status_at_{}; // (ours) a message goes away 5 s after it was set
+     bool announce_ = false; // a launch's host: print the session code once it is known
+     std::optional<DiscordPrompt> discord_;
+     int cpu_sel_ = 0;

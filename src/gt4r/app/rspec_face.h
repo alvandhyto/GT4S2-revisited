@@ -75,6 +75,9 @@ private:
     std::string error_;
 };
 
+// Rows written for the app's own pages say at length what a press does: that is the line of help here, the button's word a short one.
+void short_hints(PageRows& rows);
+
 // One screen's page of it.
 class NativePage {
 public:
@@ -96,12 +99,13 @@ public:
         // A window beside the rows, for `paint` with place "aside": a car's (its name, lines and bars, 0 .. 1, -1 none) or, `over`, one
         // only while a row is on. `graph`: a place under the first three rows, for `paint` with "graph".
         struct Aside {
-            bool shown = false, over = false;
+            bool shown = false, over = false, words = false; // (`words`: no picture, the lines from the top)
             std::string name;
             std::vector<std::string> lines;
             std::array<float, 4> bars{-1, -1, -1, -1};
         } aside;
         bool graph = false;
+        bool cut = false; // the page comes at once, without the game's page change
         RspecFace::Paint paint;
         std::vector<std::pair<std::string, std::string>> hints; // more of them: "{Select|Delete}", what it does
     };
@@ -123,12 +127,15 @@ public:
     Did update(App& app, double dt, const Look& look, PageRows& rows, bool keys = true);
     // A view of the screen's own (the menu's tiles).
     std::vector<RspecFace::Act> update(App& app, double dt, menu::LobbyView view, bool keys = true);
+    // What draws in the places of a view of the screen's own (Look::paint has a page of rows').
+    void paint(RspecFace::Paint p) { paint_ = std::move(p); }
     void render(App& app, Ui& ui);
 
 private:
     std::shared_ptr<RspecFace> face_;
     std::string key_;                      // the page and tab last shown
     int page_ = 0, focus_ = -1, moved_ = 0; // their numbers; the row the page's cursor is on
+    std::vector<size_t> lengths_;          // how long the rows' values were, beside a side window
     std::string message_; // the last one, and when it was first shown
     u64 message_at_ = 0;
     RspecFace::Paint paint_;

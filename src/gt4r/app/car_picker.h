@@ -7,9 +7,11 @@
 //   std::shared_ptr<CarCatalog> cars = CarCatalog::of(app);            // once per disc; throws FormatError without one
 //   app.push(make_car_picker(app, cars, {"Your car", now}, [](const PickedCar& c) { ... }));
 //
-// The picker is a screen of its own over the page that opened it: Cross on a car, then on a color, calls `chosen` and closes it;
-// Triangle steps back (from the makers it closes without a choice). Pad, keyboard, mouse and touch as the app's other pages.
+// Open a maker to browse models. A single model lists its paints.
+// Cross confirms model and paint together. Triangle returns to Makers,
+// where Triangle cancels without changing the current vehicle.
 
+#include "app/picker_stats.h"
 #include "gt4r/base/types.h"
 #include "gt4r/menu/runtime.h"
 
@@ -35,7 +37,7 @@ bool can_show(std::string_view text);
 
 struct PickedCar {
     std::string label; // the car's label in the database ("ka_01")
-    int paint = 0;     // its color by index (the car's paints as the menus count them), or a livery's choice (race/car_liveries.h)
+    int paint = 0;     // its color by index, or -1 for a random color on entry
 };
 
 class CarCatalog {
@@ -43,7 +45,8 @@ public:
     struct Paint {
         std::string name;
         std::array<u8, 3> rgb{};
-        int pick = 0; // the paint choice it is (PickedCar::paint): its place, except a livery's
+        int pick = 0; // full paint index, including dealer-reserved paints before installed liveries
+        bool custom = false;
     };
     struct Car {
         std::string label, name, maker; // the maker as the menus name it ("Toyota"); "" when the disc names none
@@ -84,10 +87,6 @@ public:
     std::string course_page(const std::string& label) const;
     std::string name(const std::string& label) const; // the label itself when the disc has no such car
     const std::vector<Paint>& paints(const std::string& label); // read when first asked; at least one
-    // The paints and after them the mods' liveries (`liveries`; else the paints alone), and the place there of a paint choice
-    // (a livery that is not listed: the paint it is over).
-    const std::vector<Paint>& choices(const std::string& label, bool liveries);
-    int place_of(const std::string& label, int pick, bool liveries);
 
     // The highlighted car's figures for the picker's preview panel, worked out from this disc's own database and
     // program (sim::Showroom on the car as sold) and kept once read. Power is the showroom car's peak in PS,
@@ -102,6 +101,10 @@ public:
         float evaluation = 0;  // the converter's evaluation, in (0, 1] (sim/showroom.h)
     };
     Stats stats(const std::string& label) const;
+    int pick(const std::string& label, int place);
+    int place(const std::string& label, int pick); // -1 if not listed
+
+    gt3r::PickerStats stock(const std::string& label) const;
 
     struct Impl;
     ~CarCatalog();
@@ -111,8 +114,6 @@ private:
     std::vector<Car> cars_;
     std::vector<std::vector<Paint>> paints_;
     std::vector<bool> paints_read_;
-    std::map<std::string, std::vector<Paint>> with_liveries_; // (the cars that have any)
-    std::shared_ptr<const void> liveries_of_;                 // the mods' set those are from
     const Stats& stats_at(size_t car) const; // worked out when first asked
     mutable std::vector<Stats> stats_;
     mutable std::vector<bool> stats_read_;
@@ -122,10 +123,9 @@ private:
 
 struct CarPickerOptions {
     std::string title = "Choose a car"; // the page's
-    PickedCar now;                       // shown first (its maker's list, its color)
+    PickedCar now;                       // pin this choice above Makers and focus its maker
     // Which cars may be chosen (null: all); the others are not listed.
     std::function<bool(const CarCatalog::Car&)> allowed;
-    bool liveries = false; // the mods' liveries among the colors (not where others would see the paint alone: the online lobby)
     bool colors = true; // a color page after the car (else paint 0, or now.paint when the car is now's)
     // The saved game's favorite cars (labels), shown with the picker's own favorites (below) in its
     // Favorites list and counted as favorites there. The online lobby passes its game's, so the
@@ -152,11 +152,16 @@ struct CarPickerOptions {
     // `garage` and `garage_chosen` put into the options it is given. The picker then lists them again.
     std::function<bool(CarPickerOptions&)> refresh;
     std::string remark; // a small line on every page of the picker ("": none)
+    bool factory_only = false; // a garage prize or used offer must have a factory finish
+    gt3r::PickerFilter* filter = nullptr; // editor-owned, outlives the picker
 };
 
 // The menus' configuration for reading the disc's projects without running them (no data folder: nothing is written), in
 // the disc's language when `project` has it.
 menu::RuntimeConfig menus_config(App& app, const std::string& project);
+
+// For a picker that counts colors by their place on a car's page: `options.now` in places, `chosen` answered with full paint indexes.
+void by_place(const std::shared_ptr<CarCatalog>& cars, CarPickerOptions& options, std::function<void(const PickedCar&)>& chosen);
 
 std::unique_ptr<Screen> make_car_picker(App& app, std::shared_ptr<CarCatalog> cars, CarPickerOptions options, std::function<void(const PickedCar&)> chosen);
 

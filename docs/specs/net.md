@@ -291,6 +291,7 @@ laps apart, once one has finished, before the first state, after its player left
 | Laps, order, finish | as any race; the times are the owners' | as any race |
 | Tire wear | the host's setting by `lan_wear` (0x354F30's numbers from the program) | the same |
 | Boost | by `lan_boost` (0x354EB8's numbers), the rubber band from the leader; off by default | the same |
+| Time of day (ours) | the host's (`RaceRules::day_time`, `day_speed`: `race/time_of_day.h`'s named times and speeds); the clock counts the steps since the countdown began, which the machines share; the picture alone, so a build that knows none races along under the course's own light. A spectator takes the clock up where the players' stands | none |
 | Fuel | as the race row's (`sample_entry_1`) on the course | the same |
 | Penalty | none | none: the host's kind is sent, but the conductor's virtual 26 (0x34CA20) takes it only in a `RaceArcadeSingle` (0x3BFD00); a LAN race keeps its row's, which has none |
 | Handicap | none | none |
@@ -454,12 +455,28 @@ Every Spec II disc has the one id `gt4-specii`: v1.10, and v1.10 with the PSP ca
 patch (its cars are all v1.10's), LM Restoration V2.4, or two or all three of these together. The cars that are alike build alike (compared by digest).
 The PSP cars patch adds 33 cars and changes two (`hsr2_concept_89`, `slr_mclaren_03`); LM Restoration adds none and changes 13,
 those two the same way. A car races only when every player's disc has the same make of it (`net/psp_cars.*`, `car_version`):
-the PSP patch's 33 while every player has that patch, LM Restoration's other 11 while every player has it or nobody has, the two
+the PSP patch's 33 while every player has that patch, LM Restoration's other 11 by the host's specifications (below), the two
 while nobody has a disc without either patch, or everybody has. A player's record says which disc it is (`u8 'S'`, u8 1 plain
 or with the music patch, 2 PSP cars, 3 LM Restoration, 4 PSP cars and LM Restoration, right after the car; an older version reads 3 and 4 as no Spec II disc and
 goes by the car's digest alone); the car pages leave out the cars that may not race, a car already chosen is named with the
-reason, and the race does not start. The same holds for the host's CPU cars. ❓ A changed car does not cross to another disc:
-every machine builds it, its parts and its tuning from its own database, which the other disc's car is not in.
+reason, and the race does not start. The same holds for the host's CPU cars.
+
+The 11 cars only LM Restoration changes (`lm_only_car`) race between discs of both makes, built on every machine by the
+**host's specifications** (`net/car_specs.*`, `app/online_car_specs.cpp`). The patch changes them in CHASSIS, ENGINE, GEAR,
+RACINGMODIFY and DEFAULT_PARTS; the row ids, the labels and the CARS files of those cars are the same on v1.10, with either patch and with both. The host reads
+their rows of those tables from its own disc (none is in the program) and offers them to the session as a package, by its
+SHA-256. A guest whose disc has the other make of them asks the host for it, checks it (`fit_car_specs`: only these cars' rows,
+of the tables' sizes, naming parts its disc has; an engine's first 0x18 bytes are numbers of the disc's texts and stay its own)
+and reads its car database again with the rows in place (`SpecDb::set_rows`, before the mods' cars, which are made from
+them). The menus keep the database they have, and the lobby left, the app's is its disc's again. A player's record says whose
+specifications it goes by, last of all: `u8 'E'`, u8 32, the package's SHA-256 (the host's own; a guest's once it uses them).
+An older version ignores it and sends none: while one with another make is in the lobby, or the rows are on their way, the 11 do not race.
+A garage car of the 11 is changed for the lobby alone (`CarBuilder::adopt`): what it has as it was sold on its own disc becomes what
+it has as sold on the host's, and a setting out of its range there goes to the nearest in it.
+
+A mod car goes by the same rule as the cars it is made of (`car_bases`: its donor, and the cars its body, engine upgrades and
+parts come from; on a machine that has not installed it, the donor its record names). One made from the records of a car
+this Spec II disc does not have (an exported car, docs/formats/database.md) races in no lobby.
 
 ### The car
 

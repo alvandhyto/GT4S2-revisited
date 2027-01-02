@@ -23,18 +23,32 @@ int start_code_digit(const std::string& code, size_t i) {
 }
 
 void apply_drivers_file(CourseStart& s, ByteSpan ad) {
-    u8 d = 0, v = 0, g = 0, fd = 0, fv = 0;
+    u8 d = 0, v = 0, g = 0, fd = 0, fv = 0, pd = 0;
     try {
         if (course::AiData::looks_like(ad)) {
             const course::AiData a = course::AiData::parse(ad);
-            if (a.sets[0]) d = (*a.sets[0])[0x23], v = (*a.sets[0])[0x24], g = (*a.sets[0])[0x25], fd = (*a.sets[0])[0x19], fv = (*a.sets[0])[0x1A];
+            if (a.sets[0]) d = (*a.sets[0])[0x23], v = (*a.sets[0])[0x24], g = (*a.sets[0])[0x25], fd = (*a.sets[0])[0x19], fv = (*a.sets[0])[0x1A], pd = (*a.sets[0])[0x1F];
         }
     } catch (const std::exception&) {
     }
     s.distance_m = d ? float(d) * 10 : 400;
     s.speed_kmh = v ? float(v) : 80;
     s.spacing_m = g ? float(g) : 20;
-    s.free_distance_m = float(fd) * 10, s.free_speed_kmh = float(fv) * 5;
+    s.free_distance_m = float(fd) * 10, s.free_speed_kmh = float(fv) * 5, s.practice_distance_m = float(pd) * 10;
+}
+
+std::vector<PracticeStart> practice_starts(const CourseStart& s, size_t cars) {
+    std::vector<PracticeStart> out(cars);
+    const bool run_up = s.free_distance_m > 0 && s.free_speed_kmh > 0;
+    const float from = -(s.practice_distance_m > 0 ? s.practice_distance_m : s.free_distance_m);
+    for (size_t i = 0; i < cars; ++i) {
+        PracticeStart& p = out[i];
+        p.kind = i == 0 ? 3 : 5;
+        p.speed_kmh = run_up ? s.free_speed_kmh : 120;
+        if (!run_up) p.distance_m = -float(200 + 100 * ((i + cars - 1) % cars));
+        else p.distance_m = from + 100 * float(i) - (cars >= 3 && i == cars - 1 ? 100 * float(cars) : 0);
+    }
+    return out;
 }
 
 CourseStart course_start(db::SpecDb& db, const std::string& course) {
@@ -53,6 +67,7 @@ CourseStart course_start(db::SpecDb& db, const std::string& course) {
     if (row.size() > 0x10) s.kind = row[0x10] == 0xFF ? 0 : row[0x10];
     if (row.size() > 0x12) s.way = row[0x12];
     if (row.size() > 0x13) s.strip = row[0x13] >= 2;
+    if (row.size() > 0x14) s.pits = row[0x14] != 0;
     if (row.size() > 0x14) s.fuel = row[0x14] != 0 && s.kind != 2 && s.kind != 3;
     return s;
 }
@@ -94,6 +109,19 @@ void put_tire_damage(std::vector<u8>& r, int damage) {
     static constexpr u8 kWear[3][9] = {{0, 0, 0, 0, 0, 0, 0, 0, 0}, {8, 40, 12, 1, 5, 5, 5, 4, 0}, {6, 40, 12, 1, 5, 4, 5, 3, 0}};
     const u8(&k)[9] = kWear[damage == 1 || damage == 2 ? damage : 0];
     std::copy(std::begin(k), std::end(k), r.begin() + 0x6B);
+}
+
+bool has_wear_curve(ByteSpan row) {
+    if (row.size() < 0x74 || row[0x6B] == 0) return false;
+    const int k0 = row[0x6B], k1 = row[0x6C], k2 = row[0x6D];
+    const int a0 = row[0x72] ? row[0x72] : 4, a1 = row[0x73];
+    const int m0 = row[0x70], m1 = row[0x71];
+    return m0 < k0 && m1 < k1 && a0 < m0 && a1 < m1 && k2 < k1;
+}
+
+void force_wear_curve(std::vector<u8>& row) {
+    if (row.size() < 0x74 || has_wear_curve(row)) return;
+    put_tire_damage(row, 1);
 }
 
 Conductor conductor_for(const std::string& sequence, const std::string& event) {
@@ -143,7 +171,19 @@ std::string championship_race_code(const std::string& series, int number) {
     return series.substr(0, series.size() - 2) + n;
 }
 
-std::optional<StartType> mod_race_start(db::SpecDb& db, const std::string& race) {
+StartChoice start_choice(std::string_view key) {
+    if (key == "standing") return StartChoice::Standing;
+    if (key == "rolling") return StartChoice::Rolling;
+    return StartChoice::Default;
+}
+
+const char* start_key(StartChoice choice) {
+    return choice == StartChoice::Standing ? "standing" : choice == StartChoice::Rolling ? "rolling" : "default";
+}
+
+std::optional<StartType> race_start_override(db::SpecDb& db, const std::string& race, StartChoice choice) {
+    if (choice == StartChoice::Standing) return StartType::Ten;
+    if (choice == StartChoice::Rolling) return StartType::Rolling;
     const db::ModRaceRules* m = db.mod_events().rules(race);
     if (!m || m->start < 0) return std::nullopt;
     return m->start ? StartType::Rolling : StartType::Ten;

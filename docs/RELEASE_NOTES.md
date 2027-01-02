@@ -36,6 +36,8 @@ Finish any suspended race before you update: a suspended race only resumes in th
 - The whole lobby is rebuilt in the game's own style: the first page, the lobby list, the room, the course list, the rules, the car picker and the chat
 - The car picker and the **Entry List** say what each car is: power, top speed, year, drive, weight, torque, and bars for speed, acceleration, handling and braking. In the Entry List they are the figures each player races with, tuned parts and engine wear included
 - **Online Battle** is also on Arcade's Mode Selection page
+- **Mod cars follow the players' discs:** a mod made from a PSP patch car races only when every player has that patch, and one made from a car LM Restoration changes races as that car does (next line). Mods made from a car Spec II does not have cannot race online. The car picker leaves out the ones that may not race
+- **LM Restoration cars in mixed lobbies:** the 11 cars that only the LM Restoration patch changes now race when some players have the patch and some do not. Everyone's game uses the host's version of them, a tuned one from your garage included, until you leave the lobby. Your own disc and garage are not changed. Every player needs this version of the game for it
 - The public lobby list clears itself when it stops getting updates, instead of showing lobbies that closed long ago
 - Choosing a lobby that has just closed takes you back to a fresh list and says so, instead of "The host refused: no session with that code"
 - Your own camera, gauge and transmission sound settings are used online, and Spec II's driving aids work there
@@ -68,7 +70,7 @@ Finish any suspended race before you update: a suspended race only resumes in th
 ### Mod cars: sounds
 - **Every mod car can have its own sounds** without changing any other car: engine, exhaust (also a different one per muffler), turbo whistle, blow-off valve, gear whine and backfire
 - The sounds travel with the car online, so other players hear them too
-- **Sound pack tool:** `tools/soundpack.py` makes engine and exhaust sounds from WAV recordings, with a guide in [MODDING.md](https://github.com/sxdot/GT4-SpecII-Revisited/blob/main/docs/MODDING.md#sound-packs)
+- **Sound pack tool:** `tools/soundpack.py` makes engine and exhaust sounds from WAV recordings, with a guide in [MODDING.md](https://github.com/sxdot/GT4-R-Spec/blob/main/docs/MODDING.md#sound-packs)
 
 ### Mod cars: parts and tuning
 - **Mod cars choose their own parts:** which ones they come with, which ones the tune shop sells and what those cost. Before, a mod car always had its donor car's parts
@@ -106,7 +108,7 @@ More patched versions of Spec II v1.10 now start, offline and online. All are ma
 7. with PSP cars and LM Restoration
 8. with PSP cars, LM Restoration and the music patch
 
-**Every other image is still refused.** The checksums are in the [README](https://github.com/sxdot/GT4-SpecII-Revisited/blob/main/README.md). They can all meet in the same lobbies, but a car that a patch adds or changes can only race when every player's disc has the same one.
+**Every other image is still refused.** The checksums are in the [README](https://github.com/sxdot/GT4-R-Spec/blob/main/README.md). They can all meet in the same lobbies, but a car that a patch adds or changes can only race when every player's disc has the same one.
 
 ### Gran Turismo 7 style race display
 - **New option, off by default:** **Settings > Display > Race display** changes the race display to the style of Gran Turismo 7, with a leaderboard of names and live gaps. License tests, B-spec, replays and two-player races keep the original display

@@ -22,15 +22,27 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 
 ### Quick race
 - **Time of day**: race at dawn, morning, midday, evening, sunset, dusk, twilight or night, and let the clock run while you race with *Time speed*. Lamps and headlight beams come on after sunset. Courses made for evening or night keep their own light
-- **Smarter drivers**: opponents that practice the course and then race on their own line, at four levels (Easy, Normal, Hard, Professional). The first race with new cars or on a new course can take a few minutes to start. Tarmac courses only
-- Both are off until you choose them, and both are based on [VeganPizza40](https://github.com/VeganPizza40)'s work in [GT3 Race Edition](https://github.com/VeganPizza40/GT3-Race-Edition). Thank you!
+- **Mod cars' lights** come on at dusk and go off at dawn while the clock runs, on cars that come with a night model. Thanks to [JacobF9K00](https://github.com/JacobF9K00)
+- **Smarter drivers**: opponents that practice the course and then race on their own line, at four levels (Easy, Normal, Hard, Professional). They learn a new course while you are on the race's page, and the page shows how far they are, with a progress bar if you start early, and what they learned is kept for next time. Events from the Event creator can have them too (*Smarter drivers* on the event's page), and so can campaigns: one event, every event (*All races*), or as each player likes (**Settings → Views & replays**). Tarmac courses only
+- **Point-to-point races**: in a *Custom race*, set *Race* to *Point to point* and choose the start and the finish on a map of the track. Tracks that have a reverse version let you choose the direction too. The race's mini-map shows both places. These races set no lap or course records
+- Time of day and smarter drivers are off until you choose them, and both are based on [VeganPizza40](https://github.com/VeganPizza40)'s work in [GT3 Race Edition](https://github.com/VeganPizza40/GT3-Race-Edition). Thank you!
+
+### Controls
+- **Steer with the left stick as a GT FORCE wheel**: the stick turns a steering wheel, and the car steers by the game's own rules for it. Turn it on in Controls (*Left stick steers as*), and set its sensitivity and how fast it turns. Each player has their own
 
 ### Online
+- **Time of day online**: the host picks the time of day and how fast it goes by under Race Rules, and everyone races under the same sky, spectators included. Players on an older version can still join, and see the course's own light
+- **Kick until after the next race**: the host can kick a player from their card, and now also keep them out until the next race is over
 - **The car picker only shows cars the lobby allows**: the host's power limit, tires, favorites and garage rules, and the PSP cars and LM Restoration patches. It follows along while it is open when the host changes a rule or a player comes or goes. The CPU cars' picker lists the cars everyone in the lobby has
 - **New car rules for the host**: minimum and maximum weight, drivetrain (RWD, FWD, AWD, 2WD, or by engine place: FR, FF, MR, RR) and the most front and rear downforce, under Race Rules > Car rules. Garage cars count with their parts and settings. Players on an older version do not see these rules, but the host's game still keeps a car that breaks them from starting
 
 ### Mods
 - **Mod cars sit among the game's own cars** at the dealers and in Arcade, by kind and power, where they were at the end
+- **Point-to-point races in events and campaigns**: the Event creator and the campaign creator have the same choice for each race
+- **Hillclimbs**: a track mod can be an open road that starts in one place and ends in another, raced in one run (`open = yes`, see MODDING.md, "Open roads")
+- **Mod dealerships in campaigns**: the campaign creator can put every installed mod car at its dealer, or only the dealerships you choose (**Dealers → Mod dealerships**). Body kits are chosen on the dealer's page as in the normal game. Players need the same mods
+- **Working dashboards and lap boxes for mod cars**: needles, digital speed, revs and gear, a bar rev counter, a shift light, and a separate box with the lap's time and number ([how to make one](MODDING.md#dash-and-lap_box-working-gauges)). Seen in Spec II's Interior Camera, in your own cameras and from outside; the usual in-car view draws no car, so no dash
+- **Place camera, for people who make car mods**: pause an offline race and move a mod car's interior, driver's, bonnet, roof or replay cameras with sliders while you look through them, then save to the car's file. Turn on Settings > Mod builder tools first ([how](MODDING.md#camera-places))
 - **A mod's ZIP can be dropped on any R-Spec menu**, not only on Settings
 - **The Mods page counts a mod's courses**, and a mod's own page says where each one is in Arcade and Gran Turismo mode ("World Circuits, at the end")
 - **A track mod with a wrong picture path can be hosted online**: the picture is left out, where it used to be an error for the host
@@ -46,6 +58,7 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 | Branch | What it would add |
 |---|---|
 | `car-select-layer` | PR 78's car select layer, made for the lobby's older pages: it would have to be redone for the new ones. Its start list and horsepower fixes are in the post |
+| `mod-store` | the mod store: gtmods.site's cars, courses, texture packs and more inside the game, with pictures, search, install and updates (docs/specs/mod-store.md). For the post, under Mods: "**A mod store in the game**: R-Spec Menu > Mod store lists the mods of gtmods.site with pictures and descriptions, installs them, and tells you when one you have, installed there or by hand, has a newer version. You choose what to update. Rate mods with 1 to 5 stars, and sort them by the highest rated". The stars need the site's ratings (GT Mod Manager's branch `mod-ratings`). Better once the site has `/api/v1/store/gt4r` (GT Mod Manager's branch `store-api`); without it mods installed by hand are only known by their exact names. HTTPS on Windows, macOS, iOS and Android is written but untried |
 | `gt3-physics-option` | an option to race with Gran Turismo 3's physics |
 | `gt3-course-roads` | Gran Turismo 3 courses from a mod |
 | `android-armv7-gles` | 32-bit Android (on hold, never run on a device) |
@@ -64,7 +77,8 @@ empty this file for the version after it. The [notes for us](#notes-for-us-not-f
 
 ### Little or not tested
 
-- **Time of day:** ray tracing, wet roads, split screen, VR and mod cars at night, and night on a real Windows or Android device
+- **Time of day online:** real internet races, and a spectator joining in the middle of a race
+- **Time of day:** ray tracing, wet roads, split screen, VR, mod cars with liveries at night, and night on a real Windows or Android device
 - **Smarter drivers:** the wait before the race on a phone, and loading a saved replay. A race with them cannot be suspended. They touch walls a little more often than the game's own drivers
 - **Both together:** built and unit tested, not raced here
 - **Windows, Android, macOS and iOS:** the new menus, lobby, spectating and online replays were only tried on Linux

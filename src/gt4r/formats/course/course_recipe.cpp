@@ -6,6 +6,7 @@
 
 #include "disc/volume.h"
 
+#include <charconv>
 #include <algorithm>
 #include <cstring>
 
@@ -62,6 +63,7 @@ Sections sections_of(ByteSpan data) {
 // The pieces a recipe reads, with its errors' wording.
 struct Reader {
     const RecipeSources& sources;
+    bool open = false; // `open = yes`: a .glb's layout is an open road's
 
     // A course file of a course label or of a file of the mod (a course file, or a course .glb as course-import reads it).
     Bytes course(const std::string& value, const std::string& what) const {
@@ -71,7 +73,7 @@ struct Reader {
             if (!data) throw FormatError(what + ": the mod has no file " + value);
             if (has_magic_glb(*data)) try { // (its AI lines go into the drivers' file beside it: drivers())
                     const std::optional<Bytes> beside = sources.file(value + ".ad");
-                    data = import_course_glb_files(*data, beside ? std::optional<ByteSpan>(*beside) : std::nullopt).course;
+                    data = import_course_glb_files(*data, beside ? std::optional<ByteSpan>(*beside) : std::nullopt, open).course;
                 } catch (const std::exception& e) {
                     throw FormatError(what + ": " + value + " (" + e.what() + ")");
                 }
@@ -88,7 +90,7 @@ struct Reader {
             std::optional<Bytes> beside = sources.file ? sources.file(value + ".ad") : std::nullopt;
             // (a course .glb: its own drivers' file, else the one beside it, with its layout's AI lines)
             if (const std::optional<Bytes> data = sources.file ? sources.file(value) : std::nullopt; data && has_magic_glb(*data)) try {
-                    return import_course_glb_files(*data, beside ? std::optional<ByteSpan>(*beside) : std::nullopt).drivers;
+                    return import_course_glb_files(*data, beside ? std::optional<ByteSpan>(*beside) : std::nullopt, open).drivers;
                 } catch (const std::exception& e) {
                     throw FormatError("road: " + value + " (" + e.what() + ")");
                 }
@@ -160,6 +162,27 @@ Bytes env0_with_wet_settings(ByteSpan env0, ByteSpan like) {
     return out;
 }
 
+CourseOpenRoad mod_course_open_road(const gt3r::IniDocument& ini) {
+    CourseOpenRoad out;
+    if (const std::optional<std::string> s = ini.get("course", "open")) {
+        const std::string v = gt3r::to_lower(*s);
+        if (v == "yes" || v == "true" || v == "on" || v == "1") out.open = true;
+        else if (v != "no" && v != "false" && v != "off" && v != "0" && !v.empty()) throw FormatError("open is yes or no, not '" + *s + "'");
+    }
+    const auto metres = [&](const char* key) {
+        const std::optional<std::string> s = ini.get("course", key);
+        if (!s || s->empty()) return -1.0f;
+        if (!out.open) throw FormatError(std::string(key) + " is for an open road: add open = yes");
+        int v = 0;
+        const auto [end, ec] = std::from_chars(s->data(), s->data() + s->size(), v);
+        if (ec != std::errc() || end != s->data() + s->size() || v < 0 || v > 1000000) throw FormatError(std::string(key) + ": whole metres along the road, not '" + *s + "'");
+        return float(v);
+    };
+    out.start = metres("start"), out.finish = metres("finish");
+    if (out.finish >= 0 && out.finish < std::max(out.start, 0.0f) + 100) throw FormatError("finish: at least 100 metres after the start");
+    return out;
+}
+
 std::optional<u8> mod_course_surface(const gt3r::IniDocument& ini, std::optional<u8> base) {
     const gt3r::course::CourseConditions c = gt3r::course::course_conditions(ini);
     std::optional<u8> own;
@@ -182,7 +205,7 @@ std::optional<u8> mod_course_surface(const gt3r::IniDocument& ini, std::optional
 }
 
 Bytes build_course_recipe(const gt3r::IniDocument& ini, const std::string& label, const RecipeSources& sources) {
-    const Reader read{sources};
+    const Reader read{sources, mod_course_open_road(ini).open};
     const auto [start, own] = start_of(ini, label, sources);
     Sections s = sections_of(read.course(start, own ? "course file" : "base"));
     const gt3r::IniDocument::Section* parts = ini.find("parts");
@@ -221,7 +244,7 @@ Bytes build_course_recipe(const gt3r::IniDocument& ini, const std::string& label
 }
 
 std::optional<Bytes> build_course_recipe_drivers(const gt3r::IniDocument& ini, const std::string& label, const RecipeSources& sources) {
-    const Reader read{sources};
+    const Reader read{sources, mod_course_open_road(ini).open};
     const auto [start, own] = start_of(ini, label, sources);
     std::string from = start;
     if (const gt3r::IniDocument::Section* parts = ini.find("parts"))

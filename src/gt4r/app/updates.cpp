@@ -3,6 +3,7 @@
 #include "gt4r/app/app.h"
 #include "gt4r/app/online.h"
 
+#include "app/landscape.h"
 #include "base/log.h"
 #include "base/config.h"
 #include "net/session.h"
@@ -172,6 +173,7 @@ void Updates::open_dialog() {
     const Prompt kind = prompt();
     if (kind == Prompt::None) return;
     dialog_.open = true;
+    dialog_.ready = false;
     dialog_.kind = kind;
     shown_ = rv::prompt_version(latest_, min_online_);
     startup_due_ = false;

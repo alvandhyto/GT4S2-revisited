@@ -2,7 +2,7 @@
 
 // The app's on-screen keyboard as the game's name entry (boot's EntryRoot) looks: its plate, keys, fonts and colors, read from the
 // player's disc by the names its layout has. The name entry has letters in three rows and signs behind Sym; a session's code or an
-// address needs both, so a row of digits stands over the letters, and Space, Paste and Cancel beside them. What the keys do is the
+// address needs both, so a row of digits stands over the letters, and the signs' key, Space, Paste and Cancel beside them. What the keys do is the
 // engine's (app/text_keyboard.h); app/game_keyboard.cpp draws this.
 
 #include "gt4r/menu/project.h"
@@ -13,7 +13,7 @@
 namespace gt4r::menu {
 
 struct KeyboardKey {
-    enum Kind { Char, Shift, Space, Delete, Paste, Cancel, Done } kind = Char;
+    enum Kind { Char, Shift, Symbols, Space, Delete, Paste, Cancel, Done } kind = Char;
     char c = 0; // Char: lower case for a letter
 };
 

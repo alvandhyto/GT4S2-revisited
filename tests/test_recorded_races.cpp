@@ -10,6 +10,7 @@
 #include "gt4r/race/replay_file.h"
 #include "gt4r/save/codec.h"
 #include "gt4r/sim/ai/drivers.h"
+#include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/program.h"
 #include "gt4r/sim/record_image.h"
 
@@ -19,9 +20,7 @@
 using namespace gt4r;
 
 TEST(recorded_races_end_on_their_recorded_times) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) disc = d;
+    Disc* disc = test::last_known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Volume* vol = &disc->volume();
     const sim::Program program = sim::Program::load(*disc);
@@ -99,9 +98,7 @@ TEST(disc_europes_recordings_end_on_their_recorded_times) {
 // A race of ours kept as the program keeps one (race/race_recording.h): made from a disc recording's race, its file is the disc's,
 // byte for byte (the header's every field, the entries, the stream, the cipher and its key), and its scrambled card file reads back.
 TEST(a_race_kept_as_the_program_keeps_it) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) disc = d;
+    Disc* disc = test::last_known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     const sim::Program program = sim::Program::load(*disc);
     int files = 0, equal = 0, read = 0, disc_bytes = 0;
@@ -147,9 +144,7 @@ TEST(a_race_kept_as_the_program_keeps_it) {
 // A best lap's recorder header keeps the car's record (0x10A0 bytes at +0x54): what our record takes from it (sim::load_car_record)
 // written back (sim::store_car_record) over the same bytes leaves them as they were; on the disc's free run (Rdemo9, a lap's recorder).
 TEST(a_recorders_car_record_written_back) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) disc = d;
+    Disc* disc = test::last_known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     const sim::Program program = sim::Program::load(*disc);
     const gt3r::Volume::Entry* e = disc->volume().find("replay/Rdemo9/Rdemo9");
@@ -183,9 +178,7 @@ TEST(a_recorders_car_record_written_back) {
 // given the line's crossing as the race gives it, follows the recorded race in every bit; on the disc's
 // free run (Rdemo9).
 TEST(a_recorded_laps_copy_follows_it) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) disc = d;
+    Disc* disc = test::last_known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Volume* vol = &disc->volume();
     const sim::Program program = sim::Program::load(*disc);
@@ -227,18 +220,10 @@ TEST(a_recorded_laps_copy_follows_it) {
 // A license test's best lap replay: the disc's demonstrations cut at the moment a best lap's recorder starts at (the car's record there,
 // the records after it) and played as saved end as the whole ones do, on the standing and the moving starts.
 TEST(license_best_laps_end_as_they_were_driven) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) disc = d;
+    Disc* disc = test::last_known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
-    gt3r::Volume* vol = &disc->volume();
     const sim::Program program = sim::Program::load(*disc);
-    db::SpecDb sdb(
-        [vol](const std::string& path) -> std::optional<Bytes> {
-            const gt3r::Volume::Entry* e = vol->find(path);
-            return e ? std::optional<Bytes>(vol->read(*e)) : std::nullopt;
-        },
-        [vol](const std::string& dir) { return vol->list_dir(dir); }, "american");
+    auto sdb = sim::ai::open_specdb(*disc);
     int same = 0, held = 0, ran = 0;
     for (const char* label : {"usl0b0001", "usl0b0002", "usl0b0003", "usl0b0004", "usl0b0006", "usl0b0007", "usl0b0008", "usl0b0016", "usl0a0001", "usl0a0008", "usl0a0016", "uslib0001", "uslia0001"}) {
         std::optional<sim::ai::DemoRun> run = sim::ai::DemoRun::load(*disc, program, label);

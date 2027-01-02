@@ -41,6 +41,7 @@ public:
 private:
     void change_enter(const sim::ai::PitCar& c, u32 C);
     void change_leave();
+    void read_block(u8* out) const; // the changed car's parameter block in v1.01's layout
     void enter();
     void leave();
     void hold_enter(Ee& e);
@@ -63,6 +64,7 @@ private:
     std::vector<u16> services_;
     std::vector<int> theirs_;
     sim::ai::PitCar before_;
+    gt3r::ee::F fuel_before_;
     sim::ai::PitInputs inputs_;
     u64 calls_ = 0, equal_ = 0, active_ = 0, reported_ = 0;
     std::map<int, u64> counts_;
@@ -82,7 +84,6 @@ private:
     std::set<u32> need_probed_;
     u64 need_calls_ = 0, need_equal_ = 0, need_reported_ = 0, need_asked_ = 0;
     int marker_k_ = 0;
-    std::map<int, std::pair<u32, u32>> markers_;
     std::map<int, bool> marker_reported_;
     // (the tire change)
     const sim::Program& program_;

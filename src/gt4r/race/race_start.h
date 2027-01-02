@@ -29,19 +29,25 @@ struct StartRace {
     u8 way = 0;                               // COURSE +0x12 (K +0xCBDE): 1 a course without a lap
     std::vector<float> sectors;               // the split points (the sectors' ends but the last)
     float goal = -1;                          // the race's goal along the course (-1 none)
+    std::vector<course::Runway::Place> run_grid; // a point-to-point race's own places (StartCourse::set_run)
+    float run_start = -1, run_finish = -1;    // and its start and finish, metres along the course (-1: not one)
 };
 
 // The reading of a course's files for its starts: the sections, the split points, the goal, and (asked for) the driving lines.
 class StartCourse {
 public:
-    // `runway`: the course's road file (RNW4; the sections and split points); `section` -1: the whole road.
+    // `runway`: the course's road file (RNW4; the sections and split points).
     StartCourse(const course::Runway& road, ByteSpan runway, int way);
-    // The race of a conductor on it, with an event's row. The result points into this object.
+    // The race of a conductor on it, with an event's row; `section` -1: the whole road. The result points into this object.
     const StartRace& set_race(Conductor conductor, std::span<const u8> event_row, int section);
     // Whether a car of index below `cars` may start on a driving line by the row.
     bool may_need_lines(size_t cars) const;
     // The driving lines (once): from the course's driver file.
     void add_lines(const course::AiData& data, const sim::ai::Tables& tables);
+    // After set_race: a point-to-point race between two shares of the course (0 to 1), `cars` places behind its start for
+    // cars up to this size (sim::build_grid_behind), no goal or section of the course's own. On a course without a lap the start
+    // moves on until the grid fits behind it; a finish not past the start leaves the course's own race. Needs the driving lines.
+    void set_run(float start, float finish, int cars, float half_width, float length);
     bool has_lines() const { return lines_ != nullptr; }
     const StartRace& race() const { return race_; }
 
@@ -68,7 +74,9 @@ PlannedStart plan_start(const StartRace& race, size_t car, int grid_place, std::
 // The driving line a car's driver starts on (0x363B10's end): the main line for a car its driver drives up to its start
 // (kinds 2 ..); else the passing line 7 for a car driven by a pad, and for a computer's on the grid the line of its place
 // (0x620AD8's row of six), the side lines 1 and 2 exchanged where the grid's second place lies on the first's other side.
-int first_line(const StartRace& race, const PlannedStart& p, bool pad, int grid_place, const sim::Program& program);
+// An extension place (past the road's grid) with a start position takes the nearest available line there instead.
+int first_line(const StartRace& race, const PlannedStart& p, bool pad, int grid_place, const sim::Program& program,
+               float start_v = 0.0f, const course::Vec3* start_pos = nullptr);
 
 // A planned start into the session's entry: its line or its section's place, and a moving start from the grid (kind 0 with a speed:
 // 0x363B10 gives it at 0x3646A8 whatever the kind), its throttle open on a straight of its driver's line (0x463B98).

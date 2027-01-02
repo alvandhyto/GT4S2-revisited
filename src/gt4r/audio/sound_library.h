@@ -31,6 +31,10 @@ namespace gt4r::audio {
 
 // GT4R_SOUND_LOG set: the streams and the race's single effects are logged as they start (a check of the app without sound).
 bool sound_log();
+// GT4R_SOUND_LOG=players: also every car's three layer players' inputs each step, one line a car ("Sound players: <step>
+// <car> <revs> <left> <right> <Doppler> ..." for the engine, the exhaust and the wind, then the car's distance from the
+// camera), to set beside the original's players read while it runs.
+bool sound_log_players();
 
 
 // The folder of the disc's region under music/, bgm/ and narration/ ("us", "jp"): the one that
@@ -99,7 +103,8 @@ public:
     // The streamed index's groups (sound_index.h stream_group_name) and their pieces.
     const sound::MusicIndex& streams();
     // The file of piece `number` of a group ("bgm/us/photo_01.ads"); `intro`: its short
-    // version ("bgm/us/i_photo_01.ads"). Empty when the group has no such piece.
+    // version ("bgm/us/i_photo_01.ads"). The number wraps at the group's count; empty for a missing or
+    // empty group or a negative number.
     std::string stream_file(int group, int number, bool intro = false);
     // A narration's file: the one narration/<region>/narration.inf names for the code (Prologue's "l0p0001":
     // "narration/jp/l0p0001p.ads"), else the code's own ("narration/us/l0p0001e.ads").

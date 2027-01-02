@@ -5,7 +5,7 @@
 // courses or files (`[parts]`) and the conditions (`[conditions]`: a wet or dry road, with the wet settings of a course
 // named by `like`). The keys are the shared engine's (its formats/course/course_recipe.h); the parts are this game's
 // slots. The result is a course file like the disc's and its drivers' file (crs/<label>.ad): the game builds them when
-// a race reads them (App::open_disc hands the Vfs build_mod_course_file), and `gt4tool course-recipe` writes them.
+// a race reads them (App::open_disc hands the Vfs mod_course_recipes), and `gt4tool course-recipe` writes them.
 //
 // A part is a group of sections that only work together (a model and its visibility lists; the road and what is laid
 // out along it): CoursePartRole. Sections the recipe does not name stay the start's, byte for byte, in the start's
@@ -75,5 +75,13 @@ Bytes env0_with_wet_settings(ByteSpan env0, ByteSpan like);
 // tarmac wet, dry makes wet tarmac dry. nullopt when the INI sets neither (a recipe then takes its base's). Throws
 // FormatError on another surface, and on dirt or snow with a wet road.
 std::optional<u8> mod_course_surface(const gt3r::IniDocument& ini, std::optional<u8> base = std::nullopt);
+
+// Ours: `[course] open = yes`, a road from one place to another (a hillclimb), and where its races start and finish, `start`
+// and `finish` in whole metres along it (-1: not given). Throws FormatError on other values.
+struct CourseOpenRoad {
+    bool open = false;
+    float start = -1, finish = -1;
+};
+CourseOpenRoad mod_course_open_road(const gt3r::IniDocument& ini);
 
 } // namespace gt4r::course

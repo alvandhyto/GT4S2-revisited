@@ -89,6 +89,7 @@ constexpr Help kHelp[] = {
     {"Phone vibration", "Lets the phone or handheld itself vibrate when its own controls have no motor."},
     // Views & replays
     {"Views", "Which views the view button goes through in a race."},
+    {"Smarter drivers", "In custom campaigns, opponents that practice the course first. An event with its own choice keeps it. Such a race cannot be suspended."},
     {"In-car camera", "Whether the view from inside the car shakes with the road."},
     {"New camera", "Makes a view of your own, on a car of your choice."},
     {"Import cameras", "Adds the cameras of a file."},
@@ -119,6 +120,7 @@ constexpr Help kHelp[] = {
     {"Show the join code", "Friends on Discord can join your online race with its code."},
     {"Starts in", "What opens first: the game itself, or this menu."},
     {"R-Spec Menu", "Where GT4 R-Spec's own menu opens from: quick race, mods, the save editor and more. The title takes it at the next start."},
+    {"Mod builder tools", "For people who make car mods: Place camera in a race's pause menu."},
     {"Data folder", "Where the settings, the mods and the logs are."},
     {"Screenshots (F12)", "Opens the folder with your screenshots."},
     {"Log of this session", "What the game has written down since it started, for a problem report."},

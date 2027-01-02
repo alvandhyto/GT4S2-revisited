@@ -22,7 +22,7 @@ Disc* gt4_disc() {
 } // namespace
 
 TEST(ai_program_routines_equal) {
-    Disc* disc = gt4_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     diff::AiRunOptions opt;
     opt.checks = true;
@@ -44,7 +44,7 @@ TEST(ai_program_routines_equal) {
 }
 
 TEST(ai_program_laps_ours_and_theirs) {
-    Disc* disc = gt4_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     // The S500 alone at Tsukuba: the program's drivers and ours, both in the program's race, lap within 1.5 %.
     const diff::AiRunResult theirs = diff::run_ai(*disc, false, "tsukuba", {"s500_63"}, 2);

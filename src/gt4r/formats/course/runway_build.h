@@ -8,7 +8,8 @@
 // - the vertices in the RoadMesh's order: a vertex of the road keeps its +0x0C (the lamp list on the night courses), a
 //   new one takes the nearest original vertex's;
 // - the triangles in the RoadMesh's order: a triangle of the road (the same corners) keeps +0x06 bits 5-7 and +0x08 (its
-//   run of the wall lookups), a new one takes the nearest original triangle's;
+//   run of the wall lookups), a new one takes the nearest original triangle's +0x06 bits 5-7 and a run of the wall
+//   lookups made for its corners;
 // - the bounds (the vertices' own), the lookup tree and its clusters by the rule the disc's trees follow (rnw4_tree);
 // - each cluster's checkpoint list: the original cluster's list when the cluster's cell, its triangles and their shapes
 //   are the original's (and the triangles' order in it); else the lists of the original clusters whose cells overlap its
@@ -76,6 +77,7 @@ struct Rnw4Layout {
     // of the lap.
     std::optional<std::vector<Runway::Checkpoint>> checkpoints;
     float length = 0;
+    bool open = false; // an open road's checkpoints: no stretch from the last back to the first
     // The places of the sections (+0x0A grid, +0x0E staff), as many as the road has; empty: as they are.
     struct SectionPlaces {
         std::vector<Runway::Place> grid, staff;

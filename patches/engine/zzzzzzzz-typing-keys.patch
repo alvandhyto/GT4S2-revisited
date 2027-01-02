@@ -1,0 +1,118 @@
+diff --git a/src/app/text_keyboard.cpp b/src/app/text_keyboard.cpp
+index e2cdacc..9263248 100644
+--- a/src/app/text_keyboard.cpp
++++ b/src/app/text_keyboard.cpp
+@@ -65,10 +65,13 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+     if (caps_.empty()) {
+         rows_ = 6, cols_ = 10;
+         for (int row = 0; row < 4; ++row)
+-            for (int i = 0; kCharRows[row][i]; ++i) cap(kChar, kCharRows[row][i], row, float(i), 1);
++            for (int i = 0; kCharRows[row][i]; ++i) {
++                cap(kChar, kCharRows[row][i], row, float(i), 1);
++                caps_.back().symbol = kSymbolRows[row][i];
++            }
+         // Ten columns wide, as the character rows.
+         cap(kShift, 0, 4, 0, 2);
+-        if (layout_ == Layout::Password) cap(kSymbols, 0, 4, 2, 2);
++        if (layout_ != Layout::Setting) cap(kSymbols, 0, 4, 2, 2);
+         else {
+             cap(kChar, '[', 4, 2, 1);
+             cap(kChar, ']', 4, 3, 1);
+@@ -79,8 +82,7 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+         cap(kCancel, 0, 5, 3, 3);
+         cap(kDone, 0, 5, 6, 4);
+     }
+-    // (A look has the letters and digits alone: a password or a setting is typed on ours.)
+-    look_ = layout == Layout::Password || layout == Layout::Setting ? nullptr : look;
++    look_ = layout == Layout::Setting ? nullptr : look; // (a look has no Default key: a setting is typed on ours)
+     if (look_) {
+         std::vector<Cap> own = caps_;
+         if (const int rows = look_->arrange(layout_, own); rows > 0) caps_ = std::move(own), rows_ = rows;
+@@ -90,7 +92,7 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+ }
+ 
+ char TextKeyboard::character(const Cap& key) const {
+-    if (symbols_) return kSymbolRows[key.row][int(key.x)];
++    if (symbols_ && key.symbol) return key.symbol;
+     return upper_ ? char(std::toupper(u8(key.c))) : key.c;
+ }
+ 
+@@ -182,6 +184,7 @@ TextKeyboard::Result TextKeyboard::update(const MenuInput& m, const std::vector<
+ void TextKeyboard::draw(Ui& ui, const std::string& text) {
+     if (!open_) return;
+     if (look_) {
++        for (Cap& k : caps_) k.shown = k.key == kChar ? character(k) : k.key == kSymbols ? (symbols_ ? 'A' : '!') : 0;
+         if (look_->draw(ui, title_, done_, text, upper_, focus_, caps_)) return;
+         const std::string title = title_, done = done_; // (it cannot go on: ours, with the keys where ours has them)
+         look.reset();
+diff --git a/src/app/text_keyboard.h b/src/app/text_keyboard.h
+index 6bab508..afb6dac 100644
+--- a/src/app/text_keyboard.h
++++ b/src/app/text_keyboard.h
+@@ -54,6 +54,8 @@ public:
+     struct Cap {
+         Key key = kChar;
+         char c = 0;         // kChar: its character (lower case for letters)
++        char symbol = 0;    // kChar: the one it types while the symbols show
++        char shown = 0;     // kChar: the one it types now; kSymbols: 'A' while the symbols show, else '!' (for a look)
+         int row = 0;        // 0 = the digits
+         float x = 0, w = 1; // columns from the left, wide keys more than one
+         UiRect r;           // where draw() put it
+diff --git a/src/input/input_manager.cpp b/src/input/input_manager.cpp
+index 5b47271..6665dee 100644
+--- a/src/input/input_manager.cpp
++++ b/src/input/input_manager.cpp
+@@ -884,6 +884,13 @@ void InputManager::update_tilt(Player& p, const Device* dev, double dt) {
+     p.tilt = std::clamp(roll / kTiltRange, -1.0f, 1.0f);
+ }
+ 
++// A key a text field takes: letters, digits, signs, the space bar and Backspace. Enter, Escape and the arrows stay controls.
++static bool typing_key(int code) {
++    return (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_0) || code == SDL_SCANCODE_BACKSPACE ||
++           (code >= SDL_SCANCODE_SPACE && code <= SDL_SCANCODE_SLASH) || code == SDL_SCANCODE_DELETE ||
++           (code >= SDL_SCANCODE_KP_DIVIDE && code <= SDL_SCANCODE_KP_PERIOD && code != SDL_SCANCODE_KP_ENTER) || code == SDL_SCANCODE_NONUSBACKSLASH;
++}
++
+ std::optional<float> InputManager::read_source(const Player& p, const Device* dev, bool keyboard,
+                                                const InputSource& src) const {
+     if (!src.device.empty() && binding_set(src) == BindingSet::Controller) {
+@@ -894,6 +901,7 @@ std::optional<float> InputManager::read_source(const Player& p, const Device* de
+     case InputSource::Kind::None: return std::nullopt;
+     case InputSource::Kind::Key: {
+         if (!keyboard) return std::nullopt;
++        if (typing_key(src.code) && (typing_ || typed_keys_[size_t(src.code)])) return 0.0f;
+         int n = 0;
+         const bool* keys = SDL_GetKeyboardState(&n);
+         bool latched = size_t(src.code) < key_latch_.size() && key_latch_[size_t(src.code)];
+@@ -1089,7 +1097,16 @@ void InputManager::evaluate_profile(const Player& p, const Device* dev, bool key
+     for (size_t i = 0; i < kPadAxisCount; ++i) s.set_axis(static_cast<PadAxis>(i), axis_val[i]);
+ }
+ 
++void InputManager::update_typing() {
++    SDL_Window* window = SDL_GetKeyboardFocus();
++    typing_ = window && SDL_TextInputActive(window);
++    int n = 0;
++    const bool* keys = SDL_GetKeyboardState(&n);
++    for (size_t i = 0; i < typed_keys_.size(); ++i) typed_keys_[i] = int(i) < n && keys[i] && (typing_ || typed_keys_[i]);
++}
++
+ void InputManager::update(double dt) {
++    update_typing();
+     if (capturing_ && chord_capture_) {
+         update_chord_capture();
+     } else if (capturing_) {
+diff --git a/src/input/input_manager.h b/src/input/input_manager.h
+index a17e77d..40235e6 100644
+--- a/src/input/input_manager.h
++++ b/src/input/input_manager.h
+@@ -477,6 +477,10 @@ private:
+     // Keys pressed since the last update(), so a press and release within one
+     // frame (fast taps, Android's back key, injected events) still registers.
+     std::vector<bool> key_latch_;
++    // A text field is open (SDL's text input is on): the keys that type are no controls until it closes and they are let go.
++    void update_typing();
++    bool typing_ = false;
++    std::array<bool, 128> typed_keys_{}; // (by scancode: held since a field was open)
+ 
+     bool capturing_ = false;
+     bool last_input_key_ = false; // last_input_was_key

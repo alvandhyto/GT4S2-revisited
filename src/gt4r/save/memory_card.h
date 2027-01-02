@@ -15,7 +15,7 @@
 namespace gt4r::save {
 
 // Whether a card product ("BISCPS-15055", or without its region's letters) is Gran Turismo 4 Prologue's (Japan SCPS-15055,
-// Europe SCES-52438, Korea SCKA-20022), whose save is its own payload; the Japanese Gran Turismo 4's BISCPS-17001 is not.
+// Asia SCAJ-20066, Europe SCES-52438, Korea SCKA-20022), whose save is its own payload; the Japanese Gran Turismo 4's BISCPS-17001 is not.
 bool is_prologue_product(const std::string& product);
 // Whether a game data file of the Japanese Gran Turismo 4 (BISCPS-17001) is in Prologue's format: builds before the
 // release's own layout (save/game_data.h Layout) wrote it so, with the profile's name and no garage file. It holds
@@ -25,6 +25,10 @@ bool is_earlier_japan_save(const std::string& product, ByteSpan file);
 // The card manager's results (0x1CBF40): what the scripts compare.
 enum class Result { Ok, DeviceError, InvalidFile, FileNotFound, DifferentMemoryCard, NoCard, NoOperation };
 const char* result_name(Result r);
+
+// Companion records shared by in-game saves and the folder editor.
+std::string mod_records(const menu::GameState& state, const Codes& codes);
+bool restore_mod_records(menu::GameState& state, const Codes& codes, const std::string& data);
 
 class GameSave {
 public:
@@ -48,17 +52,21 @@ public:
     Result save(menu::GameState& s);
     // load: the game data into the state, the garage header (money) and the cars' records.
     Result load(menu::GameState& s);
+    // load without decoding the garage file's car slots, for a list of saves: the same result and the same state, but only the
+    // car driven has its record. (A slot that does not decode never refuses a load, so the result does not need them. It does
+    // refuse a campaign's, whose slots are all decoded here too.)
+    Result load_summary(menu::GameState& s);
     // The game data alone (loadInstance): into `into`, without the garage file.
     Result load_instance(menu::GameState& into) const;
     Result remove();
     // The game data a save of the state would hold, unscrambled (in the release's layout).
     Bytes payload(const menu::GameState& s) const;
     Layout layout() const { return layout_; }
-    // Read-only helpers (no mutation of GameSave or live GameState), used by suspend/resume career verification.
+    // Read a complete career and remember its garage stamp. Refuse a missing or unreadable parked car record
+    // before the resumed race can overwrite the save. The state includes the canonical payload in saved_image.
+    Result load_for_resume(menu::GameState& into);
     std::optional<Bytes> read_normalized_game() const; // canonical Layout::Us (0x3A080); nullopt if missing/invalid/Prologue
-    std::optional<s64> read_garage_money(u32 garage_key) const;
     std::optional<menu::CarRecord> read_garage_record(int slot, u32 garage_key) const;
-    std::optional<u32> read_mod_race_unit(u32 garage_key, const std::string& race_code) const;
 
 private:
     std::string card_, folder_, name_;
@@ -70,23 +78,31 @@ private:
     Reader disc_;
     u32 stamp_ = 0; // the garage header's stamp last seen (0: none yet)
 
+    enum class Load { Full, Summary, Resume };
+    Result load_game(menu::GameState& into, Load what);
     std::optional<Bytes> read(const std::string& file) const;
-    // The mods' events' records (GameState::mod_race_units): a text file beside the save's folder on the card
-    // ("<folder>.modevents"), outside it so the folder stays as the game writes it; with the save's garage key, read back only
-    // into the game of that key.
+    // The mods' events' records (GameState::mod_race_units) and a kept championship's extra data: a text file beside the
+    // save's folder on the card ("<folder>.modevents"), outside it so the folder stays as the game writes it; with the save's
+    // garage key, read back only into the game of that key. A kept championship of more than six entrants writes its label
+    // (`@entrants`) and entrants 6..N (`@entrant`: index, code, paint, points); its entrants' liveries are `@livery` lines.
+    // @garage_livery binds the ID to the save serial, slot, car code, purchase day and factory finish.
     std::string mod_records_file() const;
-    void write_mod_records(const menu::GameState& s) const;
-    void read_mod_records(menu::GameState& s) const;
+    // The mods' courses' records (GameState::course_record past the save's 128 units), in the same way: "<folder>.modcourses".
+    std::string mod_courses_file() const;
+    void write_mod_courses(const menu::GameState& s) const;
+    void read_mod_courses(menu::GameState& s) const;
     // The liveries the garage's cars wear (GarageEntry::livery): a text file beside the save's folder too ("<folder>.modliveries"),
     // a line each of the garage's place, the car's code, the paint in the save's own record and the livery's name. One is given
     // back to its place when the car and its paint there are still those (another program may have changed the save since).
     std::string mod_liveries_file() const;
     void write_mod_liveries(const menu::GameState& s) const;
     void read_mod_liveries(menu::GameState& s) const;
+    bool restore_records(menu::GameState& s, ByteSpan game, ByteSpan garage) const;
+    Result save_files(menu::GameState& s, Bytes garage);
     std::string icon_path() const; // the disc's icon for the save
     Result save_prologue(menu::GameState& s, const std::string* title); // a new save with a title, else written over
     bool write(const std::string& file, ByteSpan data) const;
-    Result update_header(menu::GameState& s, u32 serial, bool money);
+    Result update_header(const menu::GameState& s, u32 serial, Bytes& garage, u32& stamp) const;
     // A garage file in the slots SpecII Revisited wrote up to 0.9.9 (Gran Turismo 4's), as the release's program has it: every
     // slot that holds a car coded anew. The header is left to the caller.
     Bytes converted_garage(ByteSpan garage, u32 key) const;

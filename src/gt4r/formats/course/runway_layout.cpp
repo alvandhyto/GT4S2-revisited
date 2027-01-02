@@ -27,12 +27,7 @@ u32 bits(float f) {
     std::memcpy(&v, &f, 4);
     return v;
 }
-float rdf(ByteSpan d, size_t o) {
-    const u32 v = rd32(d, o);
-    float f;
-    std::memcpy(&f, &v, 4);
-    return f;
-}
+float rdf(ByteSpan d, size_t o) { return gt3r::read_le<float>(d, o); }
 void put32(u8* d, u32 v) {
     for (int k = 0; k < 4; ++k) d[k] = u8(v >> (8 * k));
 }
@@ -171,8 +166,7 @@ gt3r::GlbPlainLayer rnw4_layout_layer(ByteSpan rnw4, ByteSpan ad, const std::str
         gt3r::GlbPlainMesh m;
         m.name = "wall " + std::to_string(n_wall);
         gt3r::GlbPlainAttribute idx{"_GT3R_WALL_POINT", 1, {}}, fl{"_GT3R_WALL_FLAGS", 1, {}};
-        gt3r::GlbPlainPrimitive p{2, {}, true};
-        p.material = 0;
+        gt3r::GlbPlainPrimitive p{0, {}, true};
         for (size_t k = 0; k < n; ++k) {
             const Vec3& v = w[i + k].pos;
             m.positions.insert(m.positions.end(), {v.x, v.y, v.z});
@@ -244,12 +238,17 @@ gt3r::GlbPlainLayer rnw4_layout_layer(ByteSpan rnw4, ByteSpan ad, const std::str
 }
 
 Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad, const Rnw4LayoutOptions& opt) {
+    return rnw4_layout_from_glb(gt3r::GlbDocument(glb), rnw4, ad, opt);
+}
+
+Rnw4LayoutFromGlb rnw4_layout_from_glb(const gt3r::GlbDocument& glb, ByteSpan rnw4, ByteSpan ad,
+                                       const Rnw4LayoutOptions& opt) {
     Rnw4LayoutFromGlb out;
     out.rnw4.assign(rnw4.begin(), rnw4.end());
     out.ad.assign(ad.begin(), ad.end());
-    const std::vector<std::string> layers = gt3r::glb_layers(glb);
+    const std::vector<std::string> layers = glb.layers();
     if (std::find(layers.begin(), layers.end(), "layout") == layers.end()) return out;
-    const gt3r::GlbPlainLayer layer = gt3r::glb_plain_layer(glb, "layout");
+    const gt3r::GlbPlainLayer layer = glb.plain_layer("layout");
     gt3r::course::layout_require_lines(layer, rnw4_layout_layer(rnw4, ad));
     const Runway road = Runway::parse(rnw4);
     const bool fresh = opt.always_rebuilt;
@@ -331,12 +330,13 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad,
         // (a lap: the length is the ring of the middles; otherwise a run whose length stays)
         double ring_sum = 0;
         for (size_t k = 0; k < was.size(); ++k) ring_sum += step(was[k].middle, was[(k + 1) % was.size()].middle);
-        const bool ring = was.empty() || std::fabs(ring_sum - road.length) <= 0.01 * std::max(1.0, ring_sum);
+        const bool ring = !opt.open && (was.empty() || std::fabs(ring_sum - road.length) <= 0.01 * std::max(1.0, ring_sum));
         std::array<float, 2> from{0, 0}, heading{0, 1};
         const std::vector<Runway::Place>& g = edit.grid ? *edit.grid : road.grid;
         if (!g.empty()) from = {g[0].pos.x, g[0].pos.z}, heading = {std::sin(g[0].heading), std::cos(g[0].heading)};
         const std::vector<LayoutCheckpointLine> order = layout_checkpoint_order(layout_checkpoint_lines(layer, fresh), ring, from, heading);
         const size_t n = order.size();
+        if (opt.open && n < 2) throw FormatError("layer \"layout\": an open road needs two checkpoint lines or more");
         std::vector<Runway::Checkpoint> cps;
         std::vector<bool> kept(n);
         for (size_t k = 0; k < n; ++k) {
@@ -367,13 +367,13 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad,
             }
             Runway::Checkpoint r;
             r.left = {c.a[0], c.a[1], c.a[2]}, r.right = {c.b[0], c.b[1], c.b[2]}, r.middle = mid3(r.left, r.right);
-            r.v = std::isfinite(c.distance) ? c.distance : 0;
             cps.push_back(r);
         }
         bool unchanged = cps.size() == was.size();
         for (size_t k = 0; unchanged && k < cps.size(); ++k)
             unchanged = kept[k] && same(cps[k].left, was[k].left) && same(cps[k].middle, was[k].middle) && same(cps[k].right, was[k].right) &&
                         bits(cps[k].v) == bits(was[k].v);
+        if (opt.open && (cps.front().v != 0 || cps.back().v != road.length)) unchanged = false; // (a lap's road until now)
         if (!unchanged || fresh) {
             // Distances: measured along the middles (3D) from the first checkpoint that is where it was with its distance
             // (else the first with a distance; else the first, at 0).
@@ -382,8 +382,8 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad,
                 if (kept[k] && std::isfinite(order[k].distance)) anchor = k;
             for (size_t k = 0; k < n && anchor == n; ++k)
                 if (std::isfinite(order[k].distance)) anchor = k;
-            const double at = anchor < n ? order[anchor].distance : 0;
-            anchor = anchor < n ? anchor : 0;
+            const double at = anchor < n && !opt.open ? order[anchor].distance : 0;
+            anchor = anchor < n && !opt.open ? anchor : 0;
             std::vector<double> along(n, 0);
             for (size_t k = 1; k < n; ++k) along[k] = along[k - 1] + step(cps[k - 1].middle, cps[k].middle);
             const double total = n ? along[n - 1] + (ring && n > 1 ? step(cps[n - 1].middle, cps[0].middle) : 0) : 0;
@@ -392,7 +392,8 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad,
                 if (ring && total > 0) d = std::fmod(std::fmod(d, total) + total, total);
                 cps[k].v = float(d);
             }
-            edit.length = ring ? float(total) : road.length;
+            edit.length = ring || opt.open ? float(total) : road.length;
+            edit.open = opt.open;
             edit.checkpoints = std::move(cps);
             out.checkpoints = true;
         }
@@ -457,7 +458,7 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad,
             }
             // Headings (and the radius of an arc whose ends moved): the direction the line arrives at each point.
             bool closed = false;
-            if (n >= 4) closed = std::hypot(double(pt_f(line.front(), 4)) - pt_f(line.back(), 4), double(pt_f(line.front(), 8)) - pt_f(line.back(), 8)) < 250.0;
+            if (n >= 4 && !opt.open) closed = std::hypot(double(pt_f(line.front(), 4)) - pt_f(line.back(), 4), double(pt_f(line.front(), 8)) - pt_f(line.back(), 8)) < 250.0;
             std::vector<bool> changed(n);
             for (size_t i = 0; i < n; ++i) changed[i] = moved[i] || (n > 1 && (i || closed) && moved[i ? i - 1 : n - 1]);
             // (in the file's frame: the heading h points (-sin h, cos h), and grows turning left)
@@ -488,10 +489,8 @@ Rnw4LayoutFromGlb rnw4_layout_from_glb(ByteSpan glb, ByteSpan rnw4, ByteSpan ad,
                     if (line[pi][0] == 1 && len > 0) {
                         // (the arc from the point before: its end tangent its start tangent mirrored about the chord)
                         const double h0 = pt_f(line[pi], 0x24), half = wrap(c - h0);
-                        if (moved[pi] || moved[i]) {
-                            if (std::fabs(std::sin(half)) < 1e-6) line[pi][0] = 0, pt_put(line[pi], 0x18, 0);
-                            else pt_put(line[pi], 0x18, float(len / (2 * std::sin(half))));
-                        }
+                        if (std::fabs(std::sin(half)) < 1e-6) line[pi][0] = 0, pt_put(line[pi], 0x18, 0);
+                        else pt_put(line[pi], 0x18, float(len / (2 * std::sin(half))));
                         if (line[pi][0] == 1) {
                             pt_put(line[i], 0x24, near_turn(c + half, near));
                             continue;

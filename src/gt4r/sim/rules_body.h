@@ -15,11 +15,12 @@ struct BodyGlobals {
     u8 lateral_geometry = 1; // 0x620E11 (static block +0x139): each wheel's lateral force about its roll centre, not the mass's
     u8 normal_mode = 2;      // 0x620DEC (+0x114): 2 the wheels push along their ground's normal, 1 along the ground's up axis, 0 the body's
     u8 damper_linear = 0;    // 0x620DD9 (+0x101): the dampers' linear fit (block +0x18 .. +0x2C, +0x48 / +0x4C) instead of the root fit
-    u32 damper_table = 0;    // 0x620CB0: not 0: the root fit eased into a square law at the fast end
+    u32 damper_table = 0;    // 0x620CB0: not 0: the root fit eased into a square law at the slow end (below the knees)
     std::array<F, 2> bump_knee, bump_share, rebound_knee, rebound_share; // 0x620CB8 / CC0 / CC8 / CD0 + 4 axle
     std::array<F, 6> in_line;                                            // 0x62076C .. 0x620780: the in-line layout's roll terms
     SpeedDampTables damp;                                                // 0x622268: the speed-switched part's damping rows (0x3F2650)
     bool japan = false; // SCPS-17001 v1.05's attitude (0x365610): no lift under the body for the speed part of kind 7
+    bool online_test = false; // SCUS-97436's terrain and suspension places (0x22E988, 0x22E510)
 };
 constexpr u32 kLateralGeometry = 0x620E11, kNormalMode = 0x620DEC, kDamperLinear = 0x620DD9, kDamperTable = 0x620CB0;
 constexpr u32 kDamperKnees = 0x620CB8, kInLine = 0x62076C;
@@ -57,7 +58,7 @@ struct BodyExtra {
     F speed_part_lift;             // P + 0x1084
     F sprung_mass;                 // F + 0x4D8: the mass the heave and its forces are divided by
     F in_line_lean;                // F + 0x5B8 (the in-line layout): the lateral acceleration x mass x up z
-    F in_line_x480, in_line_x65c;  // F + 0x480 / + 0x65C (the in-line layout's roll terms) ❓
+    F in_line_x480, in_line_x65c;  // F + 0x480 / + 0x65C (the in-line layout's steering command's rate, its lean's follower)
     std::array<F, 4> contact_up;   // wheel + 0xC8: the ground's normal . the body's up axis
     std::array<F, 4> normal_speed; // wheel + 0xD8: the hub's speed along the ground's normal
     std::array<u8, 4> contact{};   // wheel + 0xDC: 0 off the ground, 1 on it, 2 landed this step, 3 left it this step
@@ -122,12 +123,13 @@ void road_bumps(ex::Car& c, const WheelLayout& l, const BumpTables& t, const std
 
 // 0x36A490: the body's up axis against the ground's (F + 0x5B4: their dot product, into the engine's
 // `terrain`), each wheel's ground normal against it (wheel + 0xC8), the suspension's places (0x36A080) and
-// the mask of the wheels past their bump stop (0x36A1D8).
-void terrain(ex::Car& c, BodyExtra& x, const WheelLayout& l);
+// the mask of the wheels past their bump stop (0x36A1D8). The online public test's (0x22E988) holds the dot product and
+// each wheel's at 0.5 or more.
+void terrain(ex::Car& c, BodyExtra& x, const WheelLayout& l, const BodyGlobals& g);
 // 0x36A080: each wheel's place along its travel from the hub's height over its ground: the hub's rest
 // point below it (0x3696C8 / 0x369760), the height over the ground scaled by the ground's up z over the
 // wheel's normal . up.
-void susp_coords(ex::Car& c, const BodyExtra& x, const WheelLayout& l);
+void susp_coords(ex::Car& c, const BodyExtra& x, const WheelLayout& l, const BodyGlobals& g);
 // 0x36A1D8: `mask` with the bits of the wheels past their bump stop.
 u32 bump_mask(const ex::Car& c, const WheelLayout& l, u32 mask);
 // 0x369B48: an axle's damper force at a travel speed.
@@ -159,9 +161,12 @@ void pitch_terms(const ex::Car& c, const WheelLayout& l, F& moment, F& lift);
 void attitude(ex::Car& c, BodyExtra& x, const ChassisExtra& ch, const TireExtra& t, const WheelLayout& l, const BodyGlobals& g);
 // 0x36BA88: a wheel past its bump stop lifts and turns the body back over it, as the engine's but on the
 // wheel layout; the body axes; the downward speed held to the ground plane's.
-void bump_nudge(ex::Car& c, const BodyExtra& x, const WheelLayout& l);
+void bump_nudge(ex::Car& c, const BodyExtra& x, const WheelLayout& l, const BodyGlobals& g);
 // 0x36A690: wheel w's half track at a travel (signed by side), shortened by its swing arm's arc.
 F wheel_half_track(const ex::Car& c, const WheelLayout& l, int w, F travel);
+// 0x3457B0: the hubs' heights from the body's axes (the engine's hub_offsets_z on the wheel layout); `geometry_mask` on each
+// wheel's geometry index (Prologue's 0x3B4390 keeps its low bit).
+void hub_heights(ex::Car& c, const WheelLayout& l, u32 geometry_mask = ~0u);
 // 0x36A578: wheel w's camber at a travel, with the steering's share on a wheel ahead of the center of gravity.
 F wheel_camber(const ex::Car& c, const WheelLayout& l, int w, F steer, F travel);
 

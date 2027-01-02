@@ -77,6 +77,15 @@ menu::FileReader reader(Disc& d, const std::string& list) {
 }
 std::unique_ptr<menu::Runtime> menus_with(Disc& d, const std::string& list) { return std::make_unique<menu::Runtime>(reader(d, list), menus_config(d)); }
 
+// The first widget named `name` below `w` (depth first).
+std::shared_ptr<menu::LiveWidget> named(const menu::LiveWidget& w, const std::string& name) {
+    for (const auto& c : w.children) {
+        if (c->name == name) return c;
+        if (std::shared_ptr<menu::LiveWidget> found = named(*c, name)) return found;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 TEST(mod_maker_file) {
@@ -144,7 +153,6 @@ TEST(disc_mod_maker_dealer) {
         for (menu::Key k : keys) rt->key(k), rt->settle();
     };
     auto page = [&] { return rt->current_page() ? rt->current_page()->name : std::string(); };
-    auto focus = [&] { return rt->focused() ? rt->focused()->name : std::string(); };
     menu::GameState& game = rt->game();
     game.card.has_game_data = true, game.username = "Player", game.money = 500000;
     rt->boot();
@@ -181,15 +189,7 @@ TEST(disc_mod_maker_dealer) {
     rt->set_focus(*rt->current_page(), rt->current_page()->child("ScrollWindow")->child("clip")->child("space")->child("DealerUSA"));
     press({menu::Key::Accept});
     CHECK(page() == "NationRoot");
-    std::shared_ptr<menu::LiveWidget> item;
-    std::function<void(menu::LiveWidget&)> find = [&](menu::LiveWidget& w) {
-        for (const auto& c : w.children) {
-            if (item) return;
-            if (c->name == "voltra") item = c;
-            else find(*c);
-        }
-    };
-    find(*rt->current_page());
+    const std::shared_ptr<menu::LiveWidget> item = named(*rt->current_page(), "voltra");
     CHECK(item != nullptr);
     if (!item) return;
     const std::shared_ptr<menu::LiveWidget> title = item->child("title");

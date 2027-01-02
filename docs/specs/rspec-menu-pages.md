@@ -16,12 +16,13 @@ pictures that are loaded from the disc when a page opens.
   the whole R-Spec Menu, kept while any of its pages is open, so going from one to the next is a page change of the game's.
 - The script (`rspec.ad`) keeps nothing: it reads a view (`main::lobby`, as the lobby's does) and says what the player did.
 
-The project has two pages:
+The project has three pages:
 
 | Page | From the disc's | Used for |
 | --- | --- | --- |
 | Menu | Options' first page: tiles in groups, the exit sign | the R-Spec Menu |
 | Rows | an Options window: title bar, striped rows, pull-down lists, sliders | everything else |
+| Store | the same window, with cards in it and a panel beside them | the mod store's lists (`mod-store.md`) |
 
 Rows has, from the top: the title, a line of tabs where the page has some, the window with its rows (ten are seen, the rest
 scroll), a line of button hints, and the game's line of help.
@@ -48,9 +49,12 @@ L1 / R1 change the tab, Triangle and Circle go back.
 | --- | --- | --- |
 | R-Spec Menu | tiles | |
 | Settings, six tabs and their pages (benchmark results, song list, a camera, a mod, a track's times) | rows | |
+| Mod store | store; rows for a mod's page and what is installed | the pictures are drawn by the app in the page's places |
 | Controls | rows | the live bars become a row |
 | Saved games, Resume race, Developer tools, Car wheel texture choice | rows | |
 | Save editor, Car database, Quick race, Event creator | rows | |
+| Campaign creator and its event pages | rows | what the selected row is, in the window beside them: a car or a course with 8 lines under it, or 16 lines |
+| RetroAchievements | rows | signing in; All, Locked, Unlocked and Account are its tabs |
 | Questions and notices | dialog | native before this |
 | Setup without a disc | old | there is nothing to draw it from |
 | File browser | old | it opens before a disc is chosen |
@@ -79,6 +83,13 @@ The settings pages also open one by one, without tabs, from the game's own Optio
 Play; Resume race (with a suspended race); Quick race; Event creator; Online battle (a disc that has it); Saved games; Save
 editor; Car database; Discs; Settings; Controls (the device in use); Mods (how many); Developer tools; Exit Game, the red sign (not on iOS); Go Back, the green sign, to the title or the map the menu was opened from; the
 version; the disc's name; how to come back here from the game; the disc's problem; the last error.
+
+### RetroAchievements
+- Signed out: Username; Password (stars); Remember me; Sign in; what signing in shares.
+- Signed in with this disc's achievements: a row for each, its state and points, what it asks for under its name and in the line of
+  help; over them how many are unlocked; the tabs All, Locked, Unlocked and Account.
+- Account: the name; the mode; Try again where the achievements could not be loaded; Sign out, asked first.
+- [ ] Not seen with a real account here: pictures are of made-up achievements.
 
 ### Settings
 - **Display**: Screen; Aspect ratio; Two-player split; Game menus; Stretch images to 16:9; VSync; Frame rate; Thermal control

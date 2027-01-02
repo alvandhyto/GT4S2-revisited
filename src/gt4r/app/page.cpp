@@ -1,7 +1,6 @@
 #include "gt4r/app/page.h"
 
 #include "gt4r/app/app.h"
-#include "gt4r/app/game_dialog.h"
 
 #include "platform/file_window.h"
 #include "platform/ios_files.h"
@@ -18,6 +17,12 @@ using gt3r::UiRect;
 using Pointer = gt3r::PointerInput::Action;
 
 void page_header(App& app, gt3r::Ui& ui, std::string_view title, std::string_view hint, std::string_view back) {
+    if (ui.landscape()) {
+        UiRect button;
+        gt3r::menu_header(ui, title, hint, &button, back);
+        app.set_back_button(button);
+        return;
+    }
     const UiRect& S = ui.safe();
     ui.fill(0, 0, ui.width(), 20, gt3r::colors::kPanel);
     const UiRect b{S.x + 4, 2, std::max(app.touch_ui() ? 72.0f : 64.0f, ui.tab_width(back)), 16};
@@ -35,13 +40,6 @@ int ListScroll::keep(int selected, int count, int shown) {
     if (selected >= first + shown) first = selected - shown + 1;
     first = std::clamp(first, 0, std::max(0, count - shown));
     return first;
-}
-
-void ListScroll::turn(float wheel, int& selected, int count, int shown) {
-    if (wheel == 0 || count <= 0) return;
-    const int by = wheel > 0 ? -std::max(1, int(std::lround(wheel))) : std::max(1, int(std::lround(-wheel)));
-    first = std::clamp(first + by, 0, std::max(0, count - shown));
-    selected = std::clamp(selected, first, std::min(count, first + shown) - 1);
 }
 
 void RowPointer::rows(int list, int first, int count, float x, float y, float w, float h) {
@@ -132,7 +130,7 @@ PageRow& PageRows::choice(std::string label, const std::vector<std::string>& nam
     const size_t n = names.size();
     now = n ? std::min(now, n - 1) : 0;
     r.value = n ? names[now] : std::string();
-    r.options = names, r.option = now;
+    r.options = names, r.current = now;
     r.choose = [n, set](size_t i) {
         if (i < n) set(i);
     };
@@ -156,7 +154,7 @@ PageRow& PageRows::slider(std::string label, float now, float lo, float hi, floa
     PageRow r;
     r.kind = PageRow::Kind::Slider, r.label = std::move(label), r.value = text(now);
     r.fraction = hi > lo ? std::clamp((now - lo) / (hi - lo), 0.0f, 1.0f) : 0.0f;
-    const auto stepped = [lo, hi, step](float v) { return std::clamp(std::round(v / step) * step, lo, hi); };
+    const auto stepped = [lo, hi, step](float v) { return std::clamp(lo + std::round((v - lo) / step) * step, lo, hi); };
     r.change = [now, step, stepped, set](int d) { set(stepped(now + float(d) * step)); };
     r.slide = [now, lo, hi, stepped, set](float f) {
         if (const float v = stepped(lo + (hi - lo) * std::clamp(f, 0.0f, 1.0f)); v != now) set(v);
@@ -172,13 +170,31 @@ void PageRows::move(int d) {
         }
 }
 
-PageRows::Done PageRows::update(App& app) {
-    Done done;
-    const MenuInput& m = app.menu();
+namespace {
+bool is_switch(const PageRow& r) {
+    return r.options.size() == 2 && r.change &&
+           ((r.options[0] == "Off" && r.options[1] == "On") ||
+            (r.options[0] == "Disabled" && r.options[1] == "Enabled"));
+}
+} // namespace
+
+void PageRows::choose(PageRow& r, bool more) {
+    choosing_label_ = r.label;
+    more_ = more;
+    if (more) {
+        std::vector<std::string> options{r.other_hint.empty() ? "More" : r.other_hint};
+        if (r.clear) options.emplace_back("Clear binding");
+        choices_.open(r.label, std::move(options));
+    } else {
+        choices_.open(r.label, r.options, int(r.current));
+    }
+    list_.stop();
+}
+
+void PageRows::normalize() {
     const int count = int(rows.size());
     selected = std::min(selected, count - 1);
     if (selected < 0 || !rows[size_t(selected)].selectable()) {
-        // The first row that takes anything, at or after the one that was selected.
         const int was = std::max(0, selected);
         selected = -1;
         for (int i = was; i < count && selected < 0; ++i)
@@ -186,229 +202,156 @@ PageRows::Done PageRows::update(App& app) {
         for (int i = std::min(was, count) - 1; i >= 0 && selected < 0; --i)
             if (rows[size_t(i)].selectable()) selected = i;
     }
-    if (selected < 0) {
-        done.above = m.vertical() < 0;
+}
+
+PageRows::Done PageRows::update(App& app) {
+    return update(app.menu(), app.pointer(), app.menu_dt());
+}
+
+PageRows::Done PageRows::update(const MenuInput& m, std::span<const Pointer> pointer, double dt) {
+    Done done;
+    const int count = int(rows.size());
+    if (choosing()) {
+        done.consumed = true;
+        const int result = choices_.update(m, pointer, dt);
+        if (result < 0 || selected < 0 || selected >= count) return done;
+        PageRow& r = rows[size_t(selected)];
+        if (!r.selectable() || r.label != choosing_label_) return done;
+        if (more_ && result == 0 && r.other) r.other();
+        else if (more_ && result == 1 && r.clear) r.clear();
+        else if (!more_ && r.choose && r.change && size_t(result) < r.options.size() && size_t(result) != r.current)
+            r.choose(size_t(result));
+        else return done;
+        done.changed = true;
         return done;
     }
-    const auto press = [&](PageRow& r) {
-        if (r.press) r.press();
-        else if (r.change) r.change(1);
+    list_.tick(dt);
+    normalize();
+    const auto press = [&](PageRow& r, bool value = false) {
+        if (r.press && !(value && r.change && r.choose)) r.press();
+        else if (r.choose && r.change && !is_switch(r)) {
+            choose(r, false);
+            done.consumed = true;
+            return;
+        } else if (r.change) r.change(1);
         else return;
         done.changed = true;
     };
-    // (A press rebuilds nothing until the next frame: one thing a frame.)
     if (const int v = m.vertical()) {
         const int before = selected;
         move(v);
-        if (selected == before && v < 0) done.above = true;
-        scroll.keep(selected, count, shown_);
-        // (the headings over the first row that can be selected show too)
-        bool first = true;
-        for (int i = 0; i < selected; ++i) first = first && !rows[size_t(i)].selectable();
-        if (first) scroll.first = 0;
-    } else if (PageRow& r = rows[size_t(selected)]; r.change && m.horizontal()) {
-        r.change(m.horizontal()), done.changed = true;
-    } else if (m.pressed(gt3r::PadButton::Cross)) {
-        press(r);
-    } else if (m.pressed(gt3r::PadButton::Square) && r.other) {
-        r.other(), done.changed = true;
+        done.above = selected == before && v < 0;
+        follow_ = true;
+    } else if (selected >= 0) {
+        PageRow& r = rows[size_t(selected)];
+        if (r.change && m.horizontal()) r.change(m.horizontal()), done.changed = true;
+        else if (m.pressed(gt3r::PadButton::Cross)) press(r);
+        else if (m.pressed(gt3r::PadButton::Square) && r.other) r.other(), done.changed = true;
     }
-    if (done.changed || done.above) return done;
-    for (const Pointer& a : app.pointer()) {
-        if (a.kind == Pointer::Kind::Wheel) {
-            if (!area_.contains(a.x, a.y)) continue;
-            const int most = std::max(0, count - shown_);
-            scroll.first = std::clamp(scroll.first - int(std::lround(a.wheel > 0 ? std::max(1.0f, a.wheel) : std::min(-1.0f, a.wheel))), 0, most);
+    if (done.changed || done.above || done.consumed) {
+        follow_ = true;
+        return done;
+    }
+    for (const auto& a : pointer) {
+        using K = gt3r::MenuFields::Kind;
+        const auto hit = fields_.input(a, list_, pinned_);
+        if (hit.row < 0 || hit.row >= count) continue;
+        PageRow& r = rows[size_t(hit.row)];
+        if (!r.selectable()) continue;
+        selected = last_ = hit.row;
+        if (hit.kind == K::Hover) continue;
+        if (hit.kind == K::Options && r.other) choose(r, true), done.consumed = true;
+        else if (hit.kind == K::Less && r.change) r.change(-1), done.changed = true;
+        else if (hit.kind == K::More && r.change) r.change(1), done.changed = true;
+        else if (hit.kind == K::Slide && r.slide) {
+            r.slide(hit.fraction);
+            done.changed = true;
             continue;
-        }
-        if ((a.kind == Pointer::Kind::Drag || a.kind == Pointer::Kind::DragEnd) && dragging_ < 0) {
-            // (a drag that did not start on a slider scrolls the rows)
-            bool slider = false;
-            if (!drag_.active())
-                for (const Place& p : places_)
-                    slider = slider || (rows[size_t(p.row)].slide && p.track.w > 0 && UiRect{p.track.x - 8, p.r.y, p.track.w + 16, p.r.h}.contains(a.sx, a.sy));
-            if (drag_.active() || !slider) {
-                if (const int by = drag_.feed(a, area_, kRow)) scroll.first = std::clamp(scroll.first - by, 0, std::max(0, count - shown_));
-                continue;
-            }
-        }
-        if (a.kind == Pointer::Kind::DragEnd) dragging_ = -1;
-        if (a.kind == Pointer::Kind::Drag) {
-            if (dragging_ < 0)
-                for (const Place& p : places_)
-                    if (rows[size_t(p.row)].slide && p.track.w > 0 && UiRect{p.track.x - 8, p.r.y, p.track.w + 16, p.r.h}.contains(a.sx, a.sy)) dragging_ = selected = p.row;
-            if (dragging_ >= 0 && dragging_ < count)
-                for (const Place& p : places_)
-                    if (p.row == dragging_ && rows[size_t(p.row)].slide) rows[size_t(p.row)].slide((a.x - p.track.x) / p.track.w), done.changed = true;
-            if (done.changed) return done;
-            continue;
-        }
-        if (a.kind != Pointer::Kind::Hover && a.kind != Pointer::Kind::Click) continue;
-        for (const Place& p : places_) {
-            if (p.row >= count || !p.r.contains(a.x, a.y) || !rows[size_t(p.row)].selectable()) continue;
-            selected = p.row;
-            if (a.kind == Pointer::Kind::Hover) break;
-            PageRow& r = rows[size_t(p.row)];
-            if (r.slide) {
-                if (UiRect{p.track.x - 8, p.r.y, p.track.w + 16, p.r.h}.contains(a.x, a.y)) r.slide((a.x - p.track.x) / p.track.w), done.changed = true;
-            } else if (r.change && p.back.contains(a.x, a.y)) r.change(-1), done.changed = true;
-            else if (r.change && p.forward.contains(a.x, a.y)) r.change(1), done.changed = true;
-            else press(r);
-            return done;
-        }
+        } else if (hit.kind == K::Activate) press(r, r.options_on_tap || hit.value);
+        return done;
     }
     return done;
 }
 
-void PageRows::render(Ui& ui, const UiRect& area, bool focused) {
-    area_ = area;
-    shown_ = std::max(1, int(area.h / kRow));
-    places_.clear();
+void PageRows::render(Ui& ui, const UiRect& area, bool focused, int pinned, UiRect button, std::string_view shortcut) {
+    normalize();
+    const bool pad = ui.menu_device() == gt3r::MenuDevice::Controller;
+    using Field = gt3r::MenuField;
+    using Style = Field::Style;
+    const float pitch = ui.row_height();
     const int count = int(rows.size());
-    scroll.first = std::clamp(scroll.first, 0, std::max(0, count - shown_));
-    for (int i = scroll.first; i < std::min(count, scroll.first + shown_); ++i) {
-        const PageRow& r = rows[size_t(i)];
-        const float y = area.y + float(i - scroll.first) * kRow;
-        if (r.kind == PageRow::Kind::Heading) {
-            ui.text(area.x + 2, y + 4, r.label, colors::kAccent);
-            continue;
-        }
-        const bool on = focused && i == selected;
-        const UiRect box{area.x, y, area.w - 6, kRow - 2};
-        if (r.kind != PageRow::Kind::Info) ui.fill_round(box.x, box.y, box.w, box.h, 3, on ? colors::kHighlight : colors::kPanel);
-        const Color c = on || (r.kind == PageRow::Kind::Info && !r.value.empty()) ? colors::kText : colors::kDim;
-        Place p{box, {}, {}, {}, i};
-        float right = box.right() - 8;
-        if (r.kind == PageRow::Kind::Choice && r.enabled && on) {
-            ui.text_right(right, y + 3, ">", colors::kAccent);
-            p.forward = {right - 12, y, box.right() - right + 12, box.h};
-            right -= 10;
-        }
-        const float label_w = Ui::text_width(r.label);
-        float room = std::max(40.0f, right - box.x - 10 - label_w - 24);
-        if (r.kind == PageRow::Kind::Slider) {
-            const float w = 120;
-            p.track = {right - w, y, w, box.h};
-            ui.slider(p.track.x, y + box.h / 2, w, r.fraction, on, r.enabled);
-            right -= w + 12, room = std::max(40.0f, room - w - 12);
-        }
-        const std::string value = Ui::elide(r.value, room);
-        ui.text_right(right, y + 3, value, r.bad ? colors::kBad : r.enabled ? c : colors::kDim);
-        float left = right - Ui::text_width(value);
-        if (r.kind == PageRow::Kind::Choice && r.enabled && on) {
-            ui.text_right(left - 5, y + 3, "<", colors::kAccent);
-            p.back = {left - 18, y, 18, box.h};
-            left -= 16;
-        }
-        ui.text(box.x + 10, y + 3, r.label, r.enabled ? c : colors::kDim);
-        if (!r.tag.empty()) ui.tag(std::max(box.x + 20 + label_w, left - 14 - Ui::text_width(r.tag) - 6), y + 3, r.tag, colors::kAccent);
-        places_.push_back(p);
+    fields_.places.clear();
+    pinned_ = pinned >= 0 && pinned < count && button.w > 0 ? pinned : -1;
+    if (pinned_ >= 0) {
+        const auto& row = rows[size_t(pinned_)];
+        if (row.selectable()) {
+            const auto label = pad && !shortcut.empty() ? std::string(shortcut) + "  " + row.label : row.label;
+            gt3r::menu_button(ui, button, label, fields_.pressed() == pinned_, true);
+            if (selected == pinned_ && focused) ui.frame(button.x, button.y + 2, button.w, button.h - 4, ui.palette().edge);
+            fields_.places.push_back({button, {}, {}, {}, {}, {}, pinned_});
+        } else ui.label(button, row.label, 16, ui.palette().muted, .5f);
     }
-    ui.scrollbar(area, float(count) * kRow, float(scroll.first) * kRow);
+    tops_.resize(rows.size() + 1);
+    tops_[0] = 0;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const bool compact = rows[i].kind == PageRow::Kind::Heading || rows[i].kind == PageRow::Kind::Info;
+        tops_[i + 1] = tops_[i] + (int(i) == pinned_ ? 0.0f : compact ? std::min(27.0f, pitch) : pitch);
+    }
+    list_.layout(area, tops_.back(), pitch);
+    // A page can also restore its position explicitly when leaving a subpage.
+    if (scroll.first != first_) list_.jump(tops_[size_t(std::clamp(scroll.first, 0, count))]);
+    if (follow_ || last_ != selected || height_ != area.h) {
+        if (selected >= 0 && selected < count && selected != pinned_) {
+            int first = selected;
+            while (first > 0 && !rows[size_t(first - 1)].selectable() &&
+                   tops_[size_t(selected + 1)] - tops_[size_t(first - 1)] <= area.h) --first;
+            list_.show(tops_[size_t(first)], tops_[size_t(selected + 1)] - tops_[size_t(first)]);
+        } else if (selected < 0 && last_ >= 0) list_.jump(0);
+        last_ = selected;
+        height_ = area.h;
+        follow_ = false;
+    }
+    const float offset = list_.offset();
+    first_ = scroll.first = std::max(0, int(std::upper_bound(tops_.begin(), tops_.end(), offset) - tops_.begin()) - 1);
+    gt3r::MenuClip clip(ui, area);
+    ui.fill(area.x, area.y, area.w, area.h, ui.palette().paper);
+    for (int i = first_; i < count && tops_[size_t(i)] < offset + area.h; ++i) {
+        const PageRow& r = rows[size_t(i)];
+        if (i == pinned_) continue;
+        const float top = tops_[size_t(i)];
+        const UiRect box{area.x, area.y + top - offset, area.w, tops_[size_t(i + 1)] - top};
+        const Style style = r.kind == PageRow::Kind::Heading ? Style::Heading :
+                            r.kind == PageRow::Kind::Info ? Style::Fact :
+                            r.slide ? Style::Slider : is_switch(r) ? Style::Switch :
+                            r.change && !(pad && r.press) ? Style::Choice : Style::Action;
+        const bool steps = !pad && r.change && (!r.choose || (r.press && !is_switch(r)));
+        const Field field{style, r.label, r.value, r.tag, r.enabled, r.bad, bool(r.other), steps,
+                          style == Style::Switch ? float(r.current) : r.fraction};
+        UiRect line = box;
+        const Color swatch = r.color >= 0 ? Color{u8(r.color), u8(r.color >> 8), u8(r.color >> 16), 255} : r.swatch;
+        if (swatch.a) {
+            ui.fill(box.x + 7, box.y + box.h / 2 - 8, 22, 16, swatch);
+            ui.frame(box.x + 7, box.y + box.h / 2 - 8, 22, 16, ui.palette().faint);
+            line.x += 32, line.w -= 32;
+        }
+        auto place = field.draw(ui, line, focused && i == selected, i == fields_.pressed(), i);
+        place.r = box;
+        fields_.places.push_back(place);
+    }
+    list_.draw(ui, true);
 }
 
 std::string PageRows::hint() const {
     if (selected < 0 || selected >= int(rows.size())) return {};
     const PageRow& r = rows[size_t(selected)];
     std::string out;
-    if (r.change) out = r.slide ? "{Left/Right}: adjust" : "{Left/Right}: change";
-    if (r.press && !r.press_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Cross}: " + r.press_hint);
-    if (r.other && !r.other_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Square}: " + r.other_hint);
+    if (r.change) out = r.slide ? "{Left/Right} Adjust" : "{Left/Right} Change";
+    if (r.press && !r.press_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Cross} " + r.press_hint);
+    if (r.other && !r.other_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Square} " + r.other_hint);
     return out;
 }
 
 // --- a question ---
-
-PageQuestion::PageQuestion() = default;
-PageQuestion::~PageQuestion() = default;
-
-void PageQuestion::ask(Question q) {
-    q_ = std::move(q);
-    open_ = true, started_ = false, dialog_.reset();
-    focus_ = q_.yes_first || q_.no.empty() ? menu::DialogPage::kYes : menu::DialogPage::kNo;
-    for (gt3r::UiRect& r : buttons_) r = {};
-}
-
-void PageQuestion::ask(std::string title, std::vector<std::string> lines, std::string yes, std::string no, std::function<void()> on_yes) {
-    Question q;
-    q.title = std::move(title), q.lines = std::move(lines), q.yes = std::move(yes), q.no = std::move(no), q.on_yes = std::move(on_yes);
-    ask(std::move(q));
-}
-
-void PageQuestion::close() { open_ = false, dialog_.reset(), q_ = {}; }
-
-void PageQuestion::answer(int given) {
-    const Question q = std::move(q_);
-    close(); // (what it does may ask again)
-    const std::function<void()>& act = given == menu::DialogPage::kYes || q.no.empty() ? q.on_yes : given == menu::DialogPage::kOther ? q.on_other : q.on_no;
-    if (act) act();
-}
-
-void PageQuestion::update(App& app, double dt) {
-    if (!open_) return;
-    if (!started_) { // (what was pressed to get here is not an answer)
-        started_ = true;
-        menu::DialogText t;
-        t.title = q_.title, t.yes = q_.yes, t.no = q_.no, t.other = q_.other, t.yes_first = q_.yes_first, t.warning = q_.warning;
-        for (const std::string& line : q_.lines) t.message += (t.message.empty() ? "" : "\n") + line;
-        dialog_ = GameDialog::open(app, t);
-        return;
-    }
-    if (dialog_) {
-        if (!dialog_->update(app, dt)) dialog_.reset(); // (ours from here)
-        else if (const std::optional<int> given = dialog_->answer()) answer(*given);
-        return;
-    }
-    if (const int given = own_update(app); given >= 0) answer(given);
-}
-
-void PageQuestion::render(Ui& ui) {
-    if (!open_ || !started_) return;
-    ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(q_.dim)});
-    if (dialog_) dialog_->render(ui);
-    else own_render(ui);
-}
-
-// The box of ours.
-std::vector<int> PageQuestion::answers() const {
-    if (q_.no.empty()) return {menu::DialogPage::kYes};
-    if (q_.other.empty()) return {menu::DialogPage::kNo, menu::DialogPage::kYes};
-    return {menu::DialogPage::kNo, menu::DialogPage::kOther, menu::DialogPage::kYes};
-}
-
-int PageQuestion::own_update(App& app) {
-    const MenuInput& m = app.menu();
-    const std::vector<int> all = answers();
-    int at = int(std::find(all.begin(), all.end(), focus_) - all.begin());
-    at = std::clamp(at + m.horizontal() + m.vertical(), 0, int(all.size()) - 1);
-    focus_ = all[size_t(at)];
-    if (m.pressed(gt3r::PadButton::Triangle) || m.pressed(gt3r::PadButton::Circle)) return menu::DialogPage::kNo;
-    for (const Pointer& a : app.pointer())
-        for (size_t i = 0; i < all.size(); ++i) {
-            if (!buttons_[i].contains(a.x, a.y)) continue;
-            if (a.kind == Pointer::Kind::Hover || a.kind == Pointer::Kind::Click) focus_ = all[i];
-            if (a.kind == Pointer::Kind::Click) return all[i];
-        }
-    return m.pressed(gt3r::PadButton::Cross) ? focus_ : -1;
-}
-
-void PageQuestion::own_render(Ui& ui) {
-    const float w = std::min(ui.width() - 16, 380.0f);
-    std::vector<std::string> lines;
-    for (const std::string& line : q_.lines)
-        for (std::string& part : Ui::wrap(line, w - 32)) lines.push_back(std::move(part));
-    const float h = 70 + 12 * float(lines.size()), x = (ui.width() - w) / 2, y = (ui.height() - h) / 2;
-    ui.fill_round(x, y, w, h, 6, colors::kPanel);
-    ui.frame_round(x, y, w, h, 6, 1, colors::kOutline);
-    ui.text(x + 16, y + 14, Ui::clip(q_.title, w - 32), q_.warning ? colors::kBad : colors::kAccent);
-    for (size_t i = 0; i < lines.size(); ++i) ui.text(x + 16, y + 32 + 12 * float(i), lines[i], colors::kText);
-    const std::vector<int> all = answers();
-    const float bw = std::min(110.0f, (w - 32 - 16) / 3);
-    for (size_t i = 0; i < all.size(); ++i) {
-        buttons_[i] = {x + w - 16 - bw - float(all.size() - 1 - i) * (bw + 8), y + h - 28, bw, 18};
-        ui.button(buttons_[i], all[i] == menu::DialogPage::kYes ? q_.yes : all[i] == menu::DialogPage::kNo ? q_.no : q_.other, focus_ == all[i], false);
-    }
-}
 
 // --- the system's windows ---
 

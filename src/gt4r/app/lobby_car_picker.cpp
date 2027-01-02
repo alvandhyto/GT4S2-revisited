@@ -1,5 +1,4 @@
 #include "gt4r/app/lobby_car_picker.h"
-#include "gt4r/race/car_liveries.h"
 
 #include "gt4r/app/app.h"
 
@@ -47,6 +46,7 @@ std::array<std::string, 6> car_facts(const CarCatalog::Car& car, float ps, float
 
 LobbyCarPicker::LobbyCarPicker(App& app, std::shared_ptr<CarCatalog> cars, CarPickerOptions options, std::function<void(const PickedCar&)> chosen)
     : app_(app), cars_(std::move(cars)), o_(std::move(options)), chosen_(std::move(chosen)) {
+    by_place(cars_, o_, chosen_);
     gather();
     favorites_ = merged_favorites(app.config(), o_.favorites);
     garage_favorites_ = picker_config_list(app.config(), "favorite_garage");
@@ -116,7 +116,7 @@ void LobbyCarPicker::open(Page page, const std::string& what) {
     const CarCatalog::Car* now = cars_->find(o_.now.label);
     if (page == Page::Makers && now)
         focus = int(std::find(maker_names_.begin(), maker_names_.end(), now->maker.empty() ? "Other" : now->maker) - maker_names_.begin());
-    if (page == Page::Colors) focus = cars_->place_of(color_car_->label, paint_of(color_car_->label), o_.liveries);
+    if (page == Page::Colors) focus = paint_of(color_car_->label);
     if (page == Page::Cars) {
         list_cars(what);
         if (what != kFastest && what != kGarage)
@@ -202,7 +202,7 @@ void LobbyCarPicker::build(int focus) {
     }
     case Page::Colors:
         title_ = color_car_->name;
-        for (const CarCatalog::Paint& p : cars_->choices(color_car_->label, o_.liveries)) add(p.name, "", "Race in this color.", false).color = color_of(p.rgb);
+        for (const CarCatalog::Paint& p : cars_->paints(color_car_->label)) add(p.name, "", "Race in this color.", false).color = color_of(p.rgb);
         break;
     }
     shown_ = std::make_shared<const menu::LobbyRows>(std::move(rows));
@@ -346,17 +346,12 @@ void LobbyCarPicker::toggle_favorite(const Entry& e) {
     build(at_);
 }
 
-int LobbyCarPicker::color_pick(int row) const {
-    const std::vector<CarCatalog::Paint>& all = cars_->choices(color_car_->label, o_.liveries);
-    return all[size_t(std::clamp(row, 0, int(all.size()) - 1))].pick;
-}
-
 void LobbyCarPicker::finish(const PickedCar& picked) {
     recent_.erase(std::remove_if(recent_.begin(), recent_.end(), [&](const PickedCar& r) { return r.label == picked.label; }), recent_.end());
     recent_.insert(recent_.begin(), picked);
     if (recent_.size() > 12) recent_.resize(12);
     std::vector<std::string> entries;
-    for (const PickedCar& r : recent_) entries.push_back(r.label + ":" + std::to_string(race::own_paint(r.label, r.paint))); // (every picker reads these)
+    for (const PickedCar& r : recent_) entries.push_back(r.label + ":" + std::to_string(r.paint));
     set_picker_config_list(app_.config(), "recent", entries);
     app_.save_config();
     done_ = true;
@@ -391,7 +386,7 @@ void LobbyCarPicker::act(int row, const std::string& verb, int arg) {
         const std::string what = top_[size_t(row)];
         open(what == kMakers ? Page::Makers : what == kFind ? Page::Find : Page::Cars, what);
     } else if (page == Page::Makers && press) open(Page::Cars, maker_names_[size_t(row)]);
-    else if (page == Page::Colors && press) finish({color_car_->label, color_pick(row)});
+    else if (page == Page::Colors && press) finish({color_car_->label, row});
     else if (page == Page::Find) {
         const auto step = [&](int now, int n) { return verb == "choose" ? std::clamp(arg, 0, n - 1) : (now + (arg < 0 ? n - 1 : 1)) % n; };
         switch (row) {
@@ -417,14 +412,14 @@ const LobbyCarPicker::Car& LobbyCarPicker::car() {
     const Page page = stack_.back().page;
     const CarCatalog::Car* c = nullptr;
     int garage = -1, paint = 0;
-    if (page == Page::Colors) c = color_car_, paint = color_pick(at_);
+    if (page == Page::Colors) c = color_car_, paint = at_;
     else if (const int k = at_ - first_car_; (page == Page::Cars || page == Page::Find) && k >= 0 && size_t(k) < list_.size())
         c = list_[size_t(k)].car, garage = list_[size_t(k)].garage, paint = garage >= 0 ? o_.garage[size_t(garage)].paint : paint_of(c->label);
     const std::string key = c ? c->label + ":" + std::to_string(paint) + ":" + std::to_string(garage) : std::string();
     if (key == car_key_) return car_;
     car_key_ = key, car_ = {};
     if (!c) return car_;
-    car_.label = c->label, car_.name = c->name, car_.paint = paint;
+    car_.label = c->label, car_.name = c->name, car_.paint = garage >= 0 ? paint : cars_->pick(c->label, paint);
     CarCatalog::Stats stats = cars_->stats(c->label);
     float ps = cars_->display_ps(*c);
     if (garage >= 0) { // as built

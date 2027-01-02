@@ -1,6 +1,7 @@
 #include "gt4r/race/race_start.h"
 
 #include "gt4r/race/race_flow.h"
+#include "gt4r/sim/start_grid.h"
 
 #include "base/ee_math.h"
 
@@ -21,7 +22,8 @@ const StartRace& StartCourse::set_race(Conductor conductor, std::span<const u8> 
     r.conductor = road_->gtrw ? Conductor::Other : conductor; // (Prologue's own start is not read)
     r.row = RowStart::from_row(event_row);
     r.section = r.conductor != Conductor::Other && section >= 0 && size_t(section) < sections_.size() ? &sections_[size_t(section)] : nullptr;
-    r.section_start = 0, r.goal = -1;
+    r.section_start = 0, r.goal = -1, r.run_start = r.run_finish = -1;
+    r.run_grid.clear();
     r.sectors.clear();
     if (road_->gtrw) return r;
     r.section_start = r.section ? r.section->start : road_->start_v;
@@ -45,9 +47,36 @@ void StartCourse::add_lines(const course::AiData& data, const sim::ai::Tables& t
     race_.lines = lines_.get();
 }
 
+void StartCourse::set_run(float start, float finish, int cars, float half_width, float length) {
+    StartRace& r = race_;
+    if (!lines_ || !road_ || road_->gtrw || r.way == 2 || !(road_->length > 0)) return;
+    if (r.way == 1 ? finish <= start : start == finish) return;
+    start *= road_->length, finish *= road_->length;
+    r.run_start = start, r.run_finish = finish, r.goal = -1, r.section = nullptr, r.section_start = 0;
+    r.sectors.clear(), r.run_grid.clear();
+    sim::StartGridRequest q;
+    q.ground = ground_.get(), q.road = road_, q.way = r.way, q.needed = cars, q.car_half_width = half_width, q.car_length = length;
+    const sim::GridLine line = [&](float v, course::Runway::Place& at) {
+        sim::ai::CourseLines::StartPlace p;
+        if (!lines_->start_place(sim::ai::CourseLines::kMain, F(v), r.way == 1, p)) return false;
+        at.pos = {p.x.host(), p.h.host(), -p.y.host()};
+        at.heading = (p.heading - F::raw(0x40490FDA)).host();
+        return true;
+    };
+    for (r.run_grid = sim::build_grid_behind(q, start, line); r.way == 1 && int(r.run_grid.size()) < cars && start + 10 < road_->length;
+         r.run_grid = sim::build_grid_behind(q, start, line))
+        start += 5;
+    r.run_start = start;
+    if (r.way == 1) r.run_finish = std::min(std::max(finish, start + 100), road_->length);
+}
+
 PlannedStart plan_start(const StartRace& r, size_t car, int grid_place, std::optional<CarStart> rolling) {
     PlannedStart p;
     const float lap = r.road ? r.road->length : 0;
+    if (r.run_start >= 0) { // (ours: always from the grid behind its start)
+        if (!r.run_grid.empty()) p.place = r.run_grid[size_t(std::max(0, grid_place)) % r.run_grid.size()];
+        return p;
+    }
     if (rolling) p.start = *rolling;
     else if (r.conductor != Conductor::Other) p.start = car_start(r.row, r.conductor, car, section_start_metres(r.section_start, lap));
     if (p.start.on_line()) {
@@ -55,10 +84,7 @@ PlannedStart plan_start(const StartRace& r, size_t car, int grid_place, std::opt
         // line; on a course without a lap no further than 20 m short of the last split point.
         int d = p.start.distance;
         const int whole = int(lap);
-        if (whole > 0) {
-            while (d >= whole && d > 0) d -= whole;
-            while (d <= -whole && d < 0) d += whole;
-        }
+        if (whole > 0) d %= whole;
         F s = gt3r::ee::int_to_f(d);
         const F twenty = F::raw(0x41A00000), least = -(F(lap) - twenty);
         if (s < least) s = least;
@@ -94,16 +120,32 @@ PlannedStart plan_start(const StartRace& r, size_t car, int grid_place, std::opt
     return p;
 }
 
-int first_line(const StartRace& r, const PlannedStart& p, bool pad, int grid_place, const sim::Program& program) {
+int first_line(const StartRace& r, const PlannedStart& p, bool pad, int grid_place, const sim::Program& program, float start_v,
+               const course::Vec3* start_pos) {
     if (p.start.kind >= 2) return sim::ai::CourseLines::kMain;
     if (pad) return 7;
-    if (r.way == 1 || !r.road || r.road->grid.size() < 2 || !program.known()) return sim::ai::CourseLines::kMain;
-    constexpr u32 kGridLines = 0x620AD8;
-    int line = int(program.w(kGridLines + 4 * u32(std::max(0, grid_place) % 6)));
-    const course::Runway::Place &a = r.road->grid[0], &b = r.road->grid[1];
-    const F h = F(a.heading) + F::raw(0x40490FDA);
-    const F side = (F(a.pos.x) - F(b.pos.x)) * gt3r::ee::cos(h) - (-gt3r::ee::sin(h)) * (-(F(a.pos.z) - F(b.pos.z)));
-    if (!(side < F()) && (line == 1 || line == 2)) line = 3 - line;
+    int line = sim::ai::CourseLines::kMain;
+    if (r.way != 1 && r.road && r.road->grid.size() >= 2 && program.known()) {
+        constexpr u32 kGridLines = 0x620AD8;
+        line = int(program.w(kGridLines + 4 * u32(std::max(0, grid_place) % 6)));
+        const course::Runway::Place &a = r.road->grid[0], &b = r.road->grid[1];
+        const F h = F(a.heading) + F::raw(0x40490FDA);
+        const F side = (F(a.pos.x) - F(b.pos.x)) * gt3r::ee::cos(h) - (-gt3r::ee::sin(h)) * (-(F(a.pos.z) - F(b.pos.z)));
+        if (!(side < F()) && (line == 1 || line == 2)) line = 3 - line;
+    }
+    if (r.lines && start_pos && r.road && (r.run_start >= 0 || (!r.road->grid.empty() && grid_place >= int(r.road->grid.size()))) && program.known()) {
+        const int candidates[] = {sim::ai::CourseLines::kMain, 1, 2};
+        float best = 0.0f;
+        bool found = false;
+        for (int k : candidates) {
+            if (!r.lines->has(k)) continue;
+            float x = 0, y = 0, h = 0;
+            if (!r.lines->evaluate(k, 0, start_v, x, y, h)) continue;
+            const float dx = x - start_pos->x, dy = y + start_pos->z;
+            const float d = dx * dx + dy * dy;
+            if (!found || d < best) best = d, line = k, found = true;
+        }
+    }
     return line;
 }
 
@@ -120,6 +162,7 @@ void put_start(sim::Entry& entry, const StartRace& race, const PlannedStart& p, 
 
 int planned_crossings(const StartRace& r, const PlannedStart& p, float v) {
     const float lap = r.road ? r.road->length : 0;
+    if (r.run_start >= 0) return v > lap * 0.5f && r.run_start < lap * 0.5f ? 0 : 1; // (the flow counts its own: RaceFlow::begin)
     if (p.start.kind == 6) return 0;
     if (p.start.on_line()) {
         if (p.start.distance < 0) return 0;
@@ -149,7 +192,6 @@ int planned_back(const StartRace& r, const PlannedStart& p, float v) {
 }
 
 std::string machine_speed_line(gt3r::ee::F v, bool mph) {
-    using gt3r::ee::F;
     F u = v * F::raw(0x40666666); // (x 3.6)
     if (mph) u = u * F::raw(0x3F1F136A);
     const s32 tenths = std::clamp(gt3r::ee::to_int(u * F::raw(0x41200000)), 0, 9999);

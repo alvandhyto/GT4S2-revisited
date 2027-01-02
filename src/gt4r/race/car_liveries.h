@@ -13,6 +13,8 @@
 #include "formats/texture_pack.h"
 #include "race/custom_paints.h"
 
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,11 +56,27 @@ struct CarPaint {
     std::shared_ptr<const ComputedColour> computed; // paint `paint` recoloured (computed_pat)
 };
 CarPaint car_paint(db::SpecDb& db, const std::string& label, u32 pick);
+// The paint index here of a colour another player's car wears (bytes R, G, B on its paint `finish`, its place in the car's
+// list): an installed colour's, or one added for the session (the engine's received_paint, the car's paints made known
+// first). -1 when the car has no paints here or `finish` is not one of them.
+int received_colour(db::SpecDb& db, const std::string& label, u32 rgb, int finish);
+
 // A mod car's body of its own (mod_car_body.h) in the choice's colour: its paint materials take it.
 void colour_mod_body(std::optional<ModCarBody>& body, const CarPaint& paint);
 
+// Explicit swatch on a livery, independent of the underlying paint and any body recoloring.
+std::optional<std::array<u32, 4>> livery_chip(const gt3r::race::CustomPaint& paint);
+
 // A car's installed liveries, in the order its color lists show them after its own paints (paint choice own count + k).
 std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, const std::string& label);
+
+// The livery of a paint choice (null: one of the car's own paints, or past the liveries).
+const gt3r::race::CustomPaint* livery_of_pick(db::SpecDb& db, const std::string& label, int pick);
+// A paint choice by name, in any case: one of the car's own paints (`own`, their names in order), an installed livery's name,
+// or its folder's; -1 without one. And the name an event's file keeps a livery's choice by, which stays its own when other
+// liveries come and go ("": no livery, or none that a list of `car:paint` can hold).
+int pick_named(const std::string& label, const std::vector<std::string>& own, const std::string& name);
+std::string livery_pick_name(const std::string& label, const std::vector<std::string>& own, int pick);
 
 // Arcade's color page leaves a car's last paint out when the car table says so (GENERIC_CAR +0x12 bit 2) and lists the car's
 // liveries right after the paints it shows. The paint choice of a place on that page, and the place of a paint choice (both
@@ -82,5 +100,13 @@ inline int worn_pick(const std::string& label, int paint, const std::string& id)
     const int pick = id.empty() ? -1 : livery_pick(label, id);
     return pick >= 0 ? pick : paint;
 }
+
+// The textures a livery for a car (its label, any case) can cover in paint `index` (its place in the car's list), by key, as
+// the texture dump keys them: those of its race and showroom models in that paint, and their textures no paint changes. A
+// mod car with a body of its own: its .glb files' images as they decode (the engine's glb_livery_textures), in its [paints]
+// color; one on its body car's model: that model's. Empty when the car, a model of it or the paint is not here. `read`: a
+// file of the disc by its path.
+std::map<u64, gt3r::scene::Texture> car_livery_textures(db::SpecDb& db, const std::function<std::optional<Bytes>(const std::string&)>& read,
+                                                        const std::string& label, int index);
 
 } // namespace gt4r::race

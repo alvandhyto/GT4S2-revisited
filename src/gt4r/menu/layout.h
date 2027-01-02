@@ -44,6 +44,7 @@ struct Property {
 struct Widget {
     std::string type; // "RootWindow", "TextFace"
     std::vector<Property> properties;
+    std::array<u32, 4> chip{};
 
     const Property* find(std::string_view name) const;
     std::string name() const { return text("name"); }

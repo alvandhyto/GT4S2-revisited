@@ -21,6 +21,7 @@ different is how *this* game reads it.
 | PCSX2 texture packs | `replacements/` | [PCSX2 texture packs](#pcsx2-texture-packs) |
 | New cars | `cars/` | [Mod cars](#mod-cars) |
 | The parts a mod car comes with, and the parts its owner can buy | `cars/` | [`[parts]`](#parts-the-parts-a-car-comes-with-and-can-buy) |
+| A mod car's working gauges and lap box | `cars/` | [`[dash]` and `[lap_box]`](#dash-and-lap_box-working-gauges) |
 | Liveries and paint colors | `liveries/` | [Liveries](#liveries) |
 | New makers and dealers | `makers/` | [Mod makers](#mod-makers) |
 | New wheels at GT Auto | `wheels/` | [Mod wheels](#mod-wheels) |
@@ -33,8 +34,10 @@ Not read by this game yet: **menu music** recordings and **electric** cars. See 
 
 ## Installing and managing mods
 
-Mods are folders in `mods/` in the game's data folder. **Settings → Mods** lists them:
+Mods are folders in `mods/` in the game's data folder. **R-Spec Menu → Mod store** installs those of gtmods.site
+([PLAYING.md](PLAYING.md#the-mod-store)). **Settings → Mods** lists all of them:
 
+- **Mod store** opens the store.
 - **Install a mod** takes a `.zip` (dropping a `.zip` on the game's window does the same). A `.zip` can hold one mod or
   several. A mod is a folder with a `mod.ini`. A `.zip` without one is still a mod when its top level (or its only top
   folder) has `files/`, `cars/`, `makers/`, `events/`, `wheels/`, `courses/`, `huds/`, `textures/` or `replacements/`.
@@ -47,6 +50,14 @@ Mods are folders in `mods/` in the game's data folder. **Settings → Mods** lis
   from a mod that is off is kept in the save and comes back with the mod.
 
 To share a mod, zip its folder (`my_mod/` with its `mod.ini` inside).
+
+On gtmods.site such a `.zip` can be installed from the game's mod store. What the store needs of it:
+
+- A layout **Install a mod** takes. A `.zip` inside a `.zip`, or an archive of tools, is refused with the reason.
+- The same folder name in every version, so that a new version takes the old one's place.
+- A higher `version` in `mod.ini` and on the site with every upload.
+- Car labels that stay the same: players who installed your mod by hand are told of updates by them.
+- At least one picture on the site: it is the mod's card.
 
 ### Layout
 
@@ -419,6 +430,83 @@ backfire_2 = sounds/pop2.wav         ; optional: a second pop; each time the gam
 - On Spec II your own car's whistle and valve are heard from the in-car views only: the disc's mix has them at 0 in the chase view.
 - `[sounds]` wins over `[powertrain] sound_id`. A file that is missing or cannot be read gives a warning and the usual sound.
 
+### [dash] and [lap_box]: working gauges
+
+**Needs a version newer than 1.2.0.** Older versions ignore these sections and draw the gauges standing still.
+
+A car with a body of its own can have gauges that work. Every gauge follows the same three steps:
+
+1. In your 3D program, make the part that moves or lights up **its own object**, with a name without spaces.
+2. Export the `.glb`. The dial's face, the screen and the case stay part of the body.
+3. Name the object in the car's `.ini`, as below. Use any of them, in any mix.
+
+**Needle: revs or speed.** Name the objects `tach_needle` and `speed_needle`, modeled pointing at 0.
+
+```ini
+[dash]
+tach_pivot = 0.36 0.82 0.55   ; the middle of the hub: x left, y up, z forward, in metres
+tach_axis = 0 0.26 -0.97      ; the way the dial faces, toward the driver (0 0 -1: straight back)
+tach_sweep_deg = -270         ; from 0 to the last number; negative: clockwise
+tach_max = 9000               ; the last number on the dial
+speed_pivot = 0.24 0.82 0.55
+speed_axis = 0 0.26 -0.97
+speed_sweep_deg = -270
+speed_max = 180
+speed_units = mph             ; kmh, mph, or player (the player's own choice; for digits only)
+```
+
+From Blender (car facing -Y): x is X, y is Z, z is minus Y.
+
+**Dial with uneven numbers.** List `reading:degrees` in place of the sweep and the max:
+
+```ini
+tach_points = 0:0 3000:-50 6000:-140 9000:-240
+```
+
+**Digital speed, revs and gear.** Make one PNG of 11 equal cells side by side, `0 1 2 3 4 5 6 7 8 9 N` (704 x 96 works well), and one flat rectangle for
+each digit, its UV map filling the whole square. List them left to right:
+
+```ini
+digits = images/digits.png
+speed_digits = speed_1 speed_2 speed_3
+rpm_digits = rpm_1 rpm_2 rpm_3 rpm_4 rpm_5
+gear_digit = gear
+gear_reverse = gear_r         ; optional: an R of its own, shown in reverse
+```
+
+**Bar rev counter.** One object for each segment, from the first to light to the last:
+
+```ini
+tach_bar = bar_01 bar_02 bar_03 bar_04 bar_05 bar_06
+tach_bar_range = 2000 8000    ; the revs of the first and the last
+```
+
+**Shift light.**
+
+```ini
+shift_light = shift
+shift_rpm = 8200
+shift_blink = yes             ; no: stays on
+```
+
+**Lap box**, like a Racelogic box: the lap's time and number, with digits as above. The colon, the point and the word "Lap" are part of your model:
+
+```ini
+[lap_box]
+digits = images/box.png
+time_format = m:ss.t          ; also m:ss, m:ss.tt, m:ss.ttt, or mm: for two places of minutes
+time_digits = time_m time_s1 time_s2 time_t
+lap_digits = lap_1 lap_2
+```
+
+**Backlight.** Digits, bars and the shift light glow by themselves. For a dial face or a needle, give it a material with `light` in its name, such as
+`dial_light`: black areas stay black, the marks glow. It is on day and night; for a backlight after dark only, use it just in a second model,
+`[model] night = models/my_car_night.glb`. Pick darker colors, as lamps show about twice as bright in a race.
+
+**Where it is seen.** The usual in-car view draws no car, so no dash. It is seen in Spec II's Interior Camera, in a camera of your own set to *Driver's seat*
+with the car shown, and from outside. The [full guide](DASH_MODS.md) has every setting, uneven dials, backlight and a list of what to check when
+something looks wrong, and [example-car-dash](examples/example-car-dash) is a finished car to copy.
+
 ### [dealer]
 
 | Key | What it does |
@@ -653,6 +741,33 @@ from a car with its driver on a side. The seat, steering wheel, pedals and gear 
 out. This needs a build made after 1.2.0-rc1: an older one leaves a car with `driver_side = center` out of the game, and
 `driver = center` changes nothing there. A car whose donor is a single-seater needs neither line.
 
+#### Camera places
+
+With your own 3D model, the cameras start where the donor car's are, stretched to your car's size. That is rarely right for the
+interior view. You can move each one and see the result while you do it:
+
+1. Turn on *Settings > Mod builder tools*.
+2. Start an offline race in your mod car and pause it.
+3. Press L3, or tap *Place camera*.
+4. Pick the camera at the top, for example *Interior* or *Driver's eye*, then move the sliders. Hold R1 for bigger steps.
+5. Choose *Save to car*. This writes one line to your car's file and leaves the rest of the file alone.
+
+*Reset* puts the camera back where it was when you first opened the panel in this race. If you leave without saving, the new place
+lasts for this race only, so you can drive with it before you decide.
+
+*Place camera* appears only for a mod car with its own `.glb`. It is not there online, in replays or in VR. The Interior and
+Bonnet cameras exist only on a Spec II disc.
+
+You can also write the line by hand in `[model]`:
+
+```ini
+[model]
+camera_interior = 0.35 1.10 -0.20 -4 62   ; x y z, then tilt, lens angle and turn if you need them
+```
+
+The numbers are metres in your model's own glTF frame: x is to the car's left, y is up and z is forward. Every camera name is
+listed in [PLAYING.md](PLAYING.md) under `camera_driver`.
+
 #### Wings and moving parts
 
 `wing = x y z width` gives the mount (metres, glTF frame) and width of a wing fitted at GT Auto, on a body of your own.
@@ -829,6 +944,35 @@ The full rules are in [formats/course.md](formats/course.md#course-recipes). To 
 gt4tool course-recipe game.iso mods/my_mod/courses/my_track.ini work/my_track
 ```
 
+### Open roads (hillclimbs)
+
+A road that starts in one place and ends in another. Every race on it is one run: no laps, and no lap or course records.
+
+```ini
+[course]
+name = My Hillclimb
+open = yes           ; an open road (no without it)
+start = 80           ; where races start, whole metres from the first checkpoint line (0 without it)
+finish = 4200        ; where they finish (without it: the end, less 150 m or a tenth of the road)
+```
+
+Draw it in Blender as any course ([below](#editing-a-course-in-blender)), with the road's checkpoint lines in order from
+the bottom to the top. `open = yes` measures it from the first line to the last and does not join the last back to the
+first. For a course file made by hand use `gt4tool course-import <course.glb> <out> --open`.
+
+- Put the **first checkpoint line behind the last car of the grid**, about 60 m before the start for six cars. When the grid
+  does not fit, the game moves the start up the road until it does.
+- Put the **last checkpoint line well past the finish**, 150 m or more, so cars have room to stop.
+- The whole road must lie between checkpoint lines: a car outside them has no place in the race.
+- Cars line up two by two behind `start` by themselves; the layout's own start places are not used.
+- The drivers' line runs from the first line to past the finish and is not closed. Opponents need it.
+  On a road cut from a lap, the line's first point has to be the one nearest the first checkpoint line; otherwise the
+  opponents turn round or stop (the log says so).
+- No pits, fuel use or tire wear. Smarter drivers do not drive open roads; the game's own do.
+- Not offered in online lobbies or split battles.
+- Players can also choose their own start and finish on it, in Quick race, the Event creator and the campaign creator.
+- `open = yes` with a `base` from the disc and no road of its own makes one run of that lap: a quick way to try it.
+
 ### Editing a course in Blender
 
 ```bash
@@ -852,7 +996,7 @@ layout layer.
 | Gran Turismo mode's course halls | the same: free run, practice, race event and photo drive, as for the disc's courses |
 | Quick race, Event creator | after the disc's courses |
 | Mod events | `course = <label>` |
-| Online lobbies | after the disc's courses, for the host to choose ([Online](#online)) |
+| Online lobbies | after the disc's courses, for the host to choose ([Online](#online)); not open roads |
 
 ```ini
 [course]
@@ -949,6 +1093,19 @@ disc's opponents (`gt4sample_megane_20_ide_00`) is that opponent with its parts;
 **`[race1]` to `[race10]`**: `course`, `laps`, `time_limit` (minutes, up to 1440), `cars` (six at most), `skill`
 (Arcade's Easy, Normal or Hard pace; `professional` is Hard), `start` (`standing` or `rolling`), `tire_wear`, `catch_up`,
 `grid` (`listed`: the opponents in their list's order) and `place` (`1`: you on pole).
+
+**From point to point**: `section = true` with `section_start` and `section_finish`, fractions of the lap from the start line
+(0 to 1), makes a race one run between two places of any course instead of laps (`laps` and `time_limit` are then not used).
+A finish below the start runs over the start line. The grid is set behind the start. For the other direction use the
+course's reverse, `r_<label>`. On an open road, a race without these runs the whole road.
+
+```ini
+[race1]
+course = grandvalley
+section = true
+section_start = 0.25
+section_finish = 0.8
+```
 
 For a rally like the game's own: `league = rally`, `cars = 1` in each race, and a dirt or snow course (dirt or snow
 tires are then required). Mod events do not count towards the game's completion. Their results and prize cars are saved
@@ -1105,7 +1262,7 @@ All are `gt4tool <command> <disc> ...`. Run `gt4tool` alone for the full list.
 | `car-lamps <disc> <label>` | a disc car's lamps as a `[lamps]` section |
 | `ai <disc> events` | race labels (for `[opponent] races` and events) |
 | `course-glb <disc> <course> <out.glb>` | a course as a `.glb` for Blender |
-| `course-import <course.glb> <out>` | a `.glb` back into a course file (no disc needed) |
+| `course-import <course.glb> <out> [--open]` | a `.glb` back into a course file (no disc needed); `--open`: an [open road](#open-roads-hillclimbs) |
 | `course-recipe <disc> <mod>/courses/<label>.ini <out>` | the course file and drivers' file a recipe makes |
 | `sweep <disc> courses [filter]` | race computer cars round courses to check them |
 

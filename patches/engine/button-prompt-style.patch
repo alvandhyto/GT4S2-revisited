@@ -1,5 +1,5 @@
 diff --git a/src/app/button_prompts.cpp b/src/app/button_prompts.cpp
-index 3901782..139b424 100644
+index f84885db..9076d725 100644
 --- a/src/app/button_prompts.cpp
 +++ b/src/app/button_prompts.cpp
 @@ -33,10 +33,27 @@ constexpr u32 kKeyAsciiBase = 0xFF00; // ASCII '!'..'~' as keycaps at 0xFF01..,
@@ -55,12 +55,12 @@ index 3901782..139b424 100644
 +    }
 +}
 +
- PromptTable button_prompts(const InputManager& in, bool touch_controls, bool touch_ui) {
+ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool touch_ui, MenuDevice device) {
      enum class Mode { Ps2, Keys, Pad };
-     const bool key = in.keyboard_active(0) && in.last_input_was_key();
-@@ -168,19 +206,25 @@ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool tou
-                       : touch_ui                                       ? Mode::Ps2 // a phone with no controller
-                                                                        : Mode::Keys;
+     const bool automatic = device == MenuDevice::Auto;
+@@ -169,19 +207,25 @@ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool tou
+     else if (key) mode = Mode::Keys;
+     else if (in.kind(0) != DeviceKind::Keyboard) mode = Mode::Pad;
      SDL_Gamepad* pad = mode == Mode::Pad ? in.gamepad(0) : nullptr;
 -    const SDL_GamepadType type = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
 +    const PromptStyle style = g_prompt_style;
@@ -87,7 +87,7 @@ index 3901782..139b424 100644
          std::string s;
          switch (src->kind) {
          case InputSource::Kind::Key:
-@@ -190,7 +234,7 @@ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool tou
+@@ -191,7 +235,7 @@ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool tou
          case InputSource::Kind::PadButton:
              if (pad) {
                  const auto sb = SDL_GamepadButton(src->code);
@@ -96,7 +96,7 @@ index 3901782..139b424 100644
              }
              break;
          case InputSource::Kind::PadAxis:
-@@ -218,7 +262,7 @@ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool tou
+@@ -219,7 +263,7 @@ PromptTable button_prompts(const InputManager& in, bool touch_controls, bool tou
      const std::string& left = t.text[size_t(Prompt::Left)];
      const std::string& right = t.text[size_t(Prompt::Right)];
      // A d-pad's pair or all four as one glyph, the arrow keys as one; other inputs side by side.
@@ -106,7 +106,7 @@ index 3901782..139b424 100644
      const bool keys = up == g(pf::kKeyUp) && down == g(pf::kKeyDown) && left == g(pf::kKeyLeft) && right == g(pf::kKeyRight);
      t.text[size_t(Prompt::UpDown)] = dpad_ud ? g(dpad[kUD]) : up + down;
 diff --git a/src/app/button_prompts.h b/src/app/button_prompts.h
-index 3ce7a48..27ee441 100644
+index 464d5199..4ca1393b 100644
 --- a/src/app/button_prompts.h
 +++ b/src/app/button_prompts.h
 @@ -24,6 +24,13 @@ class InputManager;

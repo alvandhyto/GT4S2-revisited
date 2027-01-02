@@ -1,9 +1,10 @@
 #include "gt4r/sim/ai/pace_practice.h"
 
+#include "base/file.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -41,21 +42,81 @@ std::string course_key(const Session& s, const course::AiData& data) {
         for (const auto& p : line) append(k, p.x), append(k, p.y), append(k, p.radius);
     return k;
 }
-// What of a car as raced makes its plan: its spec and equipment, and its driver's parameters.
+// What of a car as raced makes its plan: its spec and equipment, and its driver's parameters that the practice takes over. (Not
+// those the game varies by the place on the grid, as the yaw gain: the practice has none of them, and with them in here cars of
+// one model practiced up to three times.)
 std::string car_key(const Session& s, const Field& f, size_t car) {
     std::string k;
     const auto& spec = s.spec(car).bytes;
     k.append(reinterpret_cast<const char*>(spec.data()), spec.size());
     Equipment e = s.equipment(car);
-    std::fill_n(e.bytes.begin() + Equipment::Variation, 8, u8(0)); // (its paint does not matter)
+    std::fill_n(e.bytes.begin() + Equipment::Variation, 9, u8(0)); // (its paint does not matter: the paint table's row, and its number in the byte after it)
     k.append(reinterpret_cast<const char*>(e.bytes.data()), e.bytes.size());
     const Params& p = f.params(car);
-    append(k, p.yaw_gain.bits), append(k, p.steer_rate.bits), append(k, p.front_weight.bits), append(k, p.downforce.bits);
+    append(k, p.front_weight.bits), append(k, p.downforce.bits);
     for (F g : p.grip) append(k, g.bits);
+    append(k, p.aids);
     return k;
 }
 
+u64 fnv(const std::string& s, u64 h) {
+    for (char c : s) h = (h ^ u8(c)) * 0x100000001B3ull;
+    return h;
+}
+std::string hex(u64 v) {
+    std::string s(16, '0');
+    for (int i = 15; i >= 0; --i, v >>= 4) s[size_t(i)] = "0123456789abcdef"[v & 15];
+    return s;
+}
+// A plan's file: named by what it was found for.
+std::string plan_file(const std::string& store, const std::string& build, const std::string& course, const std::string& car) {
+    const std::string k = build + '\n' + std::to_string(SmartOption::kRules) + '\n' + std::to_string(course.size()) + '\n' + course + car;
+    return store + "/" + hex(fnv(k, 0xCBF29CE484222325ull)) + hex(fnv(k, 0x9E3779B97F4A7C15ull)) + ".plan";
+}
+// The store kept small: its oldest files go when it holds more than 2,000 (some 40 MB).
+void trim_store(const std::string& folder) {
+    std::vector<std::pair<s64, std::string>> files;
+    for (const gt3r::HostDirEntry& f : gt3r::host_dir_entries(folder))
+        if (!f.dir && f.name.ends_with(".plan")) files.push_back({f.mtime, f.name});
+    if (files.size() <= 2000) return;
+    std::sort(files.begin(), files.end());
+    for (size_t i = 0; i + 1500 < files.size(); ++i) gt3r::host_remove(folder + "/" + files[i].second);
+}
+constexpr char kPlanMark[8] = {'G', 'T', '4', 'P', 'L', 'A', 'N', '1'};
+// A kept file: the mark, its words and their sum. One cut short or changed is known by the sum (read: empty) and found again.
+bool write_words(const std::string& file, const std::vector<u32>& words) {
+    std::string d(kPlanMark, sizeof kPlanMark);
+    for (u32 w : words) append(d, w);
+    append(d, fnv(d, 0xCBF29CE484222325ull));
+    return gt3r::write_host_file(file, gt3r::ByteSpan(reinterpret_cast<const u8*>(d.data()), d.size()));
+}
+std::vector<u32> read_words(const std::string& file) {
+    const std::optional<gt3r::Bytes> in = gt3r::read_host_file(file);
+    if (!in || in->size() < sizeof kPlanMark + 8 || in->size() % 4 != 0 || std::memcmp(in->data(), kPlanMark, sizeof kPlanMark) != 0) return {};
+    const std::string d(in->begin(), in->end() - 8);
+    u64 sum;
+    std::memcpy(&sum, in->data() + d.size(), 8);
+    if (sum != fnv(d, 0xCBF29CE484222325ull)) return {};
+    std::vector<u32> w((d.size() - sizeof kPlanMark) / 4);
+    if (!w.empty()) std::memcpy(w.data(), d.data() + sizeof kPlanMark, w.size() * 4);
+    return w;
+}
+
 } // namespace
+
+std::string SmartOption::word(int level) {
+    if (level < 0) return "off";
+    std::string s = pace_level_name(level);
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return s;
+}
+
+int SmartOption::named(const std::string& word) {
+    for (int i = 0; i < kPaceLevels; ++i)
+        if (word == SmartOption::word(i)) return i;
+    return -1;
+}
 
 int SmartOption::level(const std::map<std::string, std::variant<s32, float, std::string>>& options) {
     const auto it = options.find(kKey);
@@ -71,7 +132,43 @@ void clear_practice() {
     c.course.clear(), c.path = {}, c.plans.clear();
 }
 
-std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, const PacePath& path, PracticeReport* report) {
+bool save_plan(const std::string& file, const PaceProfile& plan) {
+    std::vector<u32> w{u32(plan.scale.size()), u32(plan.aim.size()), u32(plan.wide_exit), plan.m.lat.bits, plan.m.lat_k.bits, plan.m.brake.bits, plan.brake_scale.bits};
+    for (F v : plan.scale) w.push_back(v.bits);
+    for (F v : plan.aim) w.push_back(v.bits);
+    return write_words(file, w);
+}
+
+std::shared_ptr<PaceProfile> load_plan(const std::string& file, size_t points) {
+    const std::vector<u32> w = read_words(file);
+    if (w.size() < 7 || w[0] != points || (w[1] != 0 && w[1] != w[0]) || w[2] > 1 || w.size() != 7 + size_t(w[0]) + w[1]) return nullptr;
+    auto p = std::make_shared<PaceProfile>();
+    p->wide_exit = w[2] != 0;
+    p->m.lat = F::raw(w[3]), p->m.lat_k = F::raw(w[4]), p->m.brake = F::raw(w[5]), p->brake_scale = F::raw(w[6]);
+    for (size_t i = 7; i < w.size(); ++i) (i < 7 + points ? p->scale : p->aim).push_back(F::raw(w[i]));
+    return p;
+}
+
+bool save_line(const std::string& file, const PacePath& path) {
+    std::vector<u32> w{u32(path.p.size()), path.lap.bits};
+    for (const PacePoint& p : path.p)
+        for (F v : {p.x, p.y, p.tx, p.ty, p.len, p.kappa, p.room_l, p.room_r}) w.push_back(v.bits);
+    return write_words(file, w);
+}
+
+PacePath load_line(const std::string& file) {
+    const std::vector<u32> w = read_words(file);
+    PacePath out;
+    if (w.size() < 2 || w.size() != 2 + size_t(w[0]) * 8) return out;
+    out.lap = F::raw(w[1]), out.p.resize(w[0]);
+    size_t at = 2;
+    for (PacePoint& p : out.p)
+        for (F* v : {&p.x, &p.y, &p.tx, &p.ty, &p.len, &p.kappa, &p.room_l, &p.room_r}) *v = F::raw(w[at++]);
+    return out;
+}
+
+std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, const PacePath& path, PracticeReport* report, const std::atomic<bool>* stop,
+                                            std::atomic<float>* share) {
     const size_t n = path.p.size();
     auto shared = std::make_shared<PaceShared>();
     auto prof = std::make_shared<PaceProfile>();
@@ -88,7 +185,8 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
     const double a_step = session.step_seconds();
     // A first part learns the speeds; a second, from the best lap's plan, keeps the car off the kerbs and edges that lap met;
     // then the quickest plans, one eased a little and one running wide onto the long straights drive two laps each as they are,
-    // and the best pair decides. On a long lap each part is shorter: about 20 minutes of driving in all.
+    // and the best pair decides (a plan whose first lap is already too slow for that drives no second). On a long lap each part
+    // is shorter: about 20 minutes of driving in all.
     const double budget = 1200;
     const double lap_guess = double(path.lap.host()) / 35.0;
     const int whole = std::clamp(int(budget / lap_guess), 8, 28);
@@ -154,6 +252,7 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
     s32 was_idx = -1;
     double t = 0;
     for (u64 k = 0; t < limit; ++k, t = double(k) * a_step) {
+        if (stop && stop->load(std::memory_order_relaxed)) return nullptr;
         field.step(session, in);
         const int now = session.cars()[0].lap;
         if (st.driving && st.idx != was_idx) {
@@ -165,13 +264,17 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
         lap = now;
         const double seconds = t - lap_start;
         lap_start = t;
+        if (share) share->store(std::min(0.97f, float(done + 1) / float(first + second + 1 + 2 * (keep + 3))), std::memory_order_relaxed);
         int over = 0, off = 0;
         for (u8 f : st.seen) over += f & 1;
         for (s8 h : st.hit) off += h == 2 || h == -2;
         if (trial_laps >= 0) {
             trial_score += seconds + 0.02 * (over + off);
             ++done, forget();
-            if (++trial_laps < 2) continue;
+            if (++trial_laps < 2) {
+                if (trial_score <= trial_best * 0.5 + 0.05) continue;
+                trial_score = 1e30; // (a first lap too slow for the best pair: no second)
+            }
             if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second, found = true, best_lap = seconds;
             if (++trial == trials) break;
             *prof = tops[trial].second, trial_laps = 0, trial_score = 0;
@@ -213,96 +316,166 @@ std::shared_ptr<const PaceProfile> practice(Session& session, Field& field, cons
     return std::make_shared<const PaceProfile>(std::move(best));
 }
 
-std::shared_ptr<const PaceShared> smart_plans(const SmartSetup& s) {
-    if (!s.race || !s.field || !s.data || !s.program || !s.alone || s.cars.empty()) return nullptr;
-    if (!s.race->gt4_rules() || s.race->loose() || s.race->course_kind() >= 2) return nullptr; // (dirt and snow: the game's drivers, who let the car slide)
-    Cache& c = cache();
-    const std::string course = course_key(*s.race, *s.data);
-    auto out = std::make_shared<PaceShared>();
-    out->level = std::clamp(s.level, 0, kPaceLevels - 1);
-    out->cars.resize(s.race->cars().size());
-    std::map<std::string, std::shared_ptr<const PaceProfile>> plans;
-    bool known = false;
-    {
-        const std::lock_guard<std::mutex> lock(c.m);
-        if (c.course == course) known = true, out->path = c.path, plans = c.plans;
-    }
-    if (!known) out->path = s.field->smart_path();
-    if (!out->path.ok()) return nullptr;
-    // Each different car once, set up here, then driven on up to four threads.
+// The practice under way: what the race's cars need, what is found already, and the cars still to drive.
+struct SmartPractice::Work {
     struct Job {
         std::string key;
         std::unique_ptr<Session> session;
         std::unique_ptr<Field> field;
         std::shared_ptr<const PaceProfile> plan;
+        std::atomic<float> share{0.0f};
     };
-    std::vector<Job> jobs;
-    std::vector<std::string> keys;
+    std::shared_ptr<PaceShared> out = std::make_shared<PaceShared>();
+    std::string course, key, store, build;
+    std::vector<size_t> cars;      // the race's cars planned for
+    std::vector<std::string> keys; // theirs
+    std::vector<F> tops;           // their top speeds
+    std::map<std::string, std::shared_ptr<const PaceProfile>> plans;
+    std::vector<std::unique_ptr<Job>> jobs;
+    StepRate rate;
+    unsigned threads = 1;
+    std::function<void()> thread_begins;
+    std::atomic<bool> stop{false}, line_found{false}, done{false};
+    std::exception_ptr failed;
+    std::thread runner;
+
+    std::string file(const std::string& of) const { return store.empty() ? std::string() : plan_file(store, build, course, of); }
+    void run() {
+        if (thread_begins) thread_begins();
+        const StepRate::Scope at_rate(rate);
+        if (!out->path.ok()) {
+            out->path = jobs.front()->field->smart_path(threads, &stop);
+            if (!out->path.ok() || stop) return;
+            if (!store.empty()) gt3r::host_make_dir(store), save_line(file("the line"), out->path);
+        }
+        line_found = true;
+        std::atomic<size_t> next{0};
+        std::mutex m;
+        const auto drive = [&] {
+            const StepRate::Scope at_rate(rate);
+            for (size_t k; !stop && (k = next.fetch_add(1)) < jobs.size();) {
+                Job& j = *jobs[k];
+                try {
+                    j.plan = practice(*j.session, *j.field, out->path, nullptr, &stop, &j.share);
+                } catch (...) {
+                    const std::lock_guard<std::mutex> lock(m);
+                    if (!failed) failed = std::current_exception();
+                }
+                j.field.reset(), j.session.reset();
+                j.share = 1.0f;
+                if (j.plan && !stop && !store.empty()) save_plan(file(j.key), *j.plan); // (each as it is found: a race left early keeps them)
+            }
+        };
+        std::vector<std::thread> pool;
+        for (size_t w = 1; w < std::min<size_t>(threads, jobs.size()); ++w)
+            pool.emplace_back([&] {
+                if (thread_begins) thread_begins();
+                drive();
+            });
+        drive();
+        for (std::thread& t : pool) t.join();
+        if (!store.empty()) trim_store(store);
+    }
+};
+
+SmartPractice::SmartPractice(const SmartSetup& s) : w_(std::make_unique<Work>()) {
+    Work& w = *w_;
+    w.done = true;
+    if (!s.race || !s.field || !s.data || !s.program || !s.alone || s.cars.empty()) return;
+    if (!s.race->gt4_rules() || s.race->loose() || s.race->course_kind() >= 2) return; // (dirt and snow: the game's drivers, who let the car slide)
+    w.course = course_key(*s.race, *s.data), w.store = s.store, w.build = s.build, w.cars = s.cars, w.rate = s.race->step_rate();
+    w.threads = s.threads ? s.threads : unsigned(std::clamp(int(std::thread::hardware_concurrency()) - 2, 1, 8)), w.thread_begins = s.thread_begins;
+    w.out->level = std::clamp(s.level, 0, kPaceLevels - 1);
+    w.out->cars.resize(s.race->cars().size());
+    {
+        Cache& c = cache();
+        const std::lock_guard<std::mutex> lock(c.m);
+        if (c.course == w.course) w.out->path = c.path, w.plans = c.plans;
+    }
+    if (!w.out->path.ok() && !w.store.empty()) w.out->path = load_line(w.file("the line"));
+    // (what the race's cars have in common: its rules, its steps a second and the game whose tables they drive by)
+    std::string common = s.rules;
+    append(common, w.rate.hz), append(common, s.program->release());
+    for (bool b : {s.program->ours(), s.program->specii(), s.program->prologue_values()}) append(common, b);
+    // Each different car once, set up here, then driven, several at once.
     for (size_t car : s.cars) {
-        keys.push_back(s.rules + car_key(*s.race, *s.field, car));
-        if (plans.count(keys.back())) continue;
-        plans[keys.back()] = nullptr;
-        Job j;
-        j.key = keys.back(), j.session = s.alone(car);
-        if (!j.session) continue;
+        w.keys.push_back(common + car_key(*s.race, *s.field, car)), w.tops.push_back(s.race->record(car).p.top_speed);
+        const std::string& key = w.keys.back();
+        append(w.key, u32(car)), w.key += key;
+        if (w.plans.count(key)) continue;
+        if (!w.store.empty() && w.out->path.ok())
+            if (std::shared_ptr<PaceProfile> p = load_plan(w.file(key), w.out->path.p.size())) {
+                pace_speeds(w.out->path, *p, w.tops.back());
+                w.plans[key] = std::move(p);
+                continue;
+            }
+        w.plans[key] = nullptr;
+        auto j = std::make_unique<Work::Job>();
+        j->key = key, j->session = s.alone(car);
+        if (!j->session) continue;
         Pace pace;
         pace.solo = true, pace.standing_start = true, pace.random_spread = false;
         const size_t only[1] = {0};
-        j.field = std::make_unique<Field>(*j.session, *s.data, *s.program, only, pace);
-        j.session->set_driver_aids(0, s.field->params(car).aids, s.field->params(car).grip);
-        jobs.push_back(std::move(j));
+        j->field = std::make_unique<Field>(*j->session, *s.data, *s.program, only, pace);
+        j->session->set_driver_aids(0, s.field->params(car).aids, s.field->params(car).grip);
+        w.jobs.push_back(std::move(j));
     }
-    if (!jobs.empty()) {
-        const StepRate rate = s.race->step_rate();
-        const unsigned most = s.threads ? s.threads : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
-        std::atomic<size_t> next{0}, finished{0};
-        std::mutex m;
-        std::condition_variable cv;
-        std::exception_ptr failed;
-        std::vector<std::thread> pool;
-        for (unsigned w = 0; w < std::min<size_t>(most, jobs.size()); ++w)
-            pool.emplace_back([&] {
-                const StepRate::Scope at_rate(rate);
-                for (size_t k; (k = next.fetch_add(1)) < jobs.size();) {
-                    try {
-                        jobs[k].plan = practice(*jobs[k].session, *jobs[k].field, out->path);
-                    } catch (...) {
-                        const std::lock_guard<std::mutex> lock(m);
-                        if (!failed) failed = std::current_exception();
-                    }
-                    jobs[k].field.reset(), jobs[k].session.reset();
-                    const std::lock_guard<std::mutex> lock(m);
-                    ++finished;
-                    cv.notify_one();
-                }
-            });
-        {
-            std::unique_lock<std::mutex> lock(m);
-            while (finished < jobs.size()) {
-                cv.wait_for(lock, std::chrono::milliseconds(30));
-                const size_t done = finished;
-                lock.unlock();
-                if (s.waiting) s.waiting(done, jobs.size());
-                lock.lock();
-            }
+    append(w.key, w.out->level), w.key += w.course;
+    w.line_found = w.out->path.ok();
+    w.done = w.jobs.empty();
+}
+
+void SmartPractice::start() {
+    Work& w = *w_;
+    if (w.done || w.runner.joinable()) return;
+    w.runner = std::thread([&w] {
+        try {
+            w.run();
+        } catch (...) {
+            w.failed = std::current_exception();
         }
-        for (std::thread& th : pool) th.join();
-        if (failed) std::rethrow_exception(failed);
-        for (Job& j : jobs) plans[j.key] = j.plan;
-    }
+        w.done = true;
+    });
+}
+
+SmartPractice::~SmartPractice() {
+    w_->stop = true;
+    if (w_->runner.joinable()) w_->runner.join();
+}
+
+bool SmartPractice::done() const { return w_->done; }
+size_t SmartPractice::cars_learning() const { return w_->jobs.size(); }
+bool SmartPractice::same(const SmartPractice& o) const { return w_->key == o.w_->key; }
+
+float SmartPractice::progress() const {
+    if (w_->done || w_->jobs.empty()) return 1.0f;
+    float sum = 0;
+    for (const auto& j : w_->jobs) sum += j->share.load(std::memory_order_relaxed);
+    constexpr float kLine = 0.04f; // (the line's part)
+    return w_->line_found ? kLine + (1 - kLine) * sum / float(w_->jobs.size()) : 0.0f;
+}
+
+std::shared_ptr<const PaceShared> SmartPractice::finish() {
+    Work& w = *w_;
+    start();
+    if (w.runner.joinable()) w.runner.join();
+    if (w.failed) std::rethrow_exception(w.failed);
+    if (!w.out->path.ok()) return nullptr;
+    for (const auto& j : w.jobs) w.plans[j->key] = j->plan;
     {
+        Cache& c = cache();
         const std::lock_guard<std::mutex> lock(c.m);
-        if (c.course != course) c.course = course, c.path = out->path, c.plans.clear();
-        for (const auto& [k, p] : plans) c.plans[k] = p;
+        if (c.course != w.course) c.course = w.course, c.path = w.out->path, c.plans.clear();
+        for (const auto& [k, p] : w.plans) c.plans[k] = p;
     }
     // Each car's plan at the level's share of its limit.
-    const int share = pace_level_share(out->level);
+    const int share = pace_level_share(w.out->level);
     std::map<const PaceProfile*, std::shared_ptr<const PaceProfile>> eased;
-    for (size_t i = 0; i < s.cars.size(); ++i) {
-        const std::shared_ptr<const PaceProfile>& limit = plans[keys[i]];
+    for (size_t i = 0; i < w.cars.size(); ++i) {
+        const std::shared_ptr<const PaceProfile>& limit = w.plans[w.keys[i]];
         if (!limit) continue;
         if (share == 1000) {
-            out->cars[s.cars[i]] = limit;
+            w.out->cars[w.cars[i]] = limit;
             continue;
         }
         auto& e = eased[limit.get()];
@@ -311,12 +484,18 @@ std::shared_ptr<const PaceShared> smart_plans(const SmartSetup& s) {
             const F f = gt3r::ee::int_to_f(share) / F(1000.0f);
             for (F& v : p.scale) v = v * f;
             p.brake_scale = p.brake_scale * f;
-            pace_speeds(out->path, p, s.race->record(s.cars[i]).p.top_speed);
+            pace_speeds(w.out->path, p, w.tops[i]);
             e = std::make_shared<const PaceProfile>(std::move(p));
         }
-        out->cars[s.cars[i]] = e;
+        w.out->cars[w.cars[i]] = e;
     }
-    return out;
+    return w.out;
+}
+
+std::shared_ptr<const PaceShared> smart_plans(const SmartSetup& s) {
+    SmartPractice p(s);
+    p.start();
+    return p.finish();
 }
 
 } // namespace gt4r::sim::ai

@@ -23,12 +23,28 @@ WheelSettings WheelSettings::load(const gt3r::IniDocument& ini) {
     if (const auto v = ini.get("wheel", "kind")) w.wheel = *v == "driving_force" || *v == "gt_force" ? 2 : 3;
     if (const auto v = ini.get("wheel", "rotation"))
         if (const float r = float(std::atof(v->c_str())); r > 0) w.rotation = std::clamp(r, 90.0f, 1440.0f);
+    for (size_t i = 0; i < w.stick.size(); ++i) {
+        const std::string player = "player" + std::to_string(i + 1);
+        StickWheelSettings& s = w.stick[i];
+        if (const auto v = ini.get(player, "stick_wheel")) s.on = *v == "on";
+        if (const auto v = ini.get(player, "stick_wheel_sensitivity"))
+            if (const float x = float(std::atof(v->c_str())); x > 0) s.sensitivity = std::clamp(x, s.kSensitivityMin, s.kSensitivityMax);
+        if (const auto v = ini.get(player, "stick_wheel_speed"))
+            if (const float x = float(std::atof(v->c_str())); x > 0) s.speed = std::clamp(x, s.kSpeedMin, s.kSpeedMax);
+    }
     return w;
 }
 
 void WheelSettings::save(gt3r::IniDocument& ini) const {
     ini.set("wheel", "kind", wheel == 2 ? "driving_force" : "driving_force_pro");
     ini.set("wheel", "rotation", std::to_string(int(std::lround(rotation))));
+    for (size_t i = 0; i < stick.size(); ++i) {
+        const std::string player = "player" + std::to_string(i + 1);
+        const int hundredths = int(std::lround(stick[i].sensitivity * 100));
+        ini.set(player, "stick_wheel", stick[i].on ? "on" : "off");
+        ini.set(player, "stick_wheel_sensitivity", std::to_string(hundredths / 100) + "." + std::to_string(hundredths / 10 % 10) + std::to_string(hundredths % 10));
+        ini.set(player, "stick_wheel_speed", std::to_string(int(std::lround(stick[i].speed))));
+    }
 }
 
 std::string engine_word(std::string_view word) { return word == "original" ? "gt3" : std::string(word); }
@@ -374,6 +390,31 @@ RaceInput read_player(const gt3r::InputManager& input, int player, const WheelSe
     if (nitrous) press(in, ButtonAction::Special);
     if (mode == Mode::DriveNoDirections && (in.frame.flags & 1) == 0) in.frame.steer = 0;
     return finish(in);
+}
+
+RaceInput StickWheel::turn(RaceInput in, const StickWheelSettings& s, float dt) {
+    if (!s.on) {
+        angle_ = 0;
+        return in;
+    }
+    sim::rules::PadFrame& f = in.frame;
+    // (the frame's steering is + left; a direction button's is its sign alone)
+    const float asked = f.flags & 1 ? -float(f.steer) / 4096.0f : f.steer > 0 ? -1.0f : f.steer < 0 ? 1.0f : 0.0f;
+    const float aim = std::clamp(asked * s.sensitivity, -1.0f, 1.0f) * kLock;
+    const float step = s.speed * std::clamp(dt, 0.0f, 0.1f);
+    angle_ += std::clamp(aim - angle_, -step, step);
+    f.kind = 4, f.flags |= 1;
+    f.steer = s16(-std::lround(angle_ / kLock * 4096.0f));
+    return in;
+}
+
+RaceInput read_player(const gt3r::InputManager& input, int player, const WheelSettings& wheel, StickWheel& stick, float dt, Mode mode) {
+    RaceInput in = read_player(input, player, wheel, mode);
+    if (mode == Mode::Watch || input.wheel_steering(player)) {
+        stick.reset();
+        return in;
+    }
+    return stick.turn(in, wheel.stick[size_t(player) < wheel.stick.size() ? size_t(player) : 0], dt);
 }
 
 } // namespace gt4r::input

@@ -5,6 +5,7 @@
 #include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/specdb.h"
 #include "gt4r/sim/equipment.h"
+#include "gt4r/sim/ground.h"
 #include "vfs/vfs.h"
 
 #include <algorithm>
@@ -134,6 +135,16 @@ gt3r::sound::EngineBank parse_engine_bank(ByteSpan d) {
     return b;
 }
 
+std::shared_ptr<const gt3r::sound::EngineBank> read_mod_bank(const std::string& path) {
+    try {
+        const std::optional<Bytes> file = gt3r::read_host_file(path);
+        if (file && file->size() <= kMaxModSoundBytes) return std::make_shared<const gt3r::sound::EngineBank>(parse_engine_bank(*file));
+    } catch (const std::exception& e) {
+        LOG_WARN("%s: %s", path.c_str(), e.what());
+    }
+    return {};
+}
+
 // --- the mix ----------------------------------------------------------------------------
 
 namespace {
@@ -163,19 +174,7 @@ bool tarmac(int surface) { return surface == 0 || (surface >= 7 && surface <= 9)
 
 } // namespace
 
-int sound_surface(u8 material, u8 flags) {
-    if (!(flags & 2)) return material;
-    switch (material) {
-    case 0:
-    case 7: return 20;
-    case 1:
-    case 10:
-    case 11:
-    case 12: return 21;
-    case 9: return 22;
-    default: return material;
-    }
-}
+int sound_surface(u8 material, u8 flags) { return sim::surface_index(material, flags); }
 
 SoundView sound_view(SoundListener::Kind kind, bool target) {
     switch (kind) {

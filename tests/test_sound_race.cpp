@@ -50,11 +50,12 @@ double rms(const std::vector<s16>& pcm, size_t from, size_t frames) {
 // The race's tables of a disc's program, Spec II's by its own rules.
 audio::RaceSoundTables tables_of(Disc& disc) { return audio::RaceSoundTables::from_program(disc.program_image()->program, disc.info().specii); }
 
-// The Gran Turismo 4 disc of GT4R_DISC whose program's tables are mapped (sessions); null without one.
-Disc* full_disc() {
+// The last disc of reference_discs() of `game` (holding `path` when one is given); null without one.
+Disc* last_disc(Game game, const char* path = nullptr) {
+    Disc* disc = nullptr;
     for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && sim::Program::load(*d).known()) return d;
-    return nullptr;
+        if (d->info().game == game && (!path || d->volume().find(path))) disc = d;
+    return disc;
 }
 
 std::shared_ptr<const course::Runway> open_road(Disc& disc, const std::string& name, Bytes& data, course::CourseFile& file) {
@@ -91,12 +92,12 @@ TEST(sound_race_playlist) {
     empty.resume(3);
     CHECK(empty.next() == -1);
     // The program's random numbers: 2^31 is 0.5, 2^30 a quarter, and the state steps by 17 s + 17.
-    CHECK(audio::RacePlaylist::random_float(0x80000000u) == 0.5f && audio::RacePlaylist::random_float(0x40000000u) == 0.25f);
-    u32 state = 1;
-    const u32 r = audio::RacePlaylist::random_step(state);
-    CHECK(state == 34 && r == (34u ^ (34u << 16)));
+    CHECK(ProgramRandom::float_bits(0x80000000u) == 0x3F000000u && ProgramRandom::float_bits(0x40000000u) == 0x3E800000u);
+    ProgramRandom random{1};
+    const u32 r = random.step();
+    CHECK(random.s == 34 && r == (34u ^ (34u << 16)));
     for (int i = 0; i < 1000; ++i) {
-        const float f = audio::RacePlaylist::random_float(audio::RacePlaylist::random_step(state));
+        const float f = random.next01();
         CHECK(f >= 0.0f && f < 1.0f);
     }
     // Shuffled: each of the enabled rows has one place of 0..n-1, and the same seed the same order.
@@ -243,6 +244,31 @@ TEST(sound_race_views) {
     CHECK(audio::sound_view(K::Chase, true) == audio::SoundView::ChaseTarget);
     CHECK(audio::sound_view(K::Chase, false) == audio::SoundView::ChaseOther);
     CHECK(audio::sound_view(K::Other, true) == audio::SoundView::Other);
+}
+
+// An event preview runs the field live, but uses the replay cameras and levels without calling replay().
+TEST(sound_race_preview_camera) {
+    gt3r::Vfs vfs(nullptr);
+    audio::OfflineSound out(false);
+    audio::RaceSound sound(vfs, out.mixer(), out.driver(), nullptr, audio::RaceSoundTables::flat());
+    audio::RaceSoundOptions options;
+    options.effects = 64, options.replay_effects = 128;
+    options.music_on = options.replay_music_on = false;
+    sound.set_options(options);
+    const auto steps = [&](bool trackside, int n) {
+        for (int i = 0; i < n; ++i) {
+            sound.set_replay_shot(trackside);
+            sound.update(std::span<const audio::CarSoundState>{}, audio::SoundListener{}, -1);
+        }
+        return sound.master();
+    };
+    sound.begin_run(audio::RaceMusic::Race, -1, true);
+    CHECK(near(steps(true, 600), 0.45, 0.001));
+    CHECK(near(steps(false, 60), 1 - 0.55 * std::pow(59.0 / 60.0, 60), 0.001));
+    CHECK(near(steps(false, 540), 1, 0.001));
+    CHECK(near(steps(true, 600), 0.45, 0.001));
+    sound.begin_run(audio::RaceMusic::Race, -1);
+    CHECK(near(steps(false, 18), 0.5, 0.001));
 }
 
 // The course's ambience on made-up emitters.
@@ -403,7 +429,7 @@ TEST(sound_race_tables_on_disc) {
 // every step with a wall contact records the strongest contact's |j| / 50,000 (kind 0), never more
 // than twice the step's summed strength the seam gives (the two are equal for one contact).
 TEST(sound_race_contact_recorder_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     const std::string cars[] = {"nsx_r_02"};
     int steps = 0, single = 0, stronger = 0, silent = 0;
@@ -437,7 +463,7 @@ TEST(sound_race_contact_recorder_on_disc) {
 // the throttle; the sound plays those bytes, and its own rule gives the same from the load it is handed. The wind and the
 // cabin take the body's drag coefficient alone.
 TEST(sound_race_boosted_levels_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     const std::string cars[] = {"r390_race_98"};
     const std::unique_ptr<sim::Session> s = sim::Session::open(*disc, "tsukuba", cars);
@@ -523,9 +549,7 @@ TEST(sound_race_car_mix_on_disc) {
 // moments (engine / exhaust levels 11 / 12, the new game's options, stereo) were 2146 / 5073 and
 // 4651 / 5464 of 16383 on each side.
 TEST(sound_race_engine_against_original) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("sound/engine/37701")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "sound/engine/37701");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     auto library = std::make_shared<audio::SoundLibrary>(vfs);
@@ -570,9 +594,7 @@ TEST(sound_race_engine_against_original) {
 // the camera with its left side inverted): with the mixer's option on, the sides of an in-car
 // rendering correlate far less than without it, and the chase view's (the car ahead) not at all less.
 TEST(sound_race_surround_cue_on_disc) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("sound/engine/37701")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "sound/engine/37701");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     auto library = std::make_shared<audio::SoundLibrary>(vfs);
@@ -603,9 +625,7 @@ TEST(sound_race_surround_cue_on_disc) {
 // The gearbox's whine: a car whose gearbox is not the road one (its GEAR row's byte +0x22, the
 // gearbox's grade: 1 close, 2 super close, 3 racing) whines with the clutch in and torque through it.
 TEST(sound_race_gear_whine_on_disc) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("sound/engine/37701")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "sound/engine/37701");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     CHECK(!audio::car_sound_files(vfs, "ka_01").whine && audio::car_sound_files(vfs, "impreza_wrc_03").whine);
@@ -635,7 +655,7 @@ TEST(sound_race_gear_whine_on_disc) {
 // DN-X, 0x356D88) by the front wheels' speed and the motors' output; a one-speed box (the Prius,
 // 0x369510) only while braking with the clutch asked for, by the driven wheels' speed and brakes.
 TEST(sound_race_motor_and_one_speed_whine_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     {
         const std::string cars[] = {"acura_dnx_02"};
@@ -678,7 +698,7 @@ TEST(sound_race_motor_and_one_speed_whine_on_disc) {
 // The Nike One's heartbeat (category 3): 0.8 beats a second standing, faster with the speed (2.2 more
 // at 240 km/h), heard from its own in-car view only; other cars have none.
 TEST(sound_race_heartbeat_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     auto mix = std::make_shared<audio::RaceMix>();
@@ -709,7 +729,7 @@ TEST(sound_race_heartbeat_on_disc) {
 
 // The pit stop's sounds are the index's effects of bank 3, played at the race's master level.
 TEST(sound_race_pit_effects_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     auto library = std::make_shared<audio::SoundLibrary>(vfs);
@@ -760,7 +780,7 @@ TEST(sound_race_pit_effects_on_disc) {
 // The run's replay is heard from the sound inputs the session gave each step (the engine's torques, the wheels,
 // the contacts), not from estimates out of the cars' states.
 TEST(sound_race_replay_from_recording_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     const std::string labels[] = {"nsx_r_02"};
     const std::unique_ptr<sim::Session> session = sim::Session::open(*disc, "tsukuba", labels);
@@ -798,7 +818,7 @@ TEST(sound_race_replay_from_recording_on_disc) {
 // A race: a session on Tsukuba with its course sound, the count's beeps at 3, 2 and 1 seconds,
 // the start, then the cars driving.
 TEST(sound_race_session_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     const std::string labels[] = {"nsx_r_02", "civic_r_01"};
     const std::unique_ptr<sim::Session> session = sim::Session::open(*disc, "tsukuba", labels);
@@ -884,7 +904,7 @@ TEST(sound_race_session_on_disc) {
 // A split screen's two cameras: each player's car is heard by his own half's camera, so the second player's engine sounds as
 // near as the first's however far apart they are, and the course's sound is the greatest of both places'.
 TEST(sound_race_two_cameras_on_disc) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     Bytes data;
     course::CourseFile file;
@@ -925,9 +945,7 @@ TEST(sound_race_two_cameras_on_disc) {
 // start's sound when the player's car reaches the line; the play list's pieces in turn; the replay
 // plays the race's first piece again at the replay's levels.
 TEST(sound_race_rolling_start_and_replay) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("bgm/us/ads.inf")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "bgm/us/ads.inf");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -994,9 +1012,7 @@ TEST(sound_race_rolling_start_and_replay) {
 // start's sound, then the race's first piece from the step the run started, at the replay's level; the finish's jingle at the
 // player's finish.
 TEST(sound_race_standing_start_replay) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("bgm/us/ads.inf")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "bgm/us/ads.inf");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1038,9 +1054,7 @@ TEST(sound_race_standing_start_replay) {
 // (the race's music at 0 does not silence it), its first piece chosen at once for the caption, played at the start after
 // the jingle and the count.
 TEST(sound_race_recorded_race_as_replay) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("bgm/us/ads.inf")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "bgm/us/ads.inf");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1071,9 +1085,7 @@ TEST(sound_race_recorded_race_as_replay) {
 // License & coffee-break demonstrations run in mode 2 (replay): start/finish jingles follow replay_bgm (not race_bgm),
 // no racing music starts after the countdown, and finish() plays license_gold / coffee_goal.
 TEST(sound_race_license_demo_as_replay) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("bgm/us/ads.inf")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "bgm/us/ads.inf");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1112,7 +1124,7 @@ TEST(sound_race_license_demo_as_replay) {
 // The afterfire by the program's rule: at the shift's end at full throttle, with the car's chance
 // (a certain one fires every time, none never), once per rise.
 TEST(sound_race_afterfire_rule) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1147,7 +1159,7 @@ TEST(sound_race_afterfire_rule) {
 
 // The free run's duck: to 0.2 over a second, back over a second.
 TEST(sound_race_free_run_duck) {
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1172,9 +1184,7 @@ TEST(sound_race_free_run_duck) {
 // Prologue's master: the effects option's flag only (1 with the option on, whatever its level), its
 // two parts 1.0 in the original's saved states of a race and the pre-race page.
 TEST(sound_race_prologue_master) {
-    Disc* disc = nullptr;
-    for (const std::unique_ptr<Disc>& d : test::discs())
-        if (d->info().game == Game::Prologue) disc = d.get();
+    Disc* disc = last_disc(Game::Prologue);
     if (!disc) SKIP("needs the Prologue disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1205,9 +1215,7 @@ TEST(sound_race_prologue_master) {
 // Prologue's own in-car view: every sound of the car at the camera, so the exhaust is not behind it (no inverted side), and
 // the players' inputs of its saved state of a race (the 240ZG at 5,217 rpm, both levels 15).
 TEST(sound_race_prologue_in_car) {
-    Disc* disc = nullptr;
-    for (const std::unique_ptr<Disc>& d : test::discs())
-        if (d->info().game == Game::Prologue) disc = d.get();
+    Disc* disc = last_disc(Game::Prologue);
     if (!disc) SKIP("needs the Prologue disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1235,9 +1243,7 @@ TEST(sound_race_prologue_in_car) {
 // Prologue's whine (0x3B8E88): the clutch's torque, the gear's ratio against the first's and the driven axles' speed by
 // the layout (0x3B99B8) from its own record (the shared engine's): the 240ZG drives the rear axle.
 TEST(sound_race_prologue_whine_inputs) {
-    Disc* disc = nullptr;
-    for (const std::unique_ptr<Disc>& d : test::discs())
-        if (d->info().game == Game::Prologue) disc = d.get();
+    Disc* disc = last_disc(Game::Prologue);
     if (!disc) SKIP("needs the Prologue disc (GT4R_DISC)");
     const std::string cars[] = {"fairlady_240zg_71"};
     const std::unique_ptr<sim::Session> s = sim::Session::open(*disc, "tsukuba", cars);
@@ -1260,9 +1266,7 @@ TEST(sound_race_prologue_whine_inputs) {
 
 // Prologue's ambience: its crowds are the fourth list (Citta di Aria's one emitter), heard on its disc.
 TEST(sound_race_prologue_crowds) {
-    Disc* disc = nullptr;
-    for (const std::unique_ptr<Disc>& d : test::discs())
-        if (d->info().game == Game::Prologue) disc = d.get();
+    Disc* disc = last_disc(Game::Prologue);
     if (!disc) SKIP("needs the Prologue disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1302,7 +1306,7 @@ TEST(sound_race_music_by_kind) {
     CHECK(audio::race_music("license_race", "l0b0001", false) == audio::RaceMusic::License);
     CHECK(audio::race_music("championship", "x", false) == audio::RaceMusic::Championship && audio::race_music("championship", "x", true) == audio::RaceMusic::Last);
     CHECK(audio::race_music("single_race", "", false) == audio::RaceMusic::Race && audio::race_music("", "", false) == audio::RaceMusic::Race);
-    Disc* disc = full_disc();
+    Disc* disc = test::known_gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     audio::OfflineSound s(false);
@@ -1371,9 +1375,7 @@ TEST(sound_race_bspec_chime) {
 }
 
 TEST(sound_race_bspec_effects_on_disc) {
-    Disc* disc = nullptr;
-    for (Disc* d : test::reference_discs())
-        if (d->info().game == Game::GT4 && d->volume().find("sound/gt4count.ins")) disc = d;
+    Disc* disc = last_disc(Game::GT4, "sound/gt4count.ins");
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
     gt3r::Vfs vfs(&disc->volume());
     for (const char* name : {"chime", "ok", "cursor", "disable"}) {

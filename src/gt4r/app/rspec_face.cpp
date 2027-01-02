@@ -11,6 +11,7 @@
 #include "base/log.h"
 #include "vfs/vfs.h"
 
+#include <cctype>
 #include <algorithm>
 #include <cstdlib>
 #include <utility>
@@ -110,7 +111,7 @@ void RspecFace::update(App& app, double dt, LobbyView view, bool keys) {
         // (something else was on the screen meanwhile, a race or the game's menus: this page at once, not after the one left here)
         const bool back = SDL_GetTicks() - updated_ > 400;
         updated_ = SDL_GetTicks();
-        view.number["cut"] = back;
+        view.number["cut"] = back || view.number["cut"];
         page_.show(std::move(view));
         if (back) steps(app, 4, false);
         else if (keys) {
@@ -212,6 +213,17 @@ void RspecFace::check(App& app) {
     pages_on = false;
 }
 
+void short_hints(PageRows& rows) {
+    for (PageRow& r : rows.rows) {
+        if (!r.press || r.press_hint.size() <= 8) continue;
+        if (r.help.empty()) {
+            r.help = r.press_hint + ".";
+            r.help[0] = char(std::toupper(static_cast<unsigned char>(r.help[0])));
+        }
+        r.press_hint = "open";
+    }
+}
+
 // ---- a screen's page ----
 
 bool NativePage::on() { return pages_on; }
@@ -246,7 +258,7 @@ LobbyRow native_row(const PageRow& r) {
     o.arrows = bool(r.change), o.opens = bool(r.press), o.mark = bool(r.other);
     o.part = int(std::clamp(r.fraction, 0.0f, 1.0f) * 1000.0f + 0.5f);
     if (r.color >= 0) o.color = r.color, o.extra = "swatch";
-    if (r.change) o.choices = r.options, o.choice = r.options.empty() ? -1 : int(r.option);
+    if (r.change) o.choices = r.options, o.choice = r.options.empty() ? -1 : int(r.current);
     // The line of help: what is said of it, or all of a text its row may have cut.
     if (!r.help.empty()) o.note = r.help;
     else if (r.kind == Kind::Info) o.note = r.value.empty() ? r.label : r.label.empty() ? r.value : r.label + ": " + r.value;
@@ -283,7 +295,18 @@ NativePage::Did NativePage::update(App& app, double dt, const Look& look, PageRo
         if (to < 0) to = find([&](int i) { return !heading(i); });
         at = to;
     }
-    if (another || at != focus_) focus_ = at, ++moved_;
+    // Beside a side window a value's box is as wide as the value it was made for, and a longer one
+    // would end in dots: the rows are made again for it.
+    std::vector<size_t> lengths;
+    bool longer = false;
+    if (look.aside.shown)
+        for (const PageRow& r : rows) {
+            lengths.push_back(r.kind == PageRow::Kind::Action || r.kind == PageRow::Kind::Info ? r.value.size() : 0);
+            longer |= lengths.size() <= lengths_.size() && lengths.back() > lengths_[lengths.size() - 1];
+        }
+    lengths_ = std::move(lengths);
+    if (longer && !another) ++page_;
+    if (another || longer || at != focus_) focus_ = at, ++moved_;
 
     LobbyView v;
     v.text["page"] = "rows", v.text["place"] = look.place;
@@ -292,11 +315,11 @@ NativePage::Did NativePage::update(App& app, double dt, const Look& look, PageRo
     v.text["typing"] = look.typing, v.text["typed"] = look.typed;
     v.text["work"] = look.work, v.text["work_title"] = look.work_title, v.text["work_hint"] = look.work_hint, v.number["work_part"] = int(std::clamp(look.work_part, 0.0f, 1.0f) * 1000.0f);
     v.number["page_serial"] = page_, v.number["focus_serial"] = moved_, v.number["focus"] = at, v.number["tab"] = look.tab;
-    paint_ = look.paint;
+    paint_ = look.paint, v.number["cut"] = look.cut;
     v.text["car"] = look.car, v.number["graph"] = look.graph, v.number["aside"] = !look.aside.shown ? 0 : look.aside.over ? 2 : 1;
     if (look.aside.shown) {
-        v.text["aside_name"] = look.aside.name;
-        for (size_t i = 0; i < 4; ++i) v.text["aside_line" + std::to_string(i)] = i < look.aside.lines.size() ? look.aside.lines[i] : std::string();
+        v.text["aside_name"] = look.aside.name, v.number["aside_words"] = look.aside.words;
+        for (size_t i = 0; i < size_t(rspec::kAsideLines); ++i) v.text["aside_line" + std::to_string(i)] = i < look.aside.lines.size() ? look.aside.lines[i] : std::string();
         v.number["bars"] = std::any_of(look.aside.bars.begin(), look.aside.bars.end(), [](float b) { return b >= 0; });
         for (size_t i = 0; i < 4; ++i) v.number["bar" + std::to_string(i)] = int(std::clamp(look.aside.bars[i], 0.0f, 1.0f) * 100.0f + 0.5f);
     }

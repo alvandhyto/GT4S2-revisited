@@ -51,7 +51,7 @@ std::vector<GarageChoice> garage_choices(Runtime& rt) {
         c.choice.label = car->label, c.choice.garage = true;
         std::copy_n(rec.active(), c.choice.equipment.bytes.size(), c.choice.equipment.bytes.begin());
         std::copy_n(rec.bytes.begin() + 0x498, c.choice.condition.size(), c.choice.condition.begin());
-        c.choice.paint = u8(std::max<int>(0, gt3r::s8(rec.active()[0x18])));
+        c.choice.paint = u8(std::max(0, car->paint_choice())); // (the livery it wears among the car's paints: app/online_liveries.cpp)
         driving_aids(g, c.choice);
         out.push_back(std::move(c));
     }

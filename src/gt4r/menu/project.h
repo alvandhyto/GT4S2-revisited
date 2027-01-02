@@ -47,9 +47,9 @@ public:
 
     // A widget's text for a key: the page's own ("BootProject::LanguageRoot"), else the key.
     std::string translate(const std::string& page, const std::string& key) const;
-    // A page's picture by the name a widget gives ("image/boot/lang_bg_4.png"); null when the
-    // page's pack has none. Decoded once. `plain`: with its alpha as it is stored, else as a picture face draws it, which in
-    // Prologue is another scale (face_alpha).
+    // A page's picture by the name a widget gives ("image/boot/lang_bg_4.png"): the page's pack's, else one the scripts
+    // loaded (load_pack); null when none has it. Decoded once. `plain`: with its alpha as it is stored, else as a picture
+    // face draws it, which in Prologue is another scale (face_alpha).
     const gt3r::Tex1::Image* image(const std::string& page, const std::string& path, bool plain = false);
     // A picture of the app's own under a name no pack has, for every page.
     void add_image(const std::string& path, gt3r::Tex1::Image picture) { own_[path] = std::make_unique<gt3r::Tex1::Image>(std::move(picture)); }

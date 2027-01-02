@@ -55,7 +55,9 @@ effect pictures and meshes from slots 37-40; it never opens `race/flare.bin`, `g
 ## The course as a .glb
 
 Code: `course_glb.*`, `gt4tool course-glb <disc> <course> <out.glb> [nomodels] [notextures]` and
-`gt4tool course-import <course.glb> <out>`. A course file goes into one .glb and comes back from it byte for byte
+`gt4tool course-import <course.glb> <out> [--open]` (`--open`, or a recipe's `[course] open = yes`: ours, an open road,
+its distances 0 at the first checkpoint line and the road's length at the last, with no stretch from the last back to the
+first and the drivers' line not closed). A course file goes into one .glb and comes back from it byte for byte
 (test `disc_course_glb_round_trip`: every course of the US, Japanese and Prologue discs):
 
 - **The sections** as they are, in the extras of the root node "course data" (the shared engine's carried data,

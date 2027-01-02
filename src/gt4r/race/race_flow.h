@@ -6,6 +6,7 @@
 // docs/formats/race_flow.md.
 
 #include "gt4r/base/types.h"
+#include "game/data/event_rules.h"
 #include "gt4r/race/simulation.h"
 #include "gt4r/sim/step_rate.h"
 
@@ -13,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gt4r::sim::suspend {
@@ -75,7 +77,19 @@ struct FlowSetup {
     // ended at the goal (vf23 0x3F6C30 → 0x358000, as a license test of kind 2): its time the car's best (what 0x35E3F0 reads
     // back, vf34 and the sequence 0x115A90).
     int machine_test = 0;
+    // A point-to-point race (ours): one run from `run_start` to `run_finish`, distances along the course in metres (-1: not
+    // one). A finish at or before the start is reached over the line. It has no laps: each car ends where its own distance
+    // from the start passes the run's length, and its time counts from the race's start.
+    float run_start = -1, run_finish = -1;
+    bool point_to_point() const { return run_start >= 0 && run_finish >= 0 && lap_length > 0; }
+    float run_length() const;
 };
+
+// A point-to-point race's length, over the line when its finish is not after its start.
+constexpr float run_length(float start, float finish, float lap_length) { return finish > start ? finish - start : finish - start + lap_length; }
+inline float FlowSetup::run_length() const { return race::run_length(run_start, run_finish, lap_length); }
+// How far a car at `v` along the course stands from a run's start: metres, below 0 behind it, within half a lap each way.
+float run_offset(float v, float start, float lap_length);
 
 // A championship's Free Qualify (0x119310): the grid by the practice's best laps (0x3EE808): each entry's place the count of
 // entries with a strictly better time (ms; -1 none, as the program's 0x157529FF, behind every time), ties to the earlier
@@ -103,6 +117,20 @@ constexpr s64 clock_ms(s64 units) { return units / 3; }
 // Returns each entry's place (0 the front).
 std::vector<int> grid_places(size_t entries, size_t player);
 
+// The HUD's decimal place (clamped to 1 .. kMaxRaceCars).
+std::string place_text(int place);
+// Leave room for the title and the button prompt on the 360-unit race screen.
+constexpr size_t kResultsPerPage = 16;
+// The results movie's pages whose rows come in and wait for the button, by its root's frames (from 0; docs/formats/strobe.md "The
+// results movie"): they come from `rows` and it stops at `wait`. A race's, then a championship's times and its Point Ranking.
+// (Between those two, Drivers Point keeps the times' rows, and the ranking without this race goes by itself.)
+struct ResultPage {
+    int rows, wait;
+};
+constexpr ResultPage kResultPages[] = {{1, 20}, {32, 51}, {112, 131}};
+// A page of the plain results list: half-open row range, clamped to the last page.
+std::pair<size_t, size_t> results_page_range(size_t rows, size_t page, size_t per_page = kResultsPerPage);
+
 // The hold's length in steps for a start type (0 for none).
 int start_hold_steps(StartType type, int given_seconds, int steps_a_second = 60);
 
@@ -128,6 +156,8 @@ public:
         s64 last_lap_ms = -1, best_lap_ms = -1;
         float prev_v = 0;
         bool has_v = false;
+        float run = 0;          // a point-to-point race: metres from its start, below 0 behind it
+        std::optional<gt3r::rules::Steward> steward; // only offline mod events
     };
     // What a step brought.
     struct Events {
@@ -162,7 +192,7 @@ public:
     int hold_total() const { return hold_total_; }
     // A run taken up at a moment of it (a free run's recording, at its lap's line): the car's crossings, where its times count from
     // (F + 0x614, ms) and the race's clock; no hold.
-    void resume(size_t car, int crossings, s64 base_ms, s64 clock, float v);
+    void resume(size_t car, int crossings, s64 base_ms, s64 clock, float v, u8 back = 0);
     // A race in progress taken up by somebody who watches it: the race's clock (below 0: that much of the start's hold is left),
     // then each car as its place becomes known, `v` its distance along the lap; it is taken again when a line was missed.
     void enter(s64 clock);
@@ -196,6 +226,10 @@ public:
     // A car's finish as its own machine has it (an online race): its time, now or when it is seen to finish here, and its best
     // lap (ms; -1 none). The finished cars' order follows their times then.
     void claim_finish(size_t car, s64 units, s64 best_ms);
+    struct Condition { int services = 0; bool off = false; };
+    // Account for service and incidents after the native step, once per car and crossing.
+    void apply_event(const gt3r::rules::Book& book, std::span<const CarState> cars, std::span<const Condition> conditions);
+
     // The player's start signal before the line (a free run's hand-over: event 4 from DynamicsConductorFreeRun::vf14): the next
     // step's Events::start.
     void signal_start() { signal_start_ = true; }
@@ -219,6 +253,7 @@ private:
     float progress(size_t i, const CarState& c) const;
     void sort_order(std::span<const CarState> cars);
     void cross(size_t i, float was, float now, Events& ev);
+    void cross_run(size_t i, float was, float now, Events& ev);
     void start_car(size_t i, s64 t, Events& ev);
     void end_car(size_t i, s64 at, Events& ev);
 
@@ -264,6 +299,8 @@ public:
     void begin(size_t cars, size_t player, Words words = {}, bool time_limit = false);
     // The race's words, also once the rows are made: the running cars' rows take the new running word.
     void set_words(Words words);
+    // Refresh all finishers when time penalties may reorder earlier arrivals.
+    void reclassify(const RaceFlow& flow);
     // The cars that finished in a step, in that order (RaceFlow::Events::finished).
     void finished(const RaceFlow& flow, std::span<const size_t> cars);
     // While the page is up: the running cars' rows from the race's order now.
@@ -358,9 +395,11 @@ struct CountdownMessage {
     bool start = false; // START (the race text's RaceStart)
     int seconds = 0;    // else the digits: whole seconds left (0: nothing shown)
     int steps = 0;      // steps since the message came up
-    float hold = 0;     // seconds shown in full, then
-    float fade = 0;     // seconds of its fade out (0: gone at once)
+    float opacity = 0;  // the message's duration includes its fade
 };
+// The pit exit uses the same START as a release from the grid.
+float start_message_opacity(int steps, int steps_a_second = 60);
+float finish_message_opacity(int steps, int steps_a_second = 60);
 CountdownMessage countdown_message(int left, int total, bool display_full, int steps_since_start, bool start_signal, int steps_a_second = 60);
 
 } // namespace gt4r::race

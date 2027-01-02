@@ -21,14 +21,7 @@ namespace render = gt3r::render;
 
 namespace menu_draw5_test {
 
-bool throws(const std::function<void()>& f) {
-    try {
-        f();
-    } catch (const FormatError&) {
-        return true;
-    }
-    return false;
-}
+using test::throws;
 
 void put16(Bytes& b, u32 v) { b.push_back(u8(v)), b.push_back(u8(v >> 8)); }
 void putf(Bytes& b, float f) {
@@ -79,7 +72,7 @@ TEST(menu_model_motion_clock) {
     CHECK(c.steps(1000) == 30);
 }
 
-std::optional<Bytes> gtauto_entry(Disc& d, const char* name) {
+static std::optional<Bytes> gtauto_entry(Disc& d, const char* name) {
     const gt3r::Volume::Entry* e = d.volume().find("projects/gtmode/US/GTAutoRoot.gpb");
     if (!e) return std::nullopt;
     static Bytes file;
@@ -161,6 +154,27 @@ TEST(disc_gtauto_mechanic_skinned_and_walking) {
         std::printf("  t %.0f: pelvis %.2f %.2f %.2f, height %.3f..%.3f\n", double(t), double(hip.x), double(hip.y), double(hip.z), double(plo), double(phi));
         CHECK(plo > -0.05f && plo < 0.1f && phi > 1.6f && phi < 1.9f);
     }
+}
+
+// `body(hn, spacing)` with the system font's hn_14 and its spacing, from the last Gran Turismo 4 reference disc (skipped without one).
+template <typename Body>
+void with_hn_14(const Body& body) {
+    Disc* gt4 = nullptr;
+    for (const auto& disc : test::reference_discs())
+        if (disc->info().game == Game::GT4) gt4 = disc;
+    if (!gt4) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    gt3r::Vfs vfs(&gt4->volume());
+    const std::optional<Bytes> fnt = vfs.read("font/system.fnt");
+    CHECK(fnt.has_value());
+    if (!fnt) return;
+    const gt3r::text::FontFile fonts = menu::read_fonts(*fnt);
+    const std::map<std::string, menu::FontSpacing> spacing = menu::read_font_spacing(*fnt);
+    const gt3r::text::LatinFont* hn = nullptr;
+    for (const auto& f : fonts.fonts)
+        if (f.name == "hn_14") hn = &f;
+    CHECK(hn && spacing.count("hn_14"));
+    if (!hn || !spacing.count("hn_14")) return;
+    body(hn, spacing.at("hn_14"));
 }
 
 // An equalized line broken to fit ends a space short of the width, each space at most 2.5 spaces

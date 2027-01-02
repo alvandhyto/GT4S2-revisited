@@ -367,7 +367,7 @@ void RaceSound::start() {
 
 void RaceSound::begin_run(RaceMusic kind, int start, bool as_replay) {
     kind_ = kind;
-    started_ = racing_ = replay_ = false;
+    started_ = racing_ = replay_ = designer_shot_ = false;
     run_as_replay_ = as_replay, first_queued_ = false;
     first_song_ = {};
     start_step_ = replay_piece_step_ = SIZE_MAX;
@@ -410,7 +410,7 @@ void RaceSound::rolling() {
     racing_ = play_racing(); // (with the music off nothing plays and no next piece is asked for)
 }
 
-void RaceSound::duck() { fade(designer_shot_ && replay_ ? 0.45f : free_run_duck_ ? 0.2f : 1.0f, 1.0f); }
+void RaceSound::duck() { fade(designer_shot_ && replay_levels() ? 0.45f : free_run_duck_ ? 0.2f : 1.0f, 1.0f); }
 
 void RaceSound::set_free_run_duck(bool on) {
     if (on == free_run_duck_) return;
@@ -502,9 +502,9 @@ void RaceSound::stop() {
 
 void RaceSound::update(std::span<const CarSoundState> states, const SoundListener& camera, int target) {
     if (paused_) return;
-    // The master level. In a replay the duck is asked for every step (RaceBase virtual 75): the
+    // The master level. In replays and demonstrations the duck is asked for every step (RaceBase virtual 75): the
     // step toward it is worked out again from where the master is.
-    if (replay_) duck();
+    if (replay_levels()) duck();
     if (mix_->tables.prologue) fade_ = fade_target_ = 1.0f; // (Prologue's master has no fade and no duck: [0x50397C] is 1)
     fade_ = fade_ < fade_target_ ? std::min(fade_ + fade_step_, fade_target_) : std::max(fade_ - fade_step_, fade_target_);
     const float table = library_ ? library_->levels().level(int(options_.mode), sound::VolumeTable::Race) : 1.0f;
@@ -524,7 +524,24 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
         if (i > 0 && i <= more_cameras_.size()) cars_[i]->update(s, more_cameras_[i - 1], true);
         else cars_[i]->update(s, camera, int(i) == target);
         places.emplace_back(s.rank, s.course_distance);
+        if (sound_log_players()) {
+            const auto& e = cars_[i]->engine().input();
+            const auto& x = cars_[i]->exhaust().input();
+            const auto& w = cars_[i]->wind().input();
+            const float dx = s.position.x - camera.position.x, dy = s.position.y - camera.position.y, dz = s.position.z - camera.position.z;
+            const CarSound::Report& r = cars_[i]->report();
+            float wheel = 0;
+            int note = -1;
+            for (const auto& notes : r.wheel)
+                for (size_t n = 0; n < notes.size(); ++n)
+                    if (notes[n] > wheel) wheel = notes[n], note = int(n);
+            LOG_INFO("Sound players: %llu %zu %d %d %d %d %d %d %d %d %d %d %d %d %.2f turbine %.4f whine %.4f cabin %.4f wheel %.4f (%s) speed %.2f clutch %d ratio %.3f throttle %.3f", (unsigned long long)log_step_, i, e.rpm,
+                     e.left, e.right, e.doppler, x.rpm, x.left, x.right, x.doppler, w.rpm, w.left, w.right, w.doppler, double(std::sqrt(dx * dx + dy * dy + dz * dz)),
+                     double(r.turbine), double(r.whine), double(r.cabin), double(wheel), note < 0 ? "-" : CarSound::wheel_note_name(note), double(s.speed), s.clutch,
+                     double(s.gear_ratio), double(s.throttle));
+        }
     }
+    ++log_step_;
 
     // The course. The crowds' gates count the cars in the race's order (the program's list of the race's cars, sorted by
     // position: the first counts 1, each further 0.8 of the last); cars without a position stay in the grid's order.

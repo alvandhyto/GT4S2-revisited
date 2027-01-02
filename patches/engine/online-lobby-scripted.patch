@@ -1,10 +1,10 @@
 diff --git a/src/app/online_lobby.h b/src/app/online_lobby.h
-index dbd67d6..ae0a8ee 100644
+index 61996b6a..e9d7683d 100644
 --- a/src/app/online_lobby.h
 +++ b/src/app/online_lobby.h
-@@ -349,7 +349,7 @@ protected:
+@@ -345,7 +345,7 @@ protected:
+     std::string name_, address_, server_, code_;
      u16 port_ = net::kDefaultPort;
-     float drag_scroll_ = -1; // where a drag began (-1 none)
  
 -private:
 +    // ---- The pages' own parts, for a side that shows them another way (GT4 SpecII Revisited's menu pages).

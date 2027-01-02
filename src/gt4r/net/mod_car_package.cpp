@@ -2,6 +2,7 @@
 
 #include "gt4r/audio/mod_car_sound.h"
 #include "gt4r/formats/db/mod_cars.h"
+#include "gt4r/formats/model/dash_glb.h"
 
 #include "audio/music_file.h"
 #include "base/config.h"
@@ -9,6 +10,7 @@
 #include "formats/model/gltf.h"
 #include "formats/png_reader.h"
 #include "net/protocol.h"
+#include "race/custom_paints.h"
 
 #include <algorithm>
 #include <array>
@@ -33,8 +35,11 @@ std::string lower_ext(const std::string& p) {
     return e;
 }
 
-// The files of a car file a package carries, as written (paths from the mod's folder): its pictures, its bodies of its own
-// and its sounds.
+// A car file's pictures of its dash's digits.
+std::vector<std::string> dash_files(const db::ModCarDef& d) { return d.dash ? d.dash->pictures() : std::vector<std::string>{}; }
+
+// The files of a car file a package carries, as written (paths from the mod's folder): its pictures, its bodies of its own,
+// its sounds and its dash's digits.
 std::vector<std::string> named_files(const db::ModCarDef& d) {
     std::vector<std::string> out;
     for (const std::string* s : {&d.thumb, &d.picture, &d.logo, &d.tire, &d.tire_blur, &d.tire_front, &d.tire_rear, &d.tire_blur_front,
@@ -42,6 +47,8 @@ std::vector<std::string> named_files(const db::ModCarDef& d) {
         if (!s->empty() && std::find(out.begin(), out.end(), *s) == out.end()) out.push_back(*s);
     for (const std::string* s : d.sounds.files())
         if (std::find(out.begin(), out.end(), *s) == out.end()) out.push_back(*s);
+    for (const std::string& s : dash_files(d))
+        if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
     return out;
 }
 
@@ -142,6 +149,23 @@ std::optional<Bytes> build_package(db::SpecDb& db, const std::string& label, std
     const std::string car = "cars/" + label + ".ini";
     if (!package_file(car, ini->size(), label, error)) return std::nullopt;
     p.files.push_back({car, *ini});
+    // The receiver has its own mod.ini: this car's swatches of the pack's [chips] go into its car file, never the rest of it.
+    if (!d->chips.empty()) {
+        const std::optional<db::ModCarDef> original = definition(p, error);
+        if (!original) return std::nullopt;
+        std::string extra;
+        for (const auto& paint : d->paints) {
+            const auto it = d->chips.find(gt3r::to_lower(paint.first));
+            if (it == d->chips.end() || original->chips.contains(it->first)) continue;
+            if (extra.empty()) extra = "\n[chips]\n";
+            extra += paint.first + " = ";
+            for (size_t i = 0; i < 4 && it->second[i]; ++i) extra += (i ? ", " : "") + gt3r::race::rgb_text(it->second[i]);
+            extra += "\n";
+        }
+        Bytes& own = p.files.front().data;
+        if (!package_file(car, own.size() + extra.size(), label, error)) return std::nullopt;
+        own.insert(own.end(), extra.begin(), extra.end());
+    }
     for (const std::string& f : named_files(*d)) {
         if (!gt3r::game::safe_package_path(f)) {
             fail(error, "the file '" + f + "' is not one a package can hold");
@@ -162,6 +186,14 @@ std::optional<Bytes> build_package(db::SpecDb& db, const std::string& label, std
                 return std::nullopt;
             }
         }
+        if (const std::vector<std::string> digits = dash_files(*d); std::find(digits.begin(), digits.end(), f) != digits.end()) {
+            try {
+                dash::decode_picture(*data);
+            } catch (const std::exception& e) {
+                fail(error, f + " " + e.what());
+                return std::nullopt;
+            }
+        }
         if (bool bank = false; sound_file(*d, f, bank)) {
             try {
                 audio::check_mod_car_sound(*data, f, bank);
@@ -172,7 +204,7 @@ std::optional<Bytes> build_package(db::SpecDb& db, const std::string& label, std
         }
         p.files.push_back({f, std::move(*data)});
     }
-    Bytes blob = gt3r::game::serialize_mod_package(p);
+    Bytes blob = gt3r::game::serialize_mod_package(std::move(p));
     if (blob.size() > gt3r::game::kMaxPackageBytes) {
         fail(error, "the car's files are more than 80 MB");
         return std::nullopt;
@@ -182,8 +214,9 @@ std::optional<Bytes> build_package(db::SpecDb& db, const std::string& label, std
 
 std::optional<gt3r::game::ModPackage> parse_package(ByteSpan blob, std::string* error) {
     // GT3PKG1. GT4's six body keys, three dealer pictures, six tire pictures (both axles' and each axle's own, still and
-    // turning), ten sounds and car file can exceed the shared engine reader's limit. The wire format and byte limits are the same.
-    constexpr size_t kMaxFiles = 1 + 6 + 3 + 6 + 10;
+    // turning), ten sounds, a dash's five pictures of digits and car file can exceed the shared engine reader's limit. The wire
+    // format and byte limits are the same.
+    constexpr size_t kMaxFiles = 1 + 6 + 3 + 6 + 10 + 5;
     auto bad = [&](const std::string& why) -> std::optional<gt3r::game::ModPackage> {
         fail(error, "package: " + why);
         return std::nullopt;
@@ -217,7 +250,16 @@ std::string package_donor(const gt3r::game::ModPackage& p) {
     return d ? d->donor : std::string();
 }
 
-bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std::string& expected_label, std::string* error) {
+CarBases car_bases(const db::ModCarDef& d) {
+    CarBases b;
+    b.foreign = d.imported;
+    for (const std::string& car : {d.donor, d.body, d.engine_fits_donor, d.parts.donor})
+        if (!car.empty() && std::find(b.cars.begin(), b.cars.end(), car) == b.cars.end()) b.cars.push_back(car);
+    return b;
+}
+
+bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std::string& expected_label, std::string* error,
+                      std::string* name) {
     if (p.label != expected_label) return fail(error, "the package is " + p.label + "'s, not " + expected_label + "'s");
     const std::optional<db::ModCarDef> d = definition(p, error);
     if (!d) return false;
@@ -248,6 +290,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
         {std::fabs(d->model_lower_mm) <= 500, "body offset"},
         {d->materials.size() <= 64, "material settings"},
         {!d->wing || (near_car(d->wing->pos) && d->wing->width <= 5), "wing mount"},
+        {std::all_of(d->cameras.begin(), d->cameras.end(), [&](const auto& c) { return !c || near_car(c->pos); }), "camera place"},
         {std::all_of(d->exhausts.begin(), d->exhausts.end(), [&](const auto& e) { return near_car(e.pos); }), "exhaust"},
     };
     for (const auto& [ok, what] : ranges)
@@ -301,6 +344,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
         held.insert(f.path);
     }
     if (held != named) return fail(error, "files it names are missing");
+    if (name) *name = d->name;
     return true;
 }
 

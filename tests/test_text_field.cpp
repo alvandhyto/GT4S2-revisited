@@ -3,6 +3,7 @@
 
 #include "test_framework.h"
 
+#include "gt4r/app/achievement_rows.h"
 #include "gt4r/app/text_field.h"
 
 #include <SDL3/SDL_hints.h>
@@ -110,4 +111,71 @@ TEST(text_field_keeps_the_systems_keyboard_closed) {
     }
     if (!video) SDL_QuitSubSystem(SDL_INIT_VIDEO);
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+}
+
+TEST(text_field_hides_a_password) {
+    TextField f;
+    f.open("Password", "Done", "", false, TextField::Layout::Password, false);
+    SDL_Event e{};
+    e.type = SDL_EVENT_TEXT_INPUT, e.text.text = "a!B9";
+    f.event(e);
+    CHECK(f.text == "a!B9" && f.shown() == "****");
+    f.cancel();
+    CHECK(!f.active());
+    f.open("Username", "Done", "Racer", false, TextField::Layout::Text, false);
+    CHECK(f.shown() == "Racer");
+}
+
+TEST(achievement_rows_tabs_and_states) {
+    namespace rows = gt4r::achievement_rows;
+    const auto one = [](const char* title, unsigned points, bool unlocked, const char* progress = "") {
+        gt3r::ra::Achievement a{};
+        a.title = title, a.points = points, a.unlocked = unlocked, a.progress = progress, a.description = std::string("How: ") + title;
+        return a;
+    };
+    std::vector<gt3r::ra::Achievement> list = {one("First", 5, true), one("Second", 1, false), one("Third", 10, false, "3/10"), one("Fourth", 1, true)};
+    list[3].pending = true;
+    CHECK(rows::summary(list) == "2 of 4 unlocked   6 points");
+    CHECK(rows::tabs(list) == std::vector<std::string>({"All (4)", "Locked (2)", "Unlocked (2)", "Account"}));
+    gt4r::PageRows page;
+    rows::add(page, list, rows::kAll, true);
+    CHECK(page.rows.size() == 4 && page.rows[0].value == "Unlocked   5 pts" && page.rows[1].value == "Locked   1 pt");
+    CHECK(page.rows[2].value == "3/10   10 pts" && page.rows[3].value == "Pending sync   1 pt" && page.rows[2].help == "How: Third");
+    page.rows.clear();
+    rows::add(page, list, rows::kLocked, false);
+    CHECK(page.rows.size() == 2 && page.rows[0].label == "Second");
+    page.rows.clear();
+    rows::add(page, list, rows::kUnlocked, false);
+    CHECK(page.rows.size() == 2 && page.rows[1].value == "Unlocked   1 pt");
+}
+
+// The signs' key: every one of them can be typed without a real keyboard, in any text field.
+TEST(text_field_types_symbols) {
+    Page page;
+    CHECK(page.renderer != nullptr);
+    if (!page.renderer) return;
+    gt3r::Ui ui(page.renderer);
+    for (const TextField::Layout layout : {TextField::Layout::Text, TextField::Layout::Password}) {
+        TextField f;
+        f.open("Title", "Done", "", false, layout, true);
+        const gt3r::MenuInput none;
+        CHECK(f.update(nullptr, none, {}) == Result::None);
+        f.draw(ui);
+        float x = 0, y = 0;
+        CHECK(first_key(f, x, y));
+        // Each place of the keyboard pressed in turn until the first key types its sign: that place is the signs' key.
+        bool found = false;
+        for (float ky = 200; ky < 360 && !found; ky += 6)
+            for (float kx = 100; kx < 540 && !found; kx += 12) {
+                TextField g;
+                g.open("Title", "Done", "", false, layout, true);
+                (void)g.update(nullptr, none, {});
+                g.draw(ui);
+                if (!g.keyboard().clickable(kx, ky) || g.update(nullptr, none, {{Action::Kind::Click, kx, ky}}) != Result::None) continue;
+                g.text.clear();
+                (void)g.update(nullptr, none, {{Action::Kind::Click, x, y}});
+                found = g.text == "!";
+            }
+        CHECK(found);
+    }
 }

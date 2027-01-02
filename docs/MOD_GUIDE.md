@@ -34,7 +34,9 @@ working on it, copy the folder itself into `mods` in the game's data folder (**M
 that is) and restart the game after each change.
 
 **To share it:** zip the folder, so that the `.zip` holds `my_mod/` with `mod.ini` inside. Do not put a `.zip` inside
-another `.zip`: the game cannot install that.
+another `.zip`: the game cannot install that. On gtmods.site, players of GT4 R-Spec can then install it from the game's own
+mod store, and are told when you upload a newer version. Keep the folder's name the same from version to version, and add a
+picture: the store shows it.
 
 **Rules for every mod**
 
@@ -505,6 +507,11 @@ description = A plain wedge, made to show how a car mod fits together.
 - In `[paints]`, start a color with `FE` instead of `FF` (`#FEC800`). `FF` there can give the paint chip the wrong color.
 - Always set `exhaust`, one point for each pipe, or the flames come out where the donor has its pipes.
 - If the driver's head comes through the roof, add `driver = no` under `[model]`.
+
+### A working dash and a lap box
+
+Needles that turn, digital speed, revs and gear, a shift light and a lap timer: [DASH_MODS.md](DASH_MODS.md) shows how, with a
+finished car to copy in [example-car-dash](examples/example-car-dash). It needs a version newer than 1.2.0.
 
 ### The pictures
 

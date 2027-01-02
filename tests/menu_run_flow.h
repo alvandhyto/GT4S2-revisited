@@ -4,9 +4,11 @@
 // running): power on, the title, a new game, Gran Turismo mode with a car.
 
 #include "test_framework.h"
+#include "title_page.h"
 
 #include "gt4r/menu/race_natives.h"
 #include "gt4r/menu/runtime.h"
+#include "gt4r/menu/stand_ins.h"
 
 #include <algorithm>
 #include <functional>
@@ -16,6 +18,46 @@ using namespace gt4r;
 
 namespace {
 
+// The menus' configuration for reading the disc's projects without running them (menu::SaveEditor), as the app's menus_config.
+inline menu::RuntimeConfig editor_config(Disc& d) {
+    menu::RuntimeConfig c;
+    c.list = [&d](const std::string& folder) {
+        std::vector<std::string> out;
+        const std::string f = !folder.empty() && folder.back() == '/' ? folder : folder + "/";
+        for (const gt3r::Volume::Entry& e : d.volume().entries()) {
+            if (e.path.compare(0, f.size(), f) != 0) continue;
+            const size_t slash = e.path.find('/', f.size());
+            std::string name = e.path.substr(f.size(), slash == std::string::npos ? slash : slash + 1 - f.size());
+            if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(std::move(name));
+        }
+        return out;
+    };
+    c.program = [&d] { return d.read_program(); };
+    c.region = d.info().region, c.product = d.info().product; // (as the app's menus: the program's region names the tests)
+    if (const std::vector<std::string> languages = menu::project_languages(c.list, "boot"); !languages.empty()) {
+        c.language = languages[0];
+        if (std::find(languages.begin(), languages.end(), d.info().language) != languages.end()) c.language = d.info().language;
+    }
+    return c;
+}
+
+// From power on with a game standing in for a saved one (card.has_game_data set): the game loaded, its opening skipped, the title.
+inline void saved_game_to_title(menu::Runtime& rt) {
+    rt.boot();
+    rt.start_project(rt.first_project());
+    rt.settle();
+    if (rt.current_page() && rt.current_page()->name == "MovieRoot") rt.key(menu::Key::Start), rt.settle();
+    CHECK(rt.finished() && rt.advance());
+    rt.settle();
+}
+// From the title: Gran Turismo mode's map.
+inline void title_to_gt_mode(menu::Runtime& rt) {
+    CHECK(test::title_item(rt, "GTmode"));
+    rt.key(menu::Key::Accept), rt.settle();
+    CHECK(rt.finished() && rt.wanted_project() == "gtmode" && rt.advance());
+    rt.settle();
+}
+
 struct Flow {
     Disc& disc;
     std::unique_ptr<menu::Runtime> rt;
@@ -24,22 +66,14 @@ struct Flow {
     // `region`: another region's lists than the disc's own (empty: the disc's). `files`: what the menus read (a file layer with
     // mods); empty: the disc's files.
     explicit Flow(Disc& d, const std::string& language = "US", const std::string& data_dir = {}, bool console_card = true, const std::string& new_card = {},
-                  const std::string& region = {}, menu::FileReader files = {})
+                  const std::string& region = {}, menu::FileReader files = {}, std::shared_ptr<const campaign::Resolved> career = {})
         : disc(d) {
         menu::Runtime::Config config;
         config.language = language;
+        config.campaign = std::move(career);
         config.data_dir = data_dir;
         config.console_card = console_card, config.new_card = new_card;
-        config.list = [&d](const std::string& folder) {
-            std::vector<std::string> out;
-            for (const gt3r::Volume::Entry& e : d.volume().entries()) {
-                if (e.path.compare(0, folder.size(), folder) != 0) continue;
-                const size_t slash = e.path.find('/', folder.size());
-                std::string name = e.path.substr(folder.size(), slash == std::string::npos ? slash : slash + 1 - folder.size());
-                if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(std::move(name));
-            }
-            return out;
-        };
+        config.list = test::lister(d);
         config.program = [&d] { return d.read_program(); };
         config.program_image = [&d] { return d.program_image(); }, config.specii = d.info().specii; // (Spec II's program, as the app reads it)
         // The disc's region and product (the program's zone: its lists of cars, EU_carlist on the European disc), and its own
@@ -49,12 +83,7 @@ struct Flow {
         if (!region.empty()) config.region = region;
         if (const std::vector<std::string> langs = menu::project_languages(config.list, "boot"); !langs.empty() && std::find(langs.begin(), langs.end(), config.language) == langs.end())
             config.language = std::find(langs.begin(), langs.end(), d.info().language) != langs.end() ? d.info().language : langs[0];
-        if (!files)
-            files = [&d](const std::string& path) -> std::optional<Bytes> {
-                const gt3r::Volume::Entry* e = d.volume().find(path);
-                if (!e) return std::nullopt;
-                return d.volume().read(*e);
-            };
+        if (!files) files = test::reader(d);
         rt = std::make_unique<menu::Runtime>(std::move(files), config);
     }
     void press(std::initializer_list<menu::Key> keys) {
@@ -156,18 +185,28 @@ struct Flow {
         press({key});
         rt->game().race_units = before;
     }
-    // A widget of the page shown by its name (depth first), focused.
-    bool focus_on(const std::string& name) {
+    // A widget of the page shown by its name (depth first).
+    std::shared_ptr<menu::LiveWidget> widget(const std::string& name) const {
         std::function<std::shared_ptr<menu::LiveWidget>(const std::shared_ptr<menu::LiveWidget>&)> find = [&](const std::shared_ptr<menu::LiveWidget>& w) {
             if (w->name == name) return w;
             for (const auto& c : w->children)
                 if (auto f = find(c)) return f;
             return std::shared_ptr<menu::LiveWidget>();
         };
-        const auto w = rt->current_page() ? find(rt->current_page()->self()) : nullptr;
+        return rt->current_page() ? find(rt->current_page()->self()) : nullptr;
+    }
+    // The same, focused.
+    bool focus_on(const std::string& name) {
+        const auto w = widget(name);
         if (w) rt->set_focus(*rt->current_page(), w);
         rt->settle();
         return w != nullptr;
+    }
+    // Arcade's car page: Right until the car `label` is the one shown.
+    bool arcade_car(const std::string& label) {
+        const auto there = [&] { return rt->vm().lookup("ArcadeProject::CarRoot::current_car").to_string() == label; };
+        for (int i = 0; i < 80 && !there(); ++i) press({menu::Key::Right});
+        return there();
     }
     std::string text_of(const std::string& name) {
         std::function<std::string(const menu::LiveWidget&)> find = [&](const menu::LiveWidget& w) -> std::string {
@@ -183,6 +222,14 @@ struct Flow {
         rt->set_focus(*rt->current_page(), rt->current_page()->child("ScrollWindow")->child("clip")->child("space")->child(place));
     }
 };
+
+// The stand-ins a flow reached that are not on the known list (menu/stand_ins.h).
+inline int unknown_stand_ins(Flow& f, const std::string& where) {
+    int n = 0;
+    for (const auto& [what, uses] : f.rt->vm().stub_uses)
+        if (!menu::known_stand_in(what)) ++n, std::printf("  %s: stand-in %s (%u)\n", where.c_str(), what.c_str(), uses);
+    return n;
+}
 
 // The race sequence's part around a race the menus asked for, as the program's sequence
 // routines run it (docs/formats/race_flow.md): the race's menus (the sequence's quick project)
@@ -251,10 +298,6 @@ struct Sequence {
     }
 };
 
-[[maybe_unused]] Disc* gt4_disc() {
-    for (const auto& disc : test::discs())
-        if (disc->info().game == Game::GT4) return disc.get();
-    return nullptr;
-}
+using test::gt4_disc;
 
 } // namespace

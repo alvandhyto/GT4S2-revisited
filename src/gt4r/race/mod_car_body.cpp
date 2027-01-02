@@ -27,6 +27,18 @@ std::optional<std::array<float, 4>> dimensions(db::SpecDb& db, const std::string
 
 } // namespace
 
+void ModCarBody::fit_shadows(std::array<gt3r::scene::Model, 3>& models) const {
+    const gt3r::BodyFit* f = point_fit();
+    if (!f) return;
+    gt3r::fit_body(models[0], *f); // cast shadow
+    gt3r::fit_body(models[1], *f); // contact shadow
+    // Model 3 is the headlight projection. Move it with the nose (-Z) without stretching the beam.
+    const float nose = (f->to_length - f->from_length) * 0.0005f;
+    for (auto& mesh : models[2].meshes)
+        for (auto& v : mesh.vertices) v.pos[2] -= nose;
+    models[2].compute_bounds();
+}
+
 std::string ModCarBody::key() const {
     char b[160];
     std::snprintf(b, sizeof b, "%s|%.0f %.0f %.0f %.0f|%.3f %.3f %.3f|%.3f", glb_path.c_str(), fit ? fit->to_length : 0.0, fit ? fit->to_wheelbase : 0.0,
@@ -34,7 +46,19 @@ std::string ModCarBody::key() const {
                   double(lower));
     // (its [lamps]: two cars of one body may place them apart)
     std::string k = b;
-    if (driver_side) k += *driver_side < 0 ? "|driver left" : *driver_side > 0 ? "|driver right" : "|driver center";
+    if (!show_driver) k += "|no driver";
+    else if (driver_side) k += *driver_side < 0 ? "|driver left" : *driver_side > 0 ? "|driver right" : "|driver center";
+    if (!cockpit.empty()) k += "|cockpit " + cockpit;
+    for (const auto& p : {driver_seat, steering_wheel}) {
+        char t[64];
+        if (p) std::snprintf(t, sizeof t, "|%.4g %.4g %.4g", double((*p)[0]), double((*p)[1]), double((*p)[2])), k += t;
+        else k += "|-";
+    }
+    for (const auto& p : {steering_wheel_radius, steering_wheel_tilt}) {
+        char t[32];
+        if (p) std::snprintf(t, sizeof t, "|%.4g", double(*p)), k += t;
+        else k += "|-";
+    }
     for (size_t l = 0; l < 3; ++l) {
         char t[48];
         if (lamps.scale[l]) std::snprintf(t, sizeof t, "|s%zu %.4g %.4g", l, double((*lamps.scale[l])[0]), double((*lamps.scale[l])[1])), k += t;
@@ -73,17 +97,27 @@ std::string ModCarBody::key() const {
             k += t;
         }
     }
-    if (no_driver) k += "|nd";
     if (wing) {
         char t[64];
         std::snprintf(t, sizeof t, "|wg %.4g %.4g %.4g %.4g", double(wing->pos[0]), double(wing->pos[1]), double(wing->pos[2]), double(wing->width));
         k += t;
     }
+    for (size_t i = 0; i < cameras.size(); ++i)
+        if (const auto& c = cameras[i]) {
+            char t[112];
+            std::snprintf(t, sizeof t, "|c%zu %.4g %.4g %.4g %.4g %.4g %.4g", i, double(c->pos[0]), double(c->pos[1]), double(c->pos[2]),
+                          double(c->pitch.value_or(-999)), double(c->fov.value_or(0)), double(c->yaw.value_or(-999)));
+            k += t;
+        }
     const std::pair<const char*, const std::string*> tires[] = {{"|t0", &tire_path.still},        {"|t1", &tire_path.turning},
                                                                 {"|tf0", &tire_path.axle[0]},    {"|tr0", &tire_path.axle[1]},
                                                                 {"|tf1", &tire_path.axle_turning[0]}, {"|tr1", &tire_path.axle_turning[1]}};
     for (const auto& [tag, path] : tires)
         if (!path->empty()) k += tag + *path;
+    if (dash) {
+        k += "|dash " + dash_text;
+        for (const auto& [name, path] : dash_pictures) k += "|" + path;
+    }
     if (donor_fit) {
         char t[64];
         std::snprintf(t, sizeof t, "|df %.0f %.0f %.0f %.0f", double(donor_fit->to_length), double(donor_fit->to_wheelbase), double(donor_fit->to_width), double(donor_fit->to_height));
@@ -120,6 +154,7 @@ std::optional<ModCarBody> mod_car_body(db::SpecDb& db, const std::string& label,
     const db::ModCarDef* d = cars.def(label);
     if (!d) return std::nullopt;
     ModCarBody out;
+    out.show_driver = d->show_driver;
     // (the pictures are decoded where the model is built, off the menus' thread)
     out.tire_path.still = d->file_path(d->tire), out.tire_path.turning = d->file_path(d->tire_blur);
     out.tire_path.axle = {d->file_path(d->tire_front), d->file_path(d->tire_rear)};
@@ -131,10 +166,27 @@ std::optional<ModCarBody> mod_car_body(db::SpecDb& db, const std::string& label,
             out.glb_path = path;
             out.lower = d->model_lower_mm * 0.001f;
             out.driver_side = d->driver_side();
+            if (!d->cockpit.empty()) {
+                for (const db::CarEntry& e : db.cars())
+                    if (e.label == d->cockpit) out.cockpit = e.model;
+                if (out.cockpit.empty()) LOG_WARN("Mod car %s: [model] cockpit: no car '%s'", label.c_str(), d->cockpit.c_str());
+                else {
+                    out.driver_seat = d->driver_seat, out.steering_wheel = d->steering_wheel;
+                    out.steering_wheel_radius = d->steering_wheel_radius, out.steering_wheel_tilt = d->steering_wheel_tilt;
+                }
+            }
             out.lamps = d->lamps;
             for (const db::ModCarDef::ExhaustSpec& e : d->exhausts) out.exhausts.push_back({e.pos, e.dir});
             if (d->wing) out.wing = ModCarBody::WingSpec{d->wing->pos, d->wing->width};
+            out.cameras = d->cameras;
             out.materials = d->materials;
+            if ((out.dash = d->dash)) {
+                for (const db::DashText* section : {&d->dash_text, &d->lap_box_text}) {
+                    for (const auto& [key, value] : *section) out.dash_text += key + "=" + value + ";";
+                    out.dash_text += "/";
+                }
+                for (const std::string& picture : d->dash->pictures()) out.dash_pictures[picture] = d->file_path(picture);
+            }
             if (!d->paints.empty()) {
                 const std::array<u8, 3>& c = d->paints[size_t(std::max(paint, 0)) % d->paints.size()].second;
                 out.paint = std::array<float, 3>{c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f};
@@ -158,8 +210,7 @@ std::optional<ModCarBody> mod_car_body(db::SpecDb& db, const std::string& label,
             else out.fit = f;
         }
     }
-    out.no_driver = !d->driver; // (with the body car's own model too)
-    if (!out.glb && !out.fit && !out.no_driver && !out.tire_path.any()) return std::nullopt;
+    if (!out.glb && !out.fit && !out.tire_path.any() && out.show_driver) return std::nullopt;
     return out;
 }
 

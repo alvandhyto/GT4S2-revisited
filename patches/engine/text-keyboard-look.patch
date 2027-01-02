@@ -1,9 +1,9 @@
 diff --git a/src/app/text_keyboard.cpp b/src/app/text_keyboard.cpp
-index 49443f4..71599a9 100644
+index 1ad5ef5d..eefd4674 100644
 --- a/src/app/text_keyboard.cpp
 +++ b/src/app/text_keyboard.cpp
-@@ -31,7 +31,7 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
-     open_ = true, upper_ = upper;
+@@ -46,7 +46,7 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+     open_ = true, upper_ = upper, symbols_ = false;
      title_ = std::move(title);
      done_ = std::move(done);
 -    if (layout != layout_) caps_.clear(), layout_ = layout;
@@ -11,7 +11,19 @@ index 49443f4..71599a9 100644
      auto cap = [&](Key key, char c, int row, float x, float w) {
          Cap k;
          k.key = key, k.c = c, k.row = row, k.x = x, k.w = w;
-@@ -61,11 +61,22 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+@@ -65,7 +65,10 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
+     if (caps_.empty()) {
+         rows_ = 6, cols_ = 10;
+         for (int row = 0; row < 4; ++row)
+-            for (int i = 0; kCharRows[row][i]; ++i) cap(kChar, kCharRows[row][i], row, float(i), 1);
++            for (int i = 0; kCharRows[row][i]; ++i) {
++                cap(kChar, kCharRows[row][i], row, float(i), 1);
++                caps_.back().symbol = kSymbolRows[row][i];
++            }
+         // Ten columns wide, as the character rows.
+         cap(kShift, 0, 4, 0, 2);
+         if (layout_ == Layout::Password) cap(kSymbols, 0, 4, 2, 2);
+@@ -79,16 +82,27 @@ void TextKeyboard::open(std::string title, std::string done, bool upper, Layout
          cap(kCancel, 0, 5, 3, 3);
          cap(kDone, 0, 5, 6, 4);
      }
@@ -24,6 +36,12 @@ index 49443f4..71599a9 100644
      focus_ = int(caps_.size()) - 1; // the finishing key: a remembered text is one press away
  }
  
+ char TextKeyboard::character(const Cap& key) const {
+-    if (symbols_) return kSymbolRows[key.row][int(key.x)];
++    if (symbols_ && key.symbol) return key.symbol;
+     return upper_ ? char(std::toupper(u8(key.c))) : key.c;
+ }
+ 
 +void TextKeyboard::sound(const char* name) const {
 +    if (look_) look_->sound(name);
 +}
@@ -33,8 +51,8 @@ index 49443f4..71599a9 100644
 +    sound(k.key == kCancel ? "cancel" : k.key == kDone ? "ok" : "cursor");
      switch (k.key) {
      case kChar: {
-         const char c = upper_ ? char(std::toupper(u8(k.c))) : k.c;
-@@ -100,7 +111,7 @@ int TextKeyboard::nearest(int row, float x) const {
+         const char c = character(k);
+@@ -123,7 +137,7 @@ int TextKeyboard::nearest(int row, float x) const {
      int best = 0;
      float best_d = 1e9f;
      for (size_t i = 0; i < caps_.size(); ++i) {
@@ -43,7 +61,7 @@ index 49443f4..71599a9 100644
          const float d = std::fabs(caps_[i].x + caps_[i].w / 2 - x);
          if (d < best_d) best = int(i), best_d = d;
      }
-@@ -116,6 +127,7 @@ TextKeyboard::Result TextKeyboard::update(const MenuInput& m, const std::vector<
+@@ -139,6 +153,7 @@ TextKeyboard::Result TextKeyboard::update(const MenuInput& m, const std::vector<
          if (a.kind != K::Hover && a.kind != K::Click) continue;
          for (size_t i = 0; i < caps_.size(); ++i) {
              if (!caps_[i].r.contains(a.x, a.y)) continue;
@@ -51,7 +69,7 @@ index 49443f4..71599a9 100644
              focus_ = int(i);
              if (a.kind == K::Click)
                  if (Result r = press(int(i), text); r != Result::None) return r;
-@@ -124,24 +136,33 @@ TextKeyboard::Result TextKeyboard::update(const MenuInput& m, const std::vector<
+@@ -147,24 +162,39 @@ TextKeyboard::Result TextKeyboard::update(const MenuInput& m, const std::vector<
      }
      // Up/Down to the nearest key of the next row, Left/Right along the row; both wrap around.
      const Cap& f = caps_[size_t(focus_)];
@@ -70,11 +88,11 @@ index 49443f4..71599a9 100644
      }
 -    if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return finish(Result::Cancel);
 -    if (m.pressed(PadButton::Start)) return finish(Result::Done);
--    if (m.pressed(PadButton::Square) && !text.empty()) text.pop_back();
+-    if (m.pressed(PadButton::Square)) erase_last(text);
 +    if (focus_ != was) sound("cursor");
 +    if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return sound("cancel"), finish(Result::Cancel);
 +    if (m.pressed(PadButton::Start)) return sound("ok"), finish(Result::Done);
-+    if (m.pressed(PadButton::Square) && !text.empty()) sound("cursor"), text.pop_back();
++    if (m.pressed(PadButton::Square) && !text.empty()) sound("cursor"), erase_last(text);
      if (m.pressed(PadButton::Cross)) return press(focus_, text);
      return Result::None;
  }
@@ -82,16 +100,22 @@ index 49443f4..71599a9 100644
  void TextKeyboard::draw(Ui& ui, const std::string& text) {
      if (!open_) return;
 +    if (look_) {
-+        if (look_->draw(ui, title_, done_, text, upper_, focus_, caps_)) return;
++        std::vector<Cap> shown = caps_; // (each key with the character it types now)
++        for (Cap& k : shown)
++            if (k.key == kChar) k.c = character(k);
++        if (look_->draw(ui, title_, done_, text, upper_, focus_, shown)) {
++            for (size_t i = 0; i < caps_.size() && i < shown.size(); ++i) caps_[i].r = shown[i].r;
++            return;
++        }
 +        const std::string title = title_, done = done_; // (it cannot go on: ours, with the keys where ours has them)
 +        look.reset();
 +        open(title, done, upper_, layout_);
 +    }
      const bool touch = ui.touch();
-     const float gap = 4, kh = touch ? 30 : 22;
-     const float most = layout_ == Layout::Number ? (touch ? 80.0f : 64.0f) : (touch ? 54.0f : 40.0f); // (a keypad's keys bigger)
+     const auto s = ui.safe();
+     const auto& p = ui.palette();
 diff --git a/src/app/text_keyboard.h b/src/app/text_keyboard.h
-index 7a0c304..07a342b 100644
+index 5fe0f14b..3a0e7f60 100644
 --- a/src/app/text_keyboard.h
 +++ b/src/app/text_keyboard.h
 @@ -20,6 +20,7 @@
@@ -110,16 +134,17 @@ index 7a0c304..07a342b 100644
 +
  class TextKeyboard {
  public:
-     enum class Result : u8 { None, Done, Cancel };
-@@ -46,7 +49,6 @@ public:
+     enum class Result : u8 { None, Done, Cancel, Default };
+@@ -47,16 +50,23 @@ public:
      // A key at (x, y) (Screen::clickable).
      bool clickable(float x, float y) const;
  
 -private:
-     enum Key : u8 { kChar, kShift, kSpace, kDelete, kPaste, kCancel, kDone };
+     enum Key : u8 { kChar, kShift, kSymbols, kSpace, kDelete, kPaste, kCancel, kDone, kDefault };
      struct Cap {
          Key key = kChar;
-@@ -54,7 +56,14 @@ private:
+         char c = 0;         // kChar: its character (lower case for letters)
++        char symbol = 0;    // kChar: its character while the symbols show (Password), wherever a look puts the key
          int row = 0;        // 0 = the digits
          float x = 0, w = 1; // columns from the left, wide keys more than one
          UiRect r;           // where draw() put it
@@ -130,11 +155,12 @@ index 7a0c304..07a342b 100644
 +    static inline std::shared_ptr<TextKeyboardLook> look;
 +
 +private:
+     char character(const Cap& key) const;
 +    void sound(const char* name) const;
      Result press(int i, std::string& text);
      Result finish(Result r) { return open_ = false, r; }
      int nearest(int row, float x) const; // the key of `row` closest to column `x`
-@@ -65,6 +74,19 @@ private:
+@@ -67,6 +77,19 @@ private:
      std::string title_, done_;
      std::vector<Cap> caps_;
      int focus_ = 0;

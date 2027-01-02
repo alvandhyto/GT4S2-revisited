@@ -13,6 +13,7 @@
 #include "gt4r/formats/course/runway_layout.h"
 #include "gt4r/formats/model/mdls.h"
 #include "gt4r/race/race_flow.h"
+#include "gt4r/race/race_start.h"
 #include "gt4r/race/sections.h"
 #include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/ground.h"
@@ -108,6 +109,57 @@ TEST(course_layout_rules) {
 
 // Every course: the layer read back untouched gives the road and drivers' file byte for byte; every object made by the
 // rules alone, how far they reproduce the disc.
+// An open road made of Tsukuba's layout: its distances from the first checkpoint to the last, nothing back to the first, and a
+// point-to-point race on it with its grid behind the start.
+TEST(disc_course_open_road) {
+    const std::vector<Disc*> discs = gt4_discs();
+    if (discs.empty()) SKIP("needs a Gran Turismo 4 disc");
+    for (Disc* disc : discs) {
+        const Bytes data = read_of(*disc, "crs/tsukuba").value_or(Bytes{}), ad = read_of(*disc, "crs/tsukuba.ad").value_or(Bytes{});
+        CHECK(!data.empty() && !ad.empty());
+        if (data.empty() || ad.empty()) continue;
+        const ByteSpan rnw4 = course::CourseFile::parse(data).section(data, course::kSlotRunway);
+        course::Rnw4LayoutOptions o;
+        o.open = true;
+        const course::Rnw4LayoutFromGlb made = course::rnw4_layout_from_glb(glb_of(course::rnw4_layout_layer(rnw4, ad)), rnw4, ad, o);
+        const course::Runway a = course::Runway::parse(rnw4), b = course::Runway::parse(made.rnw4);
+        const size_t n = b.checkpoints.size();
+        CHECK(n == a.checkpoints.size() && n > 2);
+        CHECK(b.checkpoints.front().v == 0 && b.checkpoints.back().v == b.length);
+        CHECK(b.length < a.length && b.length > a.length * 0.8f); // (less the stretch back to the first)
+        for (size_t k = 1; k < n; ++k) CHECK(b.checkpoints[k].v > b.checkpoints[k - 1].v);
+        // Every place on a stretch has its distance, rising along it; the gap from the last to the first has none.
+        const sim::RoadGround g(b);
+        const auto middle = [&](size_t i, size_t j) {
+            const course::Vec3 &p = b.checkpoints[i].middle, &q = b.checkpoints[j].middle;
+            return distance_at(g, (p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+        };
+        size_t right = 0, asked = 0;
+        for (size_t k = 0; k + 1 < n; ++k) {
+            const float d = middle(k, k + 1);
+            if (std::isnan(d)) continue;
+            ++asked, right += d >= b.checkpoints[k].v - 1 && d <= b.checkpoints[k + 1].v + 1;
+        }
+        std::printf("  %s: %.0f m of %.0f m, %zu of %zu stretches right\n", disc->info().key.c_str(), double(b.length), double(a.length), right, asked);
+        CHECK(asked > n / 2 && right == asked);
+
+        // The race on it.
+        const course::AiData ai = course::AiData::parse(made.ad);
+        const sim::Program program = sim::Program::load(*disc);
+        if (!program.known()) continue;
+        race::StartCourse starts(b, made.rnw4, 1);
+        const race::StartRace& r = starts.set_race(race::Conductor::Other, {}, -1);
+        starts.add_lines(ai, sim::ai::Tables::load(program));
+        starts.set_run(0, 0.9f, 6, 0.95f, 4.8f);
+        CHECK(r.run_grid.size() == 6 && r.run_start > 0 && r.run_start < 200);
+        CHECK(std::fabs(r.run_finish - 0.9f * b.length) < 1 && r.way == 1);
+        for (const course::Runway::Place& at : r.run_grid) {
+            const float d = distance_at(g, at.pos.x, at.pos.y, at.pos.z);
+            CHECK(!std::isnan(d) && d < r.run_start);
+        }
+    }
+}
+
 TEST(disc_course_layout_round_trip) {
     const std::vector<Disc*> discs = gt4_discs();
     if (discs.empty()) SKIP("needs a Gran Turismo 4 disc");
@@ -384,7 +436,7 @@ TEST(disc_course_layout_edits) {
             }
             std::printf("  %s: a checkpoint taken away: lap %.2f m (was %.2f), the distance along the course within the metres lost + 1 at %zu/%zu points\n",
                         disc->info().key.c_str(), double(b.length), double(orig.length), near, probes);
-            CHECK(near * 100 >= probes * 99);
+            CHECK(probes > 0 && near * 100 >= probes * 99);
         }
     }
 }
@@ -418,7 +470,7 @@ std::vector<gt3r::GlbPlainLayer> ring_layers(const Ring& g, ByteSpan rnw4, ByteS
     }
     for (u32 i = 0; i < u32(g.n); ++i) {
         const u32 a = 2 * i, b = 2 * i + 1, c = 2 * ((i + 1) % u32(g.n)), d = c + 1;
-        // (wound so (b - a) x (c - a) points up)
+        // (wound so (c - a) x (b - a) points up)
         p.indices.insert(p.indices.end(), {a, c, b, b, c, d});
     }
     m.primitives.push_back(std::move(p));

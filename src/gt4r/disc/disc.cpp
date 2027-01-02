@@ -11,7 +11,6 @@
 #include "gt4r/disc/elf_image.h"
 
 #include <algorithm>
-#include <set>
 
 namespace gt4r {
 
@@ -176,7 +175,6 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
     if (core) hash.update(core->first->read(core->second));
     else if (elf_program) hash.update(elf->first->read(elf->second));
     std::vector<ImageFile> files;
-    std::set<std::string> seen;
     for (gt3r::Iso9660* fs : disc->file_systems())
         for (const gt3r::Iso9660::Entry& e : fs->list("")) {
             const std::string name = gt3r::to_lower(e.name);
@@ -188,9 +186,8 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
             VolumeInfo v;
             v.name = e.name, v.offset = base, v.size = length;
             std::vector<ArchiveFile> listed;
-            if (ArchiveIndex::find(image, base, length)) {
-                ArchiveIndex index = ArchiveIndex::read(image, base, length);
-                hash.update(image.read_at(base + index.offset, index.size));
+            if (auto index = ArchiveIndex::read_if_present(image, base, length)) {
+                hash.update(image.read_at(base + index->offset, index->size));
                 v.paged = true;
                 if (front_table_size(image, base, length)) {
                     try {
@@ -198,13 +195,15 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
                     } catch (const FormatError&) { // a table the game never reads need not be whole
                     }
                 }
-                listed = std::move(index.files);
+                listed = std::move(index->files);
             } else {
                 hash.update(image.read_at(base, front_table_size(image, base, length)));
                 listed = read_front_table(image, base, length);
             }
+            // Build the lookup as we go. The first volume to list a path owns it.
+            disc->by_path_.reserve(files.size() + listed.size());
             for (ArchiveFile& f : listed) {
-                if (!seen.insert(f.path).second) continue; // a path an earlier volume has stays that volume's
+                if (!disc->by_path_.try_emplace(f.path, files.size()).second) continue;
                 files.push_back({std::move(f.path), base + f.offset, f.size, f.stored_size, f.packed, u8(disc->volumes_.size())});
                 ++v.files;
             }
@@ -212,6 +211,7 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
             disc->volumes_.push_back(std::move(v));
         }
     info.specii = elf_program && std::any_of(files.begin(), files.end(), [](const ImageFile& f) { return f.path.starts_with("carsound/exh0/"); });
+    if (info.specii) info.mod = DiscMod::SpecII;
     // (the patch by a car of its own, the Veyron's model)
     info.psp_cars = info.specii && std::any_of(files.begin(), files.end(), [](const ImageFile& f) { return f.path == "car/lod/buga0002"; });
     if (online && !info.specii) throw DiscMessage(kOnlineBeta);
@@ -247,7 +247,7 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
             alias(f, "sound_gt/sound/se.inf", "sound/gt4se.inf");
         }
         for (ImageFile& f : aliases)
-            if (seen.insert(f.path).second) files.push_back(std::move(f));
+            if (disc->by_path_.try_emplace(f.path, files.size()).second) files.push_back(std::move(f));
         LOG_INFO("Spec II audio: %zu GT4-compatible path aliases", aliases.size());
     }
     if ((!core && !info.specii) || disc->volumes_.empty()) {
@@ -294,7 +294,6 @@ std::unique_ptr<Disc> Disc::open_image(const std::string& path, std::string& pro
     if (info.specii) info.key = "SCUS-97436", info.product = "BASCUS-97436", info.region = "us", info.language = "US";
 
     disc->image_ = std::make_unique<ArchiveImage>(image, std::move(files));
-    for (size_t i = 0; i < disc->image_->files().size(); ++i) disc->by_path_[disc->image_->files()[i].path] = i;
     disc->volume_ = std::make_unique<gt3r::Volume>(*disc->image_, 0, disc->image_->size(), "The disc's volumes"); // (its name in the engine's log lines and errors)
     Disc* d = disc.get();
     disc->volume_->set_program_reader([d] { return d->read_program(); });

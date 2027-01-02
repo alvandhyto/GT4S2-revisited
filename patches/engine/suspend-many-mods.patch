@@ -1,5 +1,5 @@
 diff --git a/src/sim/exact/suspend_chunks.h b/src/sim/exact/suspend_chunks.h
-index 2248bfc..df71834 100644
+index d12ce04d..9371c5c0 100644
 --- a/src/sim/exact/suspend_chunks.h
 +++ b/src/sim/exact/suspend_chunks.h
 @@ -13,7 +13,7 @@

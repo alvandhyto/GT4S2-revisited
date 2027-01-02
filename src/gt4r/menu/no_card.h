@@ -31,6 +31,9 @@ bool matches_template(const std::string& text, const std::string& pattern);
 // The texts of a project that speak of a card, in our words (the English ones; another language keeps its own).
 void reword_card_texts(Project& project, const std::string& language);
 
+// Of the game as a save would hold it (GameNatives::saved_print): tells whether the game has changed.
+struct GameNatives;
+u32 game_print(GameNatives& n);
 // Saving by itself: when the game has changed since it was last saved or loaded (the options' autosave on). Called where no
 // script is running.
 void autosave(Runtime& rt);
@@ -46,6 +49,6 @@ struct ActiveSaveHandle {
     save::Codes codes;
     std::string card_id;
 };
-std::optional<ActiveSaveHandle> active_save_handle(Runtime& rt);
+std::optional<ActiveSaveHandle> active_save_handle(Runtime& rt, const std::string& card_id = {});
 
 } // namespace gt4r::menu

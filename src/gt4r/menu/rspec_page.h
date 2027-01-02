@@ -22,6 +22,8 @@ enum RowKind { kInfo, kAction, kChoice, kSlider, kHeading };
 
 // The most the menu shows: groups of tiles, tiles a group; tabs over the rows, hints under them.
 inline constexpr int kGroups = 3, kTiles = 5, kTabs = 10, kHints = 6;
+// The lines of text in the window beside the rows: all of them, and under a picture.
+inline constexpr int kAsideLines = 16, kPictureLines = 8;
 
 // The menu's red sign, out of the program: the disc has the green one alone (kSignPicture, its running man), so its picture is made
 // over from the player's own: red, a white cross in the man's place.

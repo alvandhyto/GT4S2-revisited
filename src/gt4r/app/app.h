@@ -1,15 +1,21 @@
 #pragma once
 
+#include "achievements/client.h"
+#include "overlay/overlay.h"
+
 // The executable's shell: window, input, audio, the open disc and a stack of screens. It
 // draws with the shared engine's Ui (640x360 units) and reads the menus through its virtual
 // pad, as GT3 Revisited's own screens do.
 
 #include "app/screen_touch_overlay.h"
+#include "app/shader_wait.h"
 #include "app/ui.h"
 #include "audio/audio_engine.h"
 #include "base/config.h"
 #include "gt4r/app/benchmark.h"
+#include "gt4r/app/new_pad.h"
 #include "gt4r/app/performance_hint.h"
+#include "gt4r/app/unseen_window.h"
 #include "gt4r/video/video_recorder.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/audio/your_music.h"
@@ -20,6 +26,9 @@
 #include "gt4r/race/hud_spots.h"
 #include "gt4r/race/mod_hud.h"
 #include "gt4r/race/replay_effects.h"
+#include "gt4r/race/fuel_usage.h"
+#include "gt4r/race/tire_wear.h"
+#include "gt4r/race/start_rule.h"
 #include "gt4r/settings/run_mode.h"
 #include "gt4r/settings/video.h"
 #include "input/input_manager.h"
@@ -28,6 +37,7 @@
 #include "race/custom_cameras.h"
 #include "platform/file_window.h"
 #include "platform/display_insets.h"
+#include "platform/memory_usage.h"
 #include "platform/recent_discs.h"
 #include "platform/thermal.h"
 #include "render/dynamic_scale.h"
@@ -58,6 +68,7 @@ using gt3r::PadButton;
 using gt3r::Ui;
 namespace colors = gt3r::colors;
 
+namespace campaign { struct Session; struct Resolved; }
 class App;
 namespace net {
 struct PresenceText; // net/presence_text.h
@@ -69,10 +80,12 @@ public:
     virtual void update(App& app, double dt) = 0;
     virtual void render(App& app, Ui& ui) = 0;
     virtual void on_event(App&, const SDL_Event&) {} // pointer coordinates in UI units
+    virtual void cancel_contact() {} // an update notice interrupts a press or drag
     // Desktop window close / SDL_EVENT_QUIT: best-effort quiet save hook before the app exits.
     virtual void on_quit(App&) {}
     // The game's own pictures (its menus, its races): laid out over the picture of Settings > Display > Aspect ratio (Ui::width() is
-    // 640 at 16:9, 480 at 4:3, the window's shape with fill; 360 tall). The app's own pages keep 640 x 360.
+    // 640 at 16:9, 480 at 4:3, the window's shape with fill; 360 tall). Revisited pages use the window's full landscape width.
+    virtual bool landscape_ui() const { return false; } // Revisited pages with device-specific density
     virtual bool follows_aspect() const { return false; }
     // A race's or replay's picture now (the 3D view with the race display, no page of the menus over it): with fill it may be
     // narrower than 4:3, down to 1:1, the view keeping 4:3's width of the scene and the display's parts at the screen's corners.
@@ -115,6 +128,8 @@ public:
     virtual bool back_is_start() const { return false; }
     // Dynamic resolution keeps its scale while this screen is on top (the menus).
     virtual bool holds_dynamic_resolution() const { return false; }
+    // The last frame left the screen's 3D scene out, covered by its 2D: the frame's time says nothing about the scene's.
+    virtual bool leaves_scene_out() const { return false; }
 };
 
 class App {
@@ -218,6 +233,10 @@ public:
 
     // Where the saved games, the replays and the photos are: [saves] folder, by default the data folder; ends with a separator.
     std::string save_dir() const;
+    // The custom campaigns (app/campaign_session.h) and the one being played; null: the game's own.
+    campaign::Session& campaigns();
+    const std::shared_ptr<const campaign::Resolved>& playing_campaign() const { return playing_campaign_; }
+    void play_campaign(std::shared_ptr<const campaign::Resolved> campaign);
     bool save_dir_chosen() const;
     // Another folder (empty: the data folder again): what the new one does not have of the saves is copied there first. An error
     // for the player, empty when it is done.
@@ -227,10 +246,14 @@ public:
     bool save_dir_reachable() const;
 
     // The mods folder read again; a mod switched on or off for this disc.
-    void rescan_mods();
+    void rescan_mods(std::vector<gt3r::ModInfo>* scanned = nullptr);
     void set_mod_enabled(const std::string& id, bool on);
-    // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
-    void apply_mod_shaders();
+    // Refresh shader passes and Lua overlays when the disc or its mods change.
+    void apply_mod_effects();
+    // Rows in place of the disc's in the car database, read again with them (a lobby's host's: net/car_specs.h); null: the disc's
+    // own. The menus keep the database they have.
+    void use_host_rows(std::shared_ptr<const db::RowOverrides> rows);
+    const std::shared_ptr<const db::RowOverrides>& host_rows() const { return host_rows_; }
     // Counts those: the running menus add the mods' cars installed since they last looked (menu::refresh_mod_cars).
     u32 mods_generation() const { return mods_generation_; }
     // The mods' HUDs (race/mod_hud.h), those that are off or do not load among them; read again after the mods change. The one
@@ -249,6 +272,9 @@ public:
         return !cursor_hidden_ && pointer_.hover_pos(x, y);
     }
     SDL_Window* window() { return window_; }
+    double menu_dt() const { return menu_dt_; }
+    Ui& ui() { return *ui_; }
+    const Ui& ui() const { return *ui_; }
     bool touch_ui() const { return touch_ui_; } // phones and tablets: a touch screen, the on-screen controls
     // The on-screen controls' settings ([touch], input/touch_controls.h), applied at once and kept in config.ini.
     const gt3r::TouchConfig& touch_config() { return touch_.controls().config(); }
@@ -269,6 +295,7 @@ public:
     // Whether a point is on that "< Back" (the header's height, a little past its sides: a finger's reach).
     bool on_back_button(float x, float y) const {
         const gt3r::UiRect& b = back_button_;
+        if (ui_ && ui_->landscape()) return b.contains(x, y);
         return b.w > 0 && x >= b.x - 4 && x < b.right() + 4 && y >= 0 && y < 22;
     }
     // The on-screen controls' overlay: a screen's own button moved clear of them (clear_above) or drawn in the window's bars
@@ -302,6 +329,9 @@ public:
     }
     // The on-screen controls themselves (the free photo mode's Photo layout: its gestures, its camera menu's rows).
     gt3r::TouchControls& touch_controls() { return touch_.controls(); }
+    // The player has the window minimized or hidden, and this picture is not one of the few drawn then (unseen_window.h): a race
+    // steps it and leaves it out.
+    bool leaves_race_out() const { return race_left_out_; }
     bool scripted() const { return scripted_; } // opens nothing on the screen, reads no real input (settings/run_mode.h)
     bool recording() const { return recorder_ != nullptr; } // --record: a video of the run (video/video_recorder.h)
     // A replay's video export (screen_race.cpp): the frames as fast as they draw, without vsync or the frame limit, until
@@ -318,11 +348,14 @@ public:
     void save_picture(std::string path) { pictures_.push_back(std::move(path)); }
     // The process's resident memory in MB (0 where it is not read).
     static double resident_mb();
+    void begin_race_load(const std::string& course) { memory_log_.entering(course); }
     void quit() { quit_ = true; }
     // The Discord status's text: the top screen's, else the first screen below that has one.
     bool screen_presence(net::PresenceText& t);
 
     Disc* disc() { return disc_.get(); }
+    gt3r::overlay::Host overlays;
+    gt3r::ra::Client achievements;
     gt3r::Vfs* vfs() { return vfs_.get(); }
     // The next race's course, read and built while the menus are up.
     race::CourseAhead& course_ahead() { return course_ahead_; }
@@ -332,6 +365,9 @@ public:
     // The same, for what keeps it: a mod installed (another player's car, in a lobby) puts a new database in its place, and
     // whoever still works with this one holds it until done.
     std::shared_ptr<db::SpecDb> shared_db() { return db(), db_; }
+    // The database goes, and what is made over it first; the next db() reads it anew. The one way to let go of it: what is left
+    // behind would read freed memory (a campaign's start left the courses' pictures).
+    void forget_db() { course_art_.reset(), db_.reset(), db_tried_ = false; }
     // The mod courses' pictures (menu/course_art.h); null without a database.
     menu::CourseArt* course_art();
     gt3r::InputManager& input() { return *input_; }
@@ -384,9 +420,7 @@ public:
         bool handbrake = false;
         float sticks[4] = {}; // lx, ly, rx, ry ("lx=0.5")
         u16 held = 0;         // buttons held ("l1=1")
-        bool any() const { return steer != 0 || gas > 0 || brake > 0 || reverse > 0 || handbrake; }
     };
-    const ScriptedDrive& scripted_drive() const { return drive_; }
 
     // A script of --keys tokens (comma or line separated, '#' starts a comment): what a run does.
     static std::vector<std::string> parse_key_script(std::string_view text);
@@ -395,10 +429,11 @@ private:
     void apply_screen_changes();
     void save_screenshot(const std::string& path);
     gt3r::PadState menu_pad_; // pad()
+    NewPad new_pad_;
     gt3r::PadState scripted_keys(); // this frame's --keys press, none when the script is done
     void write_stats(double frame_ms);
     // (app_settings.cpp)
-    void layout_ui(bool game, bool view = false);
+    void layout_ui(bool game, bool view = false, bool landscape = false);
     void load_settings();
     void apply_frame_limit();
     // (app_thermal.cpp) The thermal governor ([video] thermal; the engine's render/thermal_governor.h), Android only: started
@@ -459,6 +494,11 @@ private:
 #endif
     int unjudged_frames_ = 0; // frames after a video export the car detail and the dynamic resolution do not judge
     bool unpaced_ = false; // set_unpaced
+    bool window_back_ = true; // no event has put the window away since the last that showed it
+    bool unseen_ = false;     // gt4r::unseen
+    UnseenPictures unseen_pictures_;
+    bool race_left_out_ = false; // leaves_race_out()
+    void follow_window();
     std::string display_logged_; // (log_display's last)
     PerformanceHint performance_hint_;
     gt3r::render::DynamicScale dynamic_;
@@ -483,7 +523,7 @@ private:
     bool cursor_hidden_ = false, screenshot_wanted_ = false;
     bool driving_ = false, mouse_grabbed_ = false; // note_driving's frame; the window holds the mouse (mouse steering)
     gt3r::PointerInput pointer_;
-    std::vector<gt3r::PointerInput::Action> pointer_actions_, scripted_pointer_;
+    std::vector<gt3r::PointerInput::Action> pointer_actions_;
     std::optional<SDL_FPoint> scripted_mouse_;
     std::string dropped_mod_;
     // Phones and tablets (and GT4R_TOUCH=1 on a computer, for pictures): the on-screen controls, the display's cutout.
@@ -503,13 +543,20 @@ private:
     SDL_Renderer* renderer_ = nullptr; // the 3D device's when there is one
     std::unique_ptr<gt3r::render::GpuContext> gpu_;
     std::unique_ptr<Ui> ui_;
+    gt3r::MenuDevices menu_devices_;
+    gt3r::MenuDevice page_device_ = gt3r::MenuDevice::Auto; // (layout_ui: the one the app's own pages are laid out for)
+    double menu_dt_ = 0;
     std::unique_ptr<gt3r::InputManager> input_;
     std::unique_ptr<gt3r::AudioEngine> audio_;
     std::unique_ptr<Disc> disc_;
     std::unique_ptr<gt3r::Vfs> vfs_;
     race::CourseAhead course_ahead_; // (reads vfs_, builds for gpu_: forgotten before either goes or changes)
     std::shared_ptr<db::SpecDb> db_;
+    std::shared_ptr<const db::RowOverrides> host_rows_;
     std::unique_ptr<menu::CourseArt> course_art_; // (over db_: gone with it)
+    std::shared_ptr<campaign::Session> campaigns_;
+    std::shared_ptr<const campaign::Resolved> playing_campaign_;
+    bool load_achievements_ = false;
     std::unique_ptr<audio::AppSound> sound_; // (after audio_ and vfs_: gone before them)
     audio::YourMusic music_;                 // (its measuring reads vfs_: stopped before a disc goes)
     bool music_access_ = true;
@@ -527,6 +574,8 @@ private:
     gt3r::IniDocument discs_; // the discs remembered, apart from GT4 Revisited's (settings/disc_list.h)
     std::string data_dir_, config_path_;
     MenuInput menu_;
+    void screen_event(const SDL_Event& e); // to the screen on top, or the page that holds it (UI units)
+    gt3r::ShaderWait shader_wait_; // holds the game as it opens until its 3D pipelines are built
     std::vector<std::unique_ptr<Screen>> screens_, pending_;
     SDL_Texture* parting_ = nullptr; // fade_out_picture's
     float parting_seconds_ = 0, parting_left_ = 0;
@@ -535,6 +584,7 @@ private:
     int pops_ = 0;
     bool quit_ = false;
     Uint64 last_ticks_ = 0;
+    gt3r::memory::Log memory_log_;
     static inline Uint64 frame_time_ns_ = 1; // (never 0, which the pages take as not read yet)
     int frame_ = 0;
 
@@ -549,6 +599,7 @@ private:
     std::string start_;                 // --screen cars | courses: the hub's item opened at start
     std::string shot_path_;             // --shot: a picture of one frame, then quit
     int shot_frame_ = 30;               // --shot-frame
+    std::vector<int> shot_frames_;      // --shot-frames
     bool paced_ = true;                 // --shot's frames held to 60 a second (--fast: as fast as they come)
     std::vector<std::string> keys_;     // --keys: scripted menu presses (tests, pictures)
     size_t key_ = 0;
@@ -617,6 +668,7 @@ std::unique_ptr<Screen> make_controls_screen(App& app, int player = 0, bool to_g
 // The app's settings (screen_settings.cpp), from a page on (0 Display: kDisplayPage, 1 Audio, 2 Controls, 3 Views & replays,
 // 4 Disc & saves, 5 Mods: kModsPage, 6 Leaderboard: kBoardPage).
 constexpr int kDisplayPage = 0, kAudioPage = 1, kViewsPage = 3, kDiscPage = 4, kModsPage = 5, kBoardPage = 6;
+std::unique_ptr<Screen> make_achievements_screen();
 std::unique_ptr<Screen> make_settings_screen(App& app, int page = 0, const std::string& install = {});
 // One of its pages as a page of the game's Options (app/options_tiles.h): no tabs, back to the Options.
 std::unique_ptr<Screen> make_options_page(App& app, int page);
@@ -650,7 +702,7 @@ std::unique_ptr<Screen> make_game_screen_at(App& app, std::string place);
 std::unique_ptr<Screen> make_online_game_screen(App& app);
 // A list of models and a 3D view of the selected one; `load` builds the model of an item.
 using ModelLoader = std::function<gt3r::scene::Model(App& app, size_t index)>;
-std::unique_ptr<Screen> make_model_viewer(std::string title, std::vector<std::string> items, ModelLoader load);
+std::unique_ptr<Screen> make_model_viewer(std::string title, std::vector<std::string> items, ModelLoader load, int initial = 0);
 // Drive: a car on a course (screen_race.cpp). Throws FormatError when the disc's lists are not read.
 std::unique_ptr<Screen> make_race_screen(App& app);
 namespace audio {
@@ -694,6 +746,11 @@ struct RaceStart {
     std::shared_ptr<audio::RacePlaylist> playlist;
     // Each entry's start place (0 the front) by the entry's number, 0 the player's (Quick race's custom race); empty: the race's own.
     std::vector<int> grid_slots;
+    race::StartChoice start_choice = race::StartChoice::Default;
+    // The Quick Race tire wear choice (Default: the race's own rule, or a mod event's scale).
+    TireWearSetting tire_wear = TireWearSetting::Default;
+    // The Quick Race fuel usage choice (Default: the race's own rule, or a mod event's scale).
+    FuelUsageSetting fuel_usage = FuelUsageSetting::Default;
     // Launched from Quick race: nothing goes into the saved game (GLCH.is_quick_race = 1, never career_linked).
     bool quick_race = false;
     // An online race's replay as the race is left (null: nothing was recorded); `watch`: the player asked to see it now.
@@ -708,6 +765,8 @@ struct RaceStart {
     bool replay_saved = false;
     std::function<Below()> below;
     std::function<void()> on_replay_saved;
+    // The race could not be started (`why`): called once, before its screen goes back to the one below. (A race with `menus`.)
+    std::function<void(const std::string& why)> not_started;
 };
 std::unique_ptr<Screen> make_race_screen(App& app, const RaceStart& start);
 // Writes a replay among the saved ones (the data folder's replays/), named by its course and the time; its path, "" when it

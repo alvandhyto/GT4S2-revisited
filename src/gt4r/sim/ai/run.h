@@ -35,6 +35,7 @@ struct SmartRun {
     int level = -1;
     std::vector<bool> cars;
     unsigned threads = 0;
+    std::string store; // SmartSetup::store
 };
 
 // A car of a run: its name for the report and its entry (equipment, rolling start).
@@ -58,7 +59,7 @@ FieldRun run_field(Disc& disc, const std::string& course, const std::vector<Fiel
 FieldRun run_field(Disc& disc, const Field::Reader& read, const std::string& course, const std::vector<std::string>& cars, int laps,
                    const Pace& pace = {}, double limit = 0, const std::function<void(const Session&, const Field&)>& on_step = {});
 
-// A disc's car database (the American names) and the program, for building entries.
+// A disc's car database (the American names), for building entries.
 db::SpecDb open_specdb(Disc& disc);
 
 } // namespace gt4r::sim::ai
