@@ -24,7 +24,7 @@ You need a car mod with its own `.glb` first. See [A car with your own 3D model]
 dash. It is the same for every car in Gran Turismo 4. The dash is seen in:
 
 - **Spec II's Interior Camera**, which sits in the cabin. Players turn it on in Spec II's own settings. It sits where the donor
-  car's does
+  car's does, unless you move it: see [Camera places](MODDING.md#camera-places)
 - **a camera of the player's own** (*Settings > Views & replays > Your cameras*) set to *Driver's seat*, with the car shown. This works on every
   disc
 - **VR**, with your own car shown

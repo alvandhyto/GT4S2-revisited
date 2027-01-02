@@ -95,6 +95,7 @@ struct CourseEntry {
 
 // The database of a disc: its tables, labels and string pools, read as they are asked for.
 class ModCars;
+struct ModCarCamera; // mod_car_cameras.h
 struct ModCarExtraParts; // mod_car_parts.h
 class ModMakers;
 class ModWheels;
@@ -209,6 +210,8 @@ public:
     const ModCars& mod_cars();
     // A warning on a mod car's status (ModCars::warn): what the mods' page shows for it.
     void warn_mod_car(const std::string& label, const std::string& warning);
+    // A mod car's camera place changed in its file (ModCars::set_camera): the next race has it.
+    void set_mod_car_camera(const std::string& label, size_t i, const ModCarCamera& c);
     // The mods' wheels (mod_wheels.h), worked out with the mods' cars: their rows and labels in WHEEL, their tiles.
     const ModWheels& mod_wheels();
     // The mods' events (mod_events.h): their RACE rows and labels and their pools of opponents.

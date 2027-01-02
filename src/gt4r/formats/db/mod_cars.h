@@ -12,6 +12,7 @@
 #include "formats/model/gltf.h"
 #include "race/car_lamp_list.h"
 #include "gt4r/formats/db/mod_car_parts.h"
+#include "gt4r/formats/db/mod_car_cameras.h"
 #include "gt4r/formats/db/mod_car_dash.h"
 #include "gt4r/formats/db/specdb.h"
 #include "game/data/mod_car_dealer.h"
@@ -111,6 +112,7 @@ struct ModCarDef {
     };
     std::optional<ExhaustSmokeSpec> exhaust_smoke;
     std::optional<WingSpec> wing;      // [model] wing: fitted wing mount and width in glTF frame
+    ModCarCameras cameras;             // [model] camera_<name>: camera places of a body of its own
     bool driver = true;                // [model] driver = no: no driver figure (a donor's sits wrong in some bodies)
     // Where the driver borrowed from the body car sits in a body of the mod's own (-1 left, 0 the middle, 1 right): [model]
     // driver, else [car] driver_side (the other game's key, which this game reads the same way); unset: the body car's side.
@@ -217,6 +219,8 @@ public:
     const std::vector<ModCarStatus>& statuses() const { return statuses_; }
     // A warning on a loaded car's status found after it is built (the menus' lists: its brand has no dealer), once.
     void warn(const std::string& label, const std::string& warning);
+    // A loaded car's camera place (kModCarCameras' order) as its file has it now (app/place_camera.h wrote it).
+    void set_camera(const std::string& label, size_t i, const ModCarCamera& c);
     // The loaded cars' definitions by label.
     const ModCarDef* def(const std::string& label) const;
     std::vector<std::string> labels() const;

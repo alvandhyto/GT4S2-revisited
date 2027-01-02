@@ -739,6 +739,33 @@ from a car with its driver on a side. The seat, steering wheel, pedals and gear 
 out. This needs a build made after 1.2.0-rc1: an older one leaves a car with `driver_side = center` out of the game, and
 `driver = center` changes nothing there. A car whose donor is a single-seater needs neither line.
 
+#### Camera places
+
+With your own 3D model, the cameras start where the donor car's are, stretched to your car's size. That is rarely right for the
+interior view. You can move each one and see the result while you do it:
+
+1. Turn on *Settings > Mod builder tools*.
+2. Start an offline race in your mod car and pause it.
+3. Press L3, or tap *Place camera*.
+4. Pick the camera at the top, for example *Interior* or *Driver's eye*, then move the sliders. Hold R1 for bigger steps.
+5. Choose *Save to car*. This writes one line to your car's file and leaves the rest of the file alone.
+
+*Reset* puts the camera back where it was when you first opened the panel in this race. If you leave without saving, the new place
+lasts for this race only, so you can drive with it before you decide.
+
+*Place camera* appears only for a mod car with its own `.glb`. It is not there online, in replays or in VR. The Interior and
+Bonnet cameras exist only on a Spec II disc.
+
+You can also write the line by hand in `[model]`:
+
+```ini
+[model]
+camera_interior = 0.35 1.10 -0.20 -4 62   ; x y z, then tilt, lens angle and turn if you need them
+```
+
+The numbers are metres in your model's own glTF frame: x is to the car's left, y is up and z is forward. Every camera name is
+listed in [PLAYING.md](PLAYING.md) under `camera_driver`.
+
 #### Wings and moving parts
 
 `wing = x y z width` gives the mount (metres, glTF frame) and width of a wing fitted at GT Auto, on a body of your own.
