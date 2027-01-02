@@ -1146,6 +1146,10 @@ private:
             a->config().set("game", "start", i ? "hub" : "game");
             a->save_config();
         });
+        rows_.choice("Mod builder tools", {"Off", "On"}, app.config().get("mods", "builder_tools").value_or("off") == "on", [a](size_t i) {
+            a->config().set("mods", "builder_tools", i ? "on" : "off");
+            a->save_config();
+        });
         rows_.action("Data folder", app.data_dir(), "open it", [this, a] { show(*a, a->data_dir()); });
         rows_.action("Screenshots (F12)", "", "open the folder", [this, a] {
             SDL_CreateDirectory((a->data_dir() + "screenshots").c_str());

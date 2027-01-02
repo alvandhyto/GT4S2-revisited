@@ -32,6 +32,7 @@
 #include "gt4r/app/grid_rows.h"
 #include "gt4r/app/options_tiles.h"
 #include "gt4r/app/replay_picture.h"
+#include "gt4r/app/place_camera.h"
 #include "gt4r/app/race_common.h"
 #include "gt4r/app/race_hud.h"
 #include "gt4r/app/race_hud_prologue.h"
@@ -3214,6 +3215,9 @@ public:
             mount_ = race::DriveCamera::kInCar;
     }
     void set_mount(int view) { mount_ = view; }
+    // The player's car seen from one of its camera places while the pause's Place camera is open (app/place_camera.h); -1: as
+    // the player chose.
+    void set_placing(int place) { placing_ = place; }
     void set_replay_style(race::ReplayStyle s) { replay_style_ = s; }
     void set_replay_display(bool on) { replay_display_ = on; }
     // A video export's replay camera (ours): Dive (true) or the normal replay's (false, the display as the options have it), over
@@ -4048,7 +4052,7 @@ public:
         // Ours: a custom camera with its mirror on, where the player put it, at its size: from the in-car view, looking back.
         race::ViewPose pit;
         const gt3r::race::CustomCamera* own = custom();
-        const bool mirror = mount_ == race::DriveCamera::kInCar ? !camera_.aside() : own && own->mirror;
+        const bool mirror = placing_ >= 0 ? false : mount_ == race::DriveCamera::kInCar ? !camera_.aside() : own && own->mirror;
         if (mirror && !world_->pit_camera(focus(), pit) && !finish_view() && !replaying_ && !demonstrating() && (!flow_.player_finished() || editing_) && !menu_scene_ && !watched_ && !start_camera_.active() && !opening_tv() && !look_back && !setup_.look_back) {
             race::ViewPose from = pose;
             if (own) {
@@ -4431,6 +4435,11 @@ public:
         const race::CarState& me = cars[f];
         const render::Mat4 body = world_->visual(f).body_matrix(me);
         race::ViewPose pose;
+        if (placing_ >= 0) {
+            pose = camera_.pose(me, body, world_->visual(f).mounts(), placing_, false);
+            if (!gt3_road_ && !race::DriveCamera::chase(placing_) && !race::DriveCamera::in_car(placing_)) pose.fov = race::shown_angle(pose.fov);
+            return pose;
+        }
         const int leaving = pit_leaving();
         const int view = viewing() && view_.ride_on() ? view_.mount()
                          : leaving >= 0                ? leaving
@@ -5250,6 +5259,7 @@ private:
     bool event_to_best_ = false; // the lap line's gap is to the best lap's time
     int split_gap_car_ = -1; // the car the gap is to (its picture beside it)
     int mount_ = race::DriveCamera::kChase;
+    int placing_ = -1; // set_placing
     std::optional<race::SpecIICameras> specii_; // (a Spec II disc's)
     int gauge_mode_ = -1; // Spec II's Race Gauge Mode: -1 by the view, 0 always the dials, 1 always the small panel
     std::vector<gt3r::race::CustomCamera> customs_; // the player's own cameras that are enabled (Setup::custom_cameras)
@@ -6443,7 +6453,7 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
-        free_photo_hint_ = {}, export_hint_ = {}; // (drawn again below where they are shown)
+        free_photo_hint_ = {}, export_hint_ = {}, place_hint_ = {}; // (drawn again below where they are shown)
         if (!replay_error_.empty()) {
             ui.fill(0, 0, ui.width(), Ui::kHeight, Color{12, 14, 20});
             ui.text_center(Ui::kHeight / 2 - 28, "This replay cannot be shown", colors::kAccent);
@@ -6549,7 +6559,7 @@ public:
         // virtual 36: its fader +0xBC), its words on their own times. (Nor is it drawn under the Race Monitor.)
         const bool monitor_up = monitor_ && race_->watched() && !race_->replaying();
         const bool license_fading = is_license(sequence_) && !prologue_hud_ && results_shown();
-        if (setup_.hud && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
+        if (setup_.hud && !place_camera_ && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
                 hud_state_.gt7 = app.video().race_display == settings::RaceDisplay::Gt7;
                 const race::ModHud* mod_hud = app.chosen_mod_hud();
@@ -6740,7 +6750,8 @@ public:
                 ui.text(x + 10, 24, Ui::elide(text, w - 20), Color{255, 255, 255, u8(255 * strength)});
             }
         }
-        if (paused_) {
+        if (paused_ && place_camera_) place_camera_->render(ui, race_->world().visual(0));
+        else if (paused_) {
             if (online_) {
                 pause_question_.render(ui);
             } else if (pause_question_.open()) {
@@ -6754,6 +6765,7 @@ public:
             }
             if (!online_ && !pause_question_.open()) draw_song(app, ui, true);
             if (!pause_question_.open() && free_photo_allowed()) draw_free_photo_hint(app, ui);
+            if (!pause_question_.open() && place_camera_allowed(app)) draw_place_camera_hint(app, ui);
         }
         if (export_setup_) render_export_setup(app, ui); // (over the held replay)
         else if (!paused_ && replay_paused_ && free_photo_allowed()) draw_free_photo_hint(app, ui); // (a replay held still)
@@ -7592,6 +7604,38 @@ private:
         return false;
     }
 
+    // ---- Ours: Place camera (app/place_camera.h), L3 in an offline race's pause, for a mod car with a body of its own, when
+    // Settings > Mod builder tools is on.
+    bool place_camera_allowed(App& app) const {
+        if (!paused_ || !free_photo_allowed() || race_->viewing() || race_->watched() || race_->focused() != 0) return false;
+        if (app.config().get("mods", "builder_tools").value_or("off") != "on" || vr::head_looks(app)) return false;
+        return app.db() && app.db()->mod_cars().def(race_->world().car_label(0)) && PlaceCamera::possible(race_->world().visual(0));
+    }
+    void open_place_camera(App& app) {
+        place_camera_ = std::make_unique<PlaceCamera>(race_->world().car_label(0), race_->world().visual_to_edit(0), race_->mount(), app.disc() && app.disc()->info().specii);
+        race_->set_placing(place_camera_->place(race_->world().visual(0)));
+    }
+    void close_place_camera() {
+        place_camera_.reset();
+        if (race_) race_->set_placing(-1);
+    }
+    void draw_place_camera_hint(const App& app, Ui& ui) const {
+        const bool touch = app.touch_ui();
+        const std::string hint = pad_hints_ ? Ui::expand_prompts("{L3} place camera") : std::string("Place camera");
+        const float pad = touch ? 32 : 16, h = touch ? 28.0f : 18.0f, w = std::ceil(Ui::text_width(hint)) + pad;
+        const float x = std::floor((ui.width() - w) / 2), y = free_photo_hint_.h > 0 ? std::ceil(free_photo_hint_.bottom()) + 4 : 6;
+        ui.fill(x, y, w, h, Color{0, 0, 0, 150});
+        if (touch) ui.frame(x, y, w, h, colors::kDim);
+        ui.text(x + pad / 2, y + std::floor((h - 8) / 2), hint, colors::kText);
+        place_hint_ = {x, y, w, h};
+        ui.touch_first(place_hint_);
+    }
+    bool place_camera_hint_tapped(const App& app) const {
+        for (const gt3r::PointerInput::Action& a : app.pointer())
+            if (a.kind == gt3r::PointerInput::Action::Kind::Click && place_hint_.contains(a.x, a.y)) return true;
+        return false;
+    }
+
     // ---- The photo pause (app/race_photo.h): the Replay Theater's replays and the photo drive's (0x10CA50, 0x11ABE0 set it as the
     // race's second pause, +0xE404), Select in a replay or in the photo drive's B-spec run.
     // The race's mode on a photo's record (+0xD8: the race's +0xD68; ✔ 13 in the original's photo drive).
@@ -7967,6 +8011,11 @@ private:
         if (pause_question_.open()) {
             pause_question_.update(app, dt);
         } else {
+            if (place_camera_) {
+                if (!place_camera_->update(app, m, race_->world().visual_to_edit(0))) return close_place_camera();
+                return race_->set_placing(place_camera_->place(race_->world().visual(0)));
+            }
+            if ((m.pressed(PadButton::L3) || place_camera_hint_tapped(app)) && place_camera_allowed(app)) return open_place_camera(app);
             // Ours: R3 (or its hint tapped) the free photo mode over the race held still; it comes back to this pause.
             if ((m.pressed(PadButton::R3) || free_photo_hint_tapped(app)) && free_photo_allowed()) return open_free_photo(app);
             // Ours: L1 / R1 skip the race song shown under the entries (the paused music stays silent until the race goes on).
@@ -8021,6 +8070,7 @@ private:
         }
     }
     void close_pause(std::string result) { // (by value: the result given is often pause_result_ itself)
+        close_place_camera();
         pause_question_.close();
         paused_ = false;
         pause_.reset();
@@ -9865,6 +9915,8 @@ private:
     bool scrub_checked_ = false;
     std::unique_ptr<RacePhotoPause> photo_; // the photo pause (Select in the Replay Theater and the photo drive)
     mutable gt3r::UiRect free_photo_hint_; // where its hint was drawn this frame (none: not shown)
+    std::unique_ptr<PlaceCamera> place_camera_; // the pause's Place camera, while it is open
+    mutable gt3r::UiRect place_hint_;           // its hint, as free_photo_hint_
     std::unique_ptr<RaceFreePhoto> free_photo_; // ours: the free photo mode (R3 from a held replay, the photo pause, the race's pause)
     std::unique_ptr<gt3r::VideoExport> export_;            // ours: a replay's video export under way (start_export)
     std::unique_ptr<gt3r::VideoExportSetup> export_setup_; // its setup panel open over a held replay

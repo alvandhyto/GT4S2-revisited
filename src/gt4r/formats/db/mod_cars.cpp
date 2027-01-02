@@ -419,6 +419,26 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     }
                     if (!(f[3] > 0)) return fail("[model] wing: width must be positive");
                     d.wing = ModCarDef::WingSpec{{f[0], f[1], f[2]}, f[3]};
+                } else if (const auto place = std::find_if(std::begin(kModCarCameras), std::end(kModCarCameras),
+                                                           [&](const ModCarCameraPlace& p) { return key == std::string("camera_") + p.name; });
+                           place != std::end(kModCarCameras)) {
+                    const std::vector<std::string> ws = words(v);
+                    if (ws.size() < 3 || ws.size() > 6) return fail("[model] " + key + ": expected 'x y z [pitch [fov [yaw]]]'");
+                    float f[6] = {};
+                    for (size_t i = 0; i < ws.size(); ++i) {
+                        const auto n = number(ws[i]);
+                        if (!n) return fail("[model] " + key + ": not a number: '" + ws[i] + "'");
+                        f[i] = float(*n);
+                    }
+                    ModCarCamera c;
+                    c.pos = {f[0], f[1], f[2]};
+                    if (ws.size() > 3) c.pitch = f[3];
+                    if (ws.size() > 4) c.fov = f[4];
+                    if (ws.size() > 5) c.yaw = f[5];
+                    if (c.pitch && !(std::fabs(*c.pitch) <= 60)) return fail("[model] " + key + ": pitch: -60 to 60 degrees");
+                    if (c.fov && !(*c.fov >= 20 && *c.fov <= 120)) return fail("[model] " + key + ": fov: 20 to 120 degrees");
+                    if (c.yaw && !(std::fabs(*c.yaw) <= 180)) return fail("[model] " + key + ": yaw: -180 to 180 degrees");
+                    d.cameras[size_t(place - std::begin(kModCarCameras))] = c;
                 } else known = false;
             } else if (sn.rfind("material.", 0) == 0) {
                 // [material.<name>]: the settings of the body's materials whose names contain <name>
@@ -1814,6 +1834,10 @@ ModCars ModCars::build_defs(SpecDb& db, std::vector<ModCarDef> defs, const std::
 const ModCarDef* ModCars::def(const std::string& label) const {
     const auto it = defs_.find(label);
     return it == defs_.end() ? nullptr : &it->second;
+}
+
+void ModCars::set_camera(const std::string& label, size_t i, const ModCarCamera& c) {
+    if (const auto it = defs_.find(label); it != defs_.end() && i < kModCarCameraCount) it->second.cameras[i] = c;
 }
 
 void ModCars::warn(const std::string& label, const std::string& warning) {

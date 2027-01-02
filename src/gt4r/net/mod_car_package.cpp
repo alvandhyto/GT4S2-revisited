@@ -271,6 +271,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
         {std::fabs(d->model_lower_mm) <= 500, "body offset"},
         {d->materials.size() <= 64, "material settings"},
         {!d->wing || (near_car(d->wing->pos) && d->wing->width <= 5), "wing mount"},
+        {std::all_of(d->cameras.begin(), d->cameras.end(), [&](const auto& c) { return !c || near_car(c->pos); }), "camera place"},
         {std::all_of(d->exhausts.begin(), d->exhausts.end(), [&](const auto& e) { return near_car(e.pos); }), "exhaust"},
     };
     for (const auto& [ok, what] : ranges)

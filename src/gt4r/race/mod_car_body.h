@@ -5,6 +5,7 @@
 // body car's wheels, lamps, shadows, driver and camera places (CarVisual::Options::mod_body).
 
 #include "gt4r/base/types.h"
+#include "gt4r/formats/db/mod_car_cameras.h"
 #include "gt4r/formats/db/mod_car_dash.h"
 #include "formats/model/car_model.h"
 #include "formats/model/gltf.h"
@@ -45,6 +46,7 @@ struct ModCarBody {
     gt3r::race::ModLamps lamps; // [lamps]: the body of its own's lamp glows (race/car_lamp_list.h)
     std::vector<ExhaustSpec> exhausts;            // [model] exhaust: exhaust ends in glTF frame
     std::optional<WingSpec> wing;                 // [model] wing: fitted wing mount and width in glTF frame
+    db::ModCarCameras cameras;                    // [model] camera_<name>
     bool no_driver = false;                       // [model] driver = no: the driver figure left out
     std::vector<gt3r::GlbMaterialSettings> materials; // [material.<name>]: its materials' lighting and reflections
     // [dash], [lap_box]: its working dash, the sections' text (for key()) and its digits' pictures' host files by their names.

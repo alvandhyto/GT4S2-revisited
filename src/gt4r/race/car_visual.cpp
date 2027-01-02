@@ -1729,6 +1729,19 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
         // (the camera places as before donor_fit: fitted only to a mod's own [fit]; a donor_fit car keeps its donor's views,
         // which put the chase view high and far on a car fitted to a smaller donor)
         if (mod->fit) for (CameraMount& cm : mounts_) cm.pos = fit_point(*mod->fit, cm.pos);
+    if (own) {
+        // The mod's own camera places, in its body's frame (own_body's drop).
+        own_ground_ = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + mod->lower;
+        spec_ii_places_ = opt.spec_ii_places;
+        std::optional<db::ModCarCamera> driver;
+        for (size_t i = 0; i < db::kModCarCameraCount; ++i)
+            if (db::kModCarCameras[i].place == DriveCamera::kInCar) driver = mod->cameras[i];
+        for (size_t i = 0; i < db::kModCarCameraCount; ++i) {
+            const int place = db::kModCarCameras[i].place;
+            if (mod->cameras[i]) set_own_camera(i, *mod->cameras[i]);
+            else if (driver && (place == 10 || place == 11)) set_own_camera(i, {driver->pos, {}, {}, {}}); // (the driver's eye, looking aside)
+        }
+    }
     if (own && !mod->exhausts.empty()) {
         const float ground = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + mod->lower;
         exhausts_.clear();
@@ -1861,8 +1874,62 @@ void CarVisual::build_driver(ByteSpan file, const Options& opt, const std::strin
     }
 }
 
+int CarVisual::own_camera_place(size_t i) const {
+    if (!own_ground_ || i >= db::kModCarCameraCount) return -1;
+    return spec_ii_places_ ? db::kModCarCameras[i].spec_ii : db::kModCarCameras[i].place;
+}
+
+void CarVisual::set_own_camera(size_t i, const db::ModCarCamera& c) {
+    const int place = own_camera_place(i);
+    if (place < 0) return; // (no such view on this disc)
+    const db::ModCarCameraPlace& p = db::kModCarCameras[i];
+    if (mounts_.size() <= size_t(place)) mounts_.resize(size_t(place) + 1);
+    CameraMount& m = mounts_[size_t(place)];
+    const auto zoom = [](float degrees) { return 1.0f / std::tan(degrees * 0.5f * 3.14159265f / 180.0f); };
+    if (m.flags == 0) m.pitch = -p.pitch, m.yaw = p.yaw, m.roll = 0, m.zoom = zoom(p.fov), m.flags = p.flags;
+    if (p.steady_view) m.yaw = m.roll = 0, m.flags = p.flags;
+    m.pos = {-c.pos[0], c.pos[1] - *own_ground_, -c.pos[2]};
+    if (c.pitch) m.pitch = -*c.pitch;
+    if (c.fov) m.zoom = zoom(*c.fov);
+    if (c.yaw) m.yaw = *c.yaw;
+    if (spec_ii_places_ && place == DriveCamera::kInterior) own_interior_eye_ = m.pos;
+}
+
+db::ModCarCamera CarVisual::own_camera(size_t i) const {
+    const int place = own_camera_place(i);
+    if (place < 0) return {};
+    const db::ModCarCameraPlace& p = db::kModCarCameras[i];
+    const bool has = size_t(place) < mounts_.size() && mounts_[size_t(place)].flags != 0;
+    // (a place the car lacks: from the driver's eye, or where DriveCamera::pose puts that)
+    CameraMount m;
+    if (has) m = mounts_[size_t(place)];
+    else if (!mounts_.empty() && mounts_[0].flags != 0) m.pos = mounts_[0].pos;
+    else m.pos = {0, 1.0f, 0.2f};
+    db::ModCarCamera c;
+    c.pos = {-m.pos.x, m.pos.y + *own_ground_, -m.pos.z};
+    c.pitch = has ? -m.pitch : p.pitch, c.yaw = has ? m.yaw : p.yaw;
+    c.fov = has && m.zoom > 0.1f && std::isfinite(m.zoom) ? 2 * std::atan(1.0f / m.zoom) * 180.0f / 3.14159265f : p.fov;
+    return c;
+}
+
+void CarVisual::restore_own_camera(size_t i) {
+    const int place = own_camera_place(i);
+    if (!kept_places_ || place < 0 || size_t(place) >= mounts_.size()) return;
+    const CameraPlaces& from = *kept_places_;
+    mounts_[size_t(place)] = size_t(place) < from.mounts.size() ? from.mounts[size_t(place)] : CameraMount{};
+    if (spec_ii_places_ && place == DriveCamera::kInterior) own_interior_eye_ = from.interior_eye;
+}
+
 bool CarVisual::driver_shows(const CarState& s, const render::Vec3& eye, const LodView* view) const {
     const render::Vec3 at = v3(s.position) - eye;
+    // From a mod body's own interior place a still driver would be in the way: the figure sits where the body car's does.
+    if (own_interior_eye_ && !moving_driver_) {
+        // (measured from the body's origin, where DriveCamera::pose puts the place)
+        const Mat4 body = body_matrix(s);
+        const render::Vec3 e = eye - render::Vec3{body.at(0, 3), body.at(1, 3), body.at(2, 3)};
+        const render::Vec3 d = render::Vec3{render::dot(e, v3(s.right)), render::dot(e, v3(s.up)), -render::dot(e, v3(s.forward))} - *own_interior_eye_;
+        if (render::length(d) < 0.15f) return false;
+    }
     const float depth = std::max(view && view->k > 0 ? render::dot(at, view->forward) : render::length(at), 0.0001f);
     const float k = view && view->k > 0 ? view->k : 721.2f; // (the chase view's)
     return k / depth / 420.0f >= 0.025f;

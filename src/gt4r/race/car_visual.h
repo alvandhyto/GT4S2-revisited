@@ -127,6 +127,7 @@ public:
     struct Options {
         u32 paint = 0;      // Pat0 paint
         int lamp_level = 0; // 0 lights off, 1 on (a night course)
+        bool spec_ii_places = false; // the camera places numbered as on a Spec II disc (db::kModCarCameras)
         bool night_body = false; // with lamp_level 0: the body with its lights on too (light_lamps: a race into the night)
         ByteSpan wing;      // a fitted wing's model set (wing/lod/<label>); empty: none
         // A fitted wheel's model set (wheel/lod/<label>, wheel/menu/<label>: a WHEEL row's label), drawn in place of the
@@ -373,6 +374,16 @@ public:
     const posture::Skeleton* still_skeleton(size_t seat) const { return seat < still_.size() ? &still_[seat]->skeleton() : nullptr; }
     void set_still_skeleton(size_t seat, const posture::Skeleton& s);
     const std::vector<CameraMount>& mounts() const { return mounts_; }
+    // The camera places of a mod's own body (db::kModCarCameras' order), moved while the race is held still
+    // (app/place_camera.h). The place's number in mounts() on this disc; -1: no such view, or not a body of a mod's own.
+    int own_camera_place(size_t i) const;
+    db::ModCarCamera own_camera(size_t i) const; // as it is now, every value given (the usual ones where the car has none)
+    void set_own_camera(size_t i, const db::ModCarCamera& c);
+    // The places as they are now kept (the first call's), for restore_own_camera to put one back.
+    void keep_camera_places() {
+        if (!kept_places_) kept_places_ = CameraPlaces{mounts_, own_interior_eye_};
+    }
+    void restore_own_camera(size_t i);
     // The car's lamps for their glows at night (the file's three lists: lit with the lights, the
     // tail lamps, the brake lamps), in the model's frame. `head`, `brake`, `tail`: the course's
     // strengths for each list.
@@ -478,6 +489,14 @@ private:
     float reflection_c0_ = -1, reflection_c1_ = 0;
     Shadow shadow_look_;
     std::vector<CameraMount> mounts_;
+    std::optional<render::Vec3> own_interior_eye_; // the mod body's own interior place (driver_shows)
+    std::optional<float> own_ground_;              // m: the model's origin over the ground (a mod's own body)
+    bool spec_ii_places_ = false;
+    struct CameraPlaces {
+        std::vector<CameraMount> mounts;
+        std::optional<render::Vec3> interior_eye;
+    };
+    std::optional<CameraPlaces> kept_places_;
     std::vector<ExhaustEnd> exhausts_;
     std::vector<render::Vec3> spark_points_;
     render::Vec3 min_, max_;

@@ -609,6 +609,7 @@ public:
 
     const race::CourseScene& course() const { return *course_; }
     const race::CarVisual& visual(size_t i) const { return *car_visuals_[i]; }
+    race::CarVisual& visual_to_edit(size_t i) { return *car_visuals_[i]; } // (its camera places: app/place_camera.h)
     // A car's driver's figure (seat 0) or co-driver's (seat 1) as drawn last, in the car's frame (CarVisual::body_matrix); none
     // without one. And a skeleton given in its place (a film's figure, developed).
     std::optional<race::posture::Skeleton> driver_skeleton(size_t car, size_t seat) const;

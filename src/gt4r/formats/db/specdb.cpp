@@ -429,6 +429,10 @@ void SpecDb::warn_mod_car(const std::string& label, const std::string& warning) 
     if (mods_) mods_->warn(label, warning);
 }
 
+void SpecDb::set_mod_car_camera(const std::string& label, size_t i, const ModCarCamera& c) {
+    if (mods_) mods_->set_camera(label, i, c);
+}
+
 std::vector<std::string> SpecDb::add_mod_cars() {
     prepare_mods();
     if (prologue_ || !mods_) return {};
