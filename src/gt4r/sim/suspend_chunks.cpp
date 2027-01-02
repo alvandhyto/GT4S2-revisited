@@ -211,7 +211,7 @@ Bytes encode_launch_shell(const LaunchShell& v) {
     w.str32(v.menu_project), w.str32(v.menu_page), w.str32(v.menu_widget), w.str32(v.next_project), w.str32(v.next_arg);
     w.s32v(v.saved_menu_depth), w.bytes32(v.saved_menu_stack, 0x100);
     w.s32v(v.playlist_position), w.bytes32(v.playlist_played, 128);
-    if (v.run_start >= 0) w.f32v(v.run_start), w.f32v(v.run_finish);
+    if (v.run_start >= 0) w.u32v(std::bit_cast<u32>(v.run_start)), w.u32v(std::bit_cast<u32>(v.run_finish));
     return w.finish();
 }
 
@@ -319,7 +319,7 @@ LaunchShell parse_launch_shell(ByteSpan bytes) {
     v.saved_menu_depth = r.s32v(), v.saved_menu_stack = r.bytes32(0x100);
     v.playlist_position = r.s32v(), v.playlist_played = r.bytes32(128);
     if (r.remaining() > 0) {
-        v.run_start = r.f32v(), v.run_finish = r.f32v();
+        v.run_start = std::bit_cast<float>(r.u32v()), v.run_finish = std::bit_cast<float>(r.u32v());
         need(v.run_start >= 0 && v.run_start <= 1 && v.run_finish >= 0 && v.run_finish <= 1, "invalid GLCH point-to-point places");
     }
     r.require_done("GLCH");
