@@ -2175,7 +2175,9 @@ public:
         // 0x3952C0 / 0x395228), else the road's; its height from the road under it (0x3FCA08). A grid place's own height is
         // rough on some courses: Apricot Hill's are 4 m under the road, playtest B25.)
         const race::RoadSection* section = world_->simulated() ? world_->start_race().section : nullptr;
-        const std::vector<course::Runway::Place>& places = section && !section->grid.empty() ? section->grid : road.grid;
+        // (Ours: a point-to-point race's own grid, behind its start: the road's is empty then, its cars elsewhere.)
+        const bool run = world_->simulated() && !world_->start_race().run_grid.empty();
+        const std::vector<course::Runway::Place>& places = run ? world_->start_race().run_grid : section && !section->grid.empty() ? section->grid : road.grid;
         course::Runway::Place grid;
         if (!places.empty()) grid = places[0];
         if (float y; !places.empty() && road.height_at(grid.pos.x, grid.pos.z, grid.pos.y + 50.0f, y)) grid.pos.y = y;
