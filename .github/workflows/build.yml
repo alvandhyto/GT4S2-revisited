@@ -600,8 +600,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-package-${{ matrix.name }}-${{ github.sha }}
+          # The dot ends the name: with a dash, windows-x64 would also take windows-x64-vr's cache. (The dashed key: caches from before.)
+          key: ccache-package-${{ matrix.name }}.${{ github.sha }}
           restore-keys: |
+            ccache-package-${{ matrix.name }}.
             ccache-package-${{ matrix.name }}-
             ccache-desktop-${{ matrix.os }}-
       - name: Configure
