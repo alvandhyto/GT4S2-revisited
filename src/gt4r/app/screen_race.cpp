@@ -9419,6 +9419,28 @@ private:
         for (const std::shared_ptr<menu::LiveWidget>& page : menus_->open_pages()) hide(page);
     }
 
+    // A point-to-point race on the page before it: the run's own length in place of the lap's and the total, and no laps.
+    void show_run_length() {
+        const race::StartRace& r = race_->world().start_race();
+        const bool miles = menus_->game().option_text("unit_velocity") == "MPH";
+        const float run = r.run_finish > r.run_start ? r.run_finish - r.run_start : r.run_finish - r.run_start + race_->lap_length();
+        char length[32];
+        std::snprintf(length, sizeof length, "%.2f%s", double(run * (miles ? 0.000621371f : 0.001f)), miles ? "miles" : "km");
+        const std::function<void(const std::shared_ptr<menu::LiveWidget>&)> show = [&](const std::shared_ptr<menu::LiveWidget>& w) {
+            if (!w) return;
+            if (w->is("TextFace") && w->name == "Laps") w->set_property("visible", script::Value::integer(0));
+            if (w->is("TextFace") && w->name == "CourseLength") {
+                // ("Course Length: 1.31miles (Total Length: 1.31miles)", in the disc's language)
+                const std::string now = w->data.text("text");
+                const size_t colon = now.find(": ");
+                const std::string text = (colon == std::string::npos ? std::string() : now.substr(0, colon + 2)) + length;
+                if (text != now) w->set_property("text", script::Value::string(text));
+            }
+            for (const std::shared_ptr<menu::LiveWidget>& c : w->children) show(c);
+        };
+        for (const std::shared_ptr<menu::LiveWidget>& page : menus_->open_pages()) show(page);
+    }
+
     // The guide film's page told its scene is over: its script's end (COMMAND_CONTINUE).
     void end_guide() {
         const std::function<bool(const std::shared_ptr<menu::LiveWidget>&)> tell = [&](const std::shared_ptr<menu::LiveWidget>& w) {
@@ -9492,6 +9514,7 @@ private:
         for (int n = 0; clock_ >= race_->step_length() && n < 4; ++n) clock_ -= race_->step_length(), race_->step({}, true);
         clock_ = std::min(clock_, double(race_->step_length()));
         if (guide_page_ && !guide_told_) hide_guide_buttons();
+        if (race_->world().start_race().run_start >= 0) show_run_length();
         // The guide film ends with the recording or on Start (✔ "スタートボタンを押すと終了します").
         if (guide_page_ && !guide_told_ && (race_->guide_done() || m.pressed(PadButton::Start))) end_guide();
         if (!menus_->finished()) return;

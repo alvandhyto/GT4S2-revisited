@@ -2,6 +2,7 @@
 
 #include "app/landscape.h"
 #include "base/log.h"
+#include "gt4r/app/presence.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway.h"
@@ -183,6 +184,7 @@ public:
             if (next.valid()) {
                 line_ = std::move(next);
                 std::swap(run_.course, other_);
+                name_ = course_title(app, run_.course);
                 run_.start = line_.nearest_world(a.wx, a.wz), run_.finish = line_.nearest_world(b.wx, b.wz);
                 settle(true);
                 sound("cursor");
