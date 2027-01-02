@@ -111,10 +111,10 @@ TEST(disc_mod_car_kits_at_the_dealer) {
     f.press({menu::Key::Accept, menu::Key::Accept});
     CHECK(f.page() == "BuyCarRoot" && f.focus() == "CarItem");
     CHECK(!menu::dealer_kits(*f.rt) && !menu::change_dealer_kit(*f.rt, 1)); // (the disc's first car)
-    for (size_t i = 0; i + 1 < count; ++i) f.press({menu::Key::Right});
+    const auto shown = [&] { return f.rt->vm().lookup("GTmodeProject::BuyCarRoot::current_car").as_string(); };
+    for (size_t i = 0; i + 1 < count && shown() != "gt4r_kits_26"; ++i) f.press({menu::Key::Right});
     std::optional<menu::DealerKits> k = menu::dealer_kits(*f.rt);
     CHECK(k && k->at == 0 && k->kits.size() == 3 && k->kits[1].name == "Kit B" && k->kits[2].name == "Race Kit");
-    const auto shown = [&] { return f.rt->vm().lookup("GTmodeProject::BuyCarRoot::current_car").as_string(); };
     CHECK(shown() == "gt4r_kits_26");
     CHECK(menu::change_dealer_kit(*f.rt, -1));
     f.rt->settle();

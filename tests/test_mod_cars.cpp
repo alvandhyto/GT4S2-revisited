@@ -335,6 +335,56 @@ std::unique_ptr<menu::Runtime> menus_with(Disc& d, std::string list) { return me
 
 } // namespace
 
+// A car's place on a maker's list, from 0 (the list's size when it is not there).
+static size_t place_of(const std::vector<script::Value>* items, const std::string& label) {
+    size_t i = 0;
+    while (items && i < items->size() && (*items)[i].as_string() != label) ++i;
+    return i;
+}
+
+// Mod cars on a maker's list in the disc's order: by kind (normal, tuned, concept, racing), then by power, wherever they are
+// made from; the disc's own cars stay in theirs.
+TEST(mod_car_place_on_the_makers_lists) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("no Gran Turismo 4 disc");
+    const auto list = std::make_shared<std::string>();
+    std::unique_ptr<menu::Runtime> rt = menus_with(*disc, list);
+    auto press = [&](std::initializer_list<menu::Key> keys) {
+        for (menu::Key k : keys) rt->key(k), rt->settle();
+    };
+    rt->game().card.has_game_data = true, rt->game().username = "Player";
+    rt->boot();
+    rt->start_project(rt->first_project());
+    rt->settle();
+    if (rt->current_page() && rt->current_page()->name == "MovieRoot") press({menu::Key::Start});
+    CHECK(rt->finished() && rt->advance());
+    rt->settle();
+    press({menu::Key::Down, menu::Key::Accept});
+    CHECK(rt->finished() && rt->wanted_project() == "gtmode" && rt->advance());
+    rt->settle();
+    const auto labels = [&](const char* key) {
+        std::vector<std::string> out;
+        if (const std::vector<script::Value>* v = rt->vm().lookup(std::string("GTmodeProject::NewCarData::") + key + "_carlist").items())
+            for (const script::Value& x : *v) out.push_back(x.as_string());
+        return out;
+    };
+    const std::vector<std::string> bmw = labels("bmw");
+    CHECK(!bmw.empty());
+    // The same engine (an M3's, 343 PS) as a normal car and as a racing car; an M3 GTR's (450 PS) as a racing car.
+    *list = write_car("gt4r_test_place_a.ini", "[car]\nlabel = gt4r_test_place_a\nname = Place A\ndonor = m3_04\n") +
+            write_car("gt4r_test_place_b.ini", "[car]\nlabel = gt4r_test_place_b\nname = Place B\ndonor = m3_04\ncategory = racing\n") +
+            write_car("gt4r_test_place_c.ini", "[car]\nlabel = gt4r_test_place_c\nname = Place C\ndonor = m3_gtr_alms_01\n");
+    CHECK(menu::refresh_mod_cars(*rt).size() == 3);
+    std::vector<std::string> now = labels("bmw");
+    const auto at = [&](const std::string& label) { return std::find(now.begin(), now.end(), label) - now.begin(); };
+    CHECK(now.size() == bmw.size() + 3);
+    CHECK(at("gt4r_test_place_a") == at("m3_04") + 1);
+    CHECK(at("gt4r_test_place_b") == at("_320i_etcc_03") + 1 && at("gt4r_test_place_b") < at("m3_gtr_alms_01"));
+    CHECK(at("gt4r_test_place_c") == at("m3_gtr_alms_01") + 1);
+    for (const char* label : {"gt4r_test_place_a", "gt4r_test_place_b", "gt4r_test_place_c"}) std::erase(now, label);
+    CHECK(now == bmw);
+}
+
 // A mod car of Alfa Romeo's at the end of its dealer's list, bought there into the garage.
 TEST(mod_car_at_its_dealer) {
     Disc* disc = gt4_disc();
@@ -360,14 +410,14 @@ TEST(mod_car_at_its_dealer) {
     rt->set_focus(*rt->current_page(), rt->current_page()->child("ScrollWindow")->child("clip")->child("space")->child("DealerItaly"));
     press({menu::Key::Accept});
     CHECK(page() == "NationRoot" && focus() == "alfaromeo");
-    // The dealer's list: the disc's five, then the mod car.
+    // The dealer's list: the disc's five and the mod car, beside the 147 it is made of (the same kind and power).
     const script::Value carlist = rt->vm().lookup("GTmodeProject::NewCarData::alfaromeo_carlist");
     const std::vector<script::Value>* items = carlist.items();
-    CHECK(items && items->size() >= 2 && items->back().as_string() == "gt4r_test_alfa_26"); // (the US disc's five and the mod's)
+    CHECK(items && items->size() >= 2 && place_of(items, "gt4r_test_alfa_26") == place_of(items, "_147_20_twinspark_02") + 1);
     CHECK(items && rt->vm().lookup("GTmodeProject::NewCarData::alfaromeo_carnum").i == s32(items->size()));
     press({menu::Key::Accept, menu::Key::Accept});
     CHECK(page() == "BuyCarRoot" && focus() == "CarItem");
-    for (size_t i = 0; items && i + 1 < items->size(); ++i) press({menu::Key::Right}); // (to the last: the mod car)
+    for (size_t i = 0; i < place_of(items, "gt4r_test_alfa_26"); ++i) press({menu::Key::Right});
     press({menu::Key::Accept, menu::Key::Accept}); // the car, its paint
     CHECK(focus() == "Buy");
     press({menu::Key::Accept, menu::Key::Right, menu::Key::Accept});
@@ -409,10 +459,10 @@ TEST(mod_car_parts_in_the_menus) {
     map("DealerItaly");
     press({menu::Key::Accept});
     const script::Value carlist = rt->vm().lookup("GTmodeProject::NewCarData::alfaromeo_carlist");
-    CHECK(page() == "NationRoot" && carlist.items() && carlist.items()->back().as_string() == "gt4r_test_alfa_26");
+    CHECK(page() == "NationRoot" && carlist.items() && place_of(carlist.items(), "gt4r_test_alfa_26") < carlist.items()->size());
     if (!carlist.items()) return;
     press({menu::Key::Accept, menu::Key::Accept});
-    for (size_t i = 0; i + 1 < carlist.items()->size(); ++i) press({menu::Key::Right});
+    for (size_t i = 0; i < place_of(carlist.items(), "gt4r_test_alfa_26"); ++i) press({menu::Key::Right});
     press({menu::Key::Accept, menu::Key::Accept, menu::Key::Accept, menu::Key::Right, menu::Key::Accept});
     CHECK(page() == "GetCarRoot" && game.garage.size() == 1);
     if (game.garage.empty()) return;
@@ -553,7 +603,7 @@ TEST(mod_car_added_later) {
     *menus_list = *list;
     CHECK(menu::refresh_mod_cars(*rt).size() == 2);
     items = rt->vm().lookup("GTmodeProject::NewCarData::alfaromeo_carlist").items();
-    CHECK(items && items->size() == disc_cars + 1 && items->back().as_string() == "gt4r_test_alfa_26");
+    CHECK(items && items->size() == disc_cars + 1 && place_of(items, "gt4r_test_alfa_26") < disc_cars + 1);
     CHECK(rt->vm().lookup("GTmodeProject::NewCarData::alfaromeo_carnum").i == s32(disc_cars + 1));
     CHECK(menu::refresh_mod_cars(*rt).empty());
 }
@@ -1054,7 +1104,7 @@ TEST(mod_car_removed_later) {
     rt->set_focus(*rt->current_page(), rt->current_page()->child("ScrollWindow")->child("clip")->child("space")->child("DealerItaly"));
     press({menu::Key::Accept});
     const auto carlist = [&] { return rt->vm().lookup("GTmodeProject::NewCarData::alfaromeo_carlist").items(); };
-    CHECK(carlist() && !carlist()->empty() && carlist()->back().as_string() == "gt4r_test_alfa_26");
+    CHECK(carlist() && place_of(carlist(), "gt4r_test_alfa_26") < carlist()->size());
     const size_t listed = carlist() ? carlist()->size() : 0; // (the dealer's cars and the mod's)
     menu::Database& d = menu::natives_of(*rt)->db();
     CHECK(d.car("gt4r_test_alfa_26") != nullptr);

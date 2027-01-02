@@ -577,8 +577,8 @@ long side), `scale a [b]`, `test x y z` (the point tested for being in sight, on
 brake lamp lit only while braking, or fading with the brake), `flash n phase` (pattern 1 or 2; a pace car's beacons) and
 `spoiler 0|1` (out with a wing fitted). A lamp giving `faces`, `color` and `power` takes nothing from the body car.
 `gt4tool car-lamps <disc> <car label>` prints a disc car's lamps so, every field set, for a body standing where that car
-does: the same lamps read back. A mod car is at the end of its maker's dealer and of its maker's page in Arcade (always available
-there). The Mods page lists each mod's cars, and why one is not in the game (and, from launch, a car whose brand no dealer
+does: the same lamps read back. A mod car is at its maker's dealer and on its maker's page in Arcade (always available there), placed
+among the game's own cars by kind (road cars first, racing cars last) and power. The Mods page lists each mod's cars, and why one is not in the game (and, from launch, a car whose brand no dealer
 sells: it is sold at its maker's); `gt4tool modcar <disc> <mods folder>
 [disc:<label> ...]` does the same and prints the weight, power, gears and tires the race builds of each, next to its donor's. A save keeps the car by a code its label
 gives: with its mod removed (or switched off) the garage leaves the car out and the save keeps it as it was, the car driven

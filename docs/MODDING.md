@@ -432,7 +432,9 @@ backfire_2 = sounds/pop2.wav         ; optional: a second pop; each time the gam
 | `kit_of` | this car is a body kit of another: that car's label. `none`: it is not, whatever its name |
 | `kit` | the kit's name on the dealer's page (`Kit B`); on the car itself, the name of the car without a kit (else `Stock`) |
 
-A mod car is listed at the end of its maker's dealer and its maker's page in Arcade (where it is always available).
+A mod car is listed at its maker's dealer and on its maker's page in Arcade (where it is always available), in the game's own
+order: normal cars, tuned cars, concepts, then racing cars, each by catalogued power. Its kind is its donor's unless the file
+says otherwise.
 Pictures the mod leaves out are the body car's.
 
 **Body kits.** Make each kit a car of its own (its own label, body, wheels and figures). The dealer then lists the car once, and

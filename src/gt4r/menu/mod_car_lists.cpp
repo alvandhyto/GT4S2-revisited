@@ -4,7 +4,7 @@
 // makers' pages show the cars of the module CarData (projects/arcade/<zone>_carlist), alike. The dealer's Legendary cars page
 // is the sibling module LegendCarData (LegendCarData[dealer + "_carlist"]); DealerRoot shows the New / Legend buttons when
 // getCarNum(NewCarData / LegendCarData, dealer) (`<dealer>_carnum`) is above 0; a tuner's dealer shows CompleteCarData's. The
-// lists are by the cars' brand (add_to below). A mod car joins the end of its brand's list as the file is read: Arcade's
+// lists are by the cars' brand (add_to below). A mod car joins its brand's list as the file is read, in the disc's order (place_on below): Arcade's
 // always, a dealer's when it is for sale, on the page(s) of `[dealer] list` (new, legendary, both); a dealer without that
 // page's list (Plymouth has no New cars) gets one made, so the page's button appears. A car's body kits (cars of their own,
 // formats/db/mod_car_kits.h) are not on the dealers' lists while the car is: its page chooses among them (dealer_kits.h).
@@ -40,9 +40,35 @@ using script::Value;
 
 namespace {
 
-// A module's `<key>_carlist` and `<key>_carnum`: the label at the end of the list (made when the module has none, so a page
-// lacking it gets one: Plymouth has only Legendary cars on the disc, and a mod car for its New cars page makes the list, and
-// with `<key>_carnum` above 0 DealerRoot shows the page's button), the count up.
+// Where a car comes on its maker's list. The disc's own lists go by kind (GENERIC_CAR +0x11: the normal cars, the tuned, the
+// concepts, the racing cars last) and in each by the catalogued power (the engine's +0x1A; a car without one by its power as
+// built), a few cars aside.
+std::pair<int, float> list_order(Database& d, const std::string& label) {
+    static constexpr int kPlace[] = {0, 3, 1, 2}; // by category: normal, racing, tuned, concept
+    const ByteSpan row = d.car_row(label);
+    const int category = row.size() > 0x11 ? row[0x11] % 100 : 0;
+    float ps = float(d.spec(label).ps);
+    if (ps <= 0)
+        if (const std::optional<sim::ShowroomFigures> f = d.stock_showroom(label)) ps = f->power.host();
+    return {category < 4 ? kPlace[category] : 0, ps > 0 ? ps : 1e9f}; // (no figure at all: after its kind's others)
+}
+
+// The place for a car on a list: the one with the fewest cars on the wrong side of it, as the disc's order has its exceptions;
+// after the cars it equals.
+size_t place_on(Database& d, const std::vector<Value>& items, const std::string& label) {
+    const std::pair<int, float> mine = list_order(d, label);
+    std::vector<bool> before; // whether each car there comes before it (or beside)
+    for (const Value& v : items) before.push_back(list_order(d, v.to_string()) <= mine);
+    int wrong = int(std::count(before.begin(), before.end(), true)), least = wrong;
+    size_t place = 0;
+    for (size_t i = 0; i < before.size(); ++i)
+        if (wrong += before[i] ? -1 : 1; wrong < least) least = wrong, place = i + 1;
+    return place;
+}
+
+// A module's `<key>_carlist` and `<key>_carnum`: the label in its place on the list (place_on), the list made when the module has none, so a page
+// lacking it gets one (Plymouth has only Legendary cars on the disc, and a mod car for its New cars page makes the list;
+// with `<key>_carnum` above 0 DealerRoot shows the page's button). The count goes up.
 void put_on(GameNatives& n, const std::shared_ptr<Module>& lists, const std::string& key, const std::string& label) {
     if (!lists->find(key + "_carlist"))
         lists->define(key + "_carlist", Value::array({})), lists->define(key + "_carnum", Value::integer(0));
@@ -55,7 +81,7 @@ void put_on(GameNatives& n, const std::shared_ptr<Module>& lists, const std::str
     if (!lists->find(key + "_carnum")) lists->define(key + "_carnum", Value::integer(s32(items->size())));
     for (const Value& v : *items)
         if (v.as_string() == label) return;
-    items->push_back(Value::string(label));
+    items->insert(items->begin() + std::ptrdiff_t(place_on(n.db(), *items, label)), Value::string(label));
     if (const std::shared_ptr<script::Variable> count = lists->find(key + "_carnum"); count && count->value.kind == Kind::Int)
         count->value = Value::integer(count->value.i + 1);
 }
