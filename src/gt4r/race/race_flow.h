@@ -77,7 +77,19 @@ struct FlowSetup {
     // ended at the goal (vf23 0x3F6C30 → 0x358000, as a license test of kind 2): its time the car's best (what 0x35E3F0 reads
     // back, vf34 and the sequence 0x115A90).
     int machine_test = 0;
+    // A point-to-point race (ours): one run from `run_start` to `run_finish`, distances along the course in metres (-1: not
+    // one). A finish at or before the start is reached over the line. It has no laps: each car ends where its own distance
+    // from the start passes the run's length, and its time counts from the race's start.
+    float run_start = -1, run_finish = -1;
+    bool point_to_point() const { return run_start >= 0 && run_finish >= 0 && lap_length > 0; }
+    float run_length() const;
 };
+
+// A point-to-point race's length, over the line when its finish is not after its start.
+constexpr float run_length(float start, float finish, float lap_length) { return finish > start ? finish - start : finish - start + lap_length; }
+inline float FlowSetup::run_length() const { return race::run_length(run_start, run_finish, lap_length); }
+// How far a car at `v` along the course stands from a run's start: metres, below 0 behind it, within half a lap each way.
+float run_offset(float v, float start, float lap_length);
 
 // A championship's Free Qualify (0x119310): the grid by the practice's best laps (0x3EE808): each entry's place the count of
 // entries with a strictly better time (ms; -1 none, as the program's 0x157529FF, behind every time), ties to the earlier
@@ -144,6 +156,7 @@ public:
         s64 last_lap_ms = -1, best_lap_ms = -1;
         float prev_v = 0;
         bool has_v = false;
+        float run = 0;          // a point-to-point race: metres from its start, below 0 behind it
         std::optional<gt3r::rules::Steward> steward; // only offline mod events
     };
     // What a step brought.
@@ -240,6 +253,7 @@ private:
     float progress(size_t i, const CarState& c) const;
     void sort_order(std::span<const CarState> cars);
     void cross(size_t i, float was, float now, Events& ev);
+    void cross_run(size_t i, float was, float now, Events& ev);
     void start_car(size_t i, s64 t, Events& ev);
     void end_car(size_t i, s64 at, Events& ev);
 

@@ -193,6 +193,8 @@ struct LaunchShell {
     // The list itself belongs to the player's options. Keep the progress of the race's current round.
     s32 playlist_position = 0;
     Bytes playlist_played;
+    // A custom race from point to point: its start and finish as shares of the course (-1: laps, and nothing in the chunk).
+    float run_start = -1, run_finish = -1;
 };
 
 Bytes encode_launch_shell(const LaunchShell& v);

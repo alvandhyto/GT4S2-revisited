@@ -206,6 +206,7 @@ struct Setup {
     u32 paint = 0;
     bool hud = true;
     int laps = 3;
+    float run_start = -1, run_finish = -1; // `run=<start>:<finish>`: a point-to-point race, shares of the course (-1: laps)
     int replay = 0;
     bool check_replay = false; // `check=1`: the run's replay checked against the run step by step (RaceWorld::check_steps)
     // `scrub_check=1`: the replay played through unseen, then seeks back and on checked against it (every car's state and the
@@ -366,6 +367,7 @@ Setup setup_from_env() {
         else if (k == "tcs") s.player.tcs_on = v != "0";
         else if (k == "skip") s.skip = std::max(0, std::atoi(v.c_str()));
         else if (k == "section") s.section = v != "0";
+        else if (k == "run") std::sscanf(v.c_str(), "%f:%f", &s.run_start, &s.run_finish);
         else if (k == "paint") s.paint = u32(std::max(0, std::atoi(v.c_str())));
         else if (k == "wing") s.wing = v;
         else if (k == "wheel") s.wheel = v;
@@ -1013,11 +1015,22 @@ FuelUsageSetting race_fuel_usage(App& app, const Setup& setup, const std::string
     return resolve_fuel_usage(setup.fuel_usage, mod_scale);
 }
 
+// The current race's start and finish where it is from point to point: the mod event race's own, else the Quick race's. Never
+// online, nor on a saved replay (its record has them).
+std::array<float, 2> race_run(App& app, const Setup& setup, const std::string& race_code) {
+    if (setup.world_record || setup.online || setup.rail || setup.conductor != race::Conductor::Other || setup.solo || free_run(setup.sequence)) return {-1, -1};
+    std::array<float, 2> run = {setup.run_start, setup.run_finish};
+    if (!race_code.empty() && app.db())
+        if (const db::ModRaceRules* r = app.db()->mod_events().rules(race_code); r && r->run_start >= 0) run = {r->run_start, r->run_finish};
+    if (!(run[0] >= 0 && run[0] <= 1 && run[1] >= 0 && run[1] <= 1) || run[0] == run[1]) return {-1, -1};
+    return run;
+}
+
 // A local standing start longer than the course's safe grid capacity drops rear opponents before the world is built
 // (sim/start_grid.h); the player always keeps a place.
 void trim_standing_grid(App& app, Setup& setup, WorldSetup& ws, std::vector<int>& entrants) {
     if (setup.start == race::StartType::Rolling || setup.start == race::StartType::Moving || setup.online || setup.world_record || setup.rail) return;
-    if (ws.entries.empty()) return;
+    if (ws.entries.empty() || ws.point_to_point()) return; // (a point-to-point race makes its own grid)
     for (const WorldEntry& e : ws.entries)
         if (e.start_kind != 0 || e.start_speed != 0 || !std::isnan(e.start_distance) || e.place) return;
     gt3r::Vfs* vfs = app.vfs();
@@ -1097,6 +1110,7 @@ public:
         ws.event_row = setup.event_row;
         ws.tire_wear = setup.tire_wear;
         ws.fuel_usage = setup.fuel_usage;
+        ws.run_start = setup.run_start, ws.run_finish = setup.run_finish;
         // The race's conductor: a run alone (its virtual 6 answers 1: the time trial and free run, the license tests but the
         // three trainings, the machine test), and whose class grips the event's row gives.
         const int license_test = setup.race.size() >= 4 ? std::atoi(setup.race.c_str() + setup.race.size() - 4) : 0;
@@ -1248,6 +1262,10 @@ public:
         splits_ = race::split_points(road_section, world_->start_race().section); // (a race on a section: the section's own lists)
         if (splits_.size() > 3 && gt3_road_) splits_.resize(3); // (0x3B5FF8: four sectors at most)
         judge_ = race::LicenseJudge(setup.rules);
+        if (world_->start_race().run_start >= 0) {
+            splits_.clear(); // (no section times: the sections are the lap's)
+            LOG_INFO("Drive: point to point, from %.1f m to %.1f m", double(world_->start_race().run_start), double(world_->start_race().run_finish));
+        }
         if (setup.rules.section >= 0)
             LOG_INFO("Drive: the test's section %d: from %.1f m to the goal at %.1f m", setup.rules.section, double(world_->start_race().section_start),
                      double(world_->start_race().goal));
@@ -1326,6 +1344,7 @@ public:
             if (setup_.conductor != race::Conductor::Other) fs.test_kind = setup_.rules.kind, fs.mission = setup_.conductor == race::Conductor::Mission;
             fs.timed_from_start = setup_.row_start_kmh > 0;
             fs.no_lap = world_->start_race().way == 1;
+            if (fs.run_start = world_->start_race().run_start, fs.run_finish = world_->start_race().run_finish; fs.point_to_point()) fs.no_lap = true;
         } else fs.sectors = splits_;
         if (free_practice(setup_) && !(db_ && db_->prologue()))
             for (size_t i = 0; i < world_->car_count(); ++i) fs.practice_grid.push_back(grid_place(i));
@@ -1656,6 +1675,7 @@ public:
         v.bspec_book = setup_.bspec_book;
         v.bspec_course_marks = setup_.bspec_course_marks;
         v.bspec_course_known = setup_.bspec_course_known ? 1 : 0;
+        if (const WorldSetup& w = world_->setup(); w.point_to_point()) v.run_start = w.run_start, v.run_finish = w.run_finish;
         if (menus) {
             const menu::GameState& g = menus->game();
             const menu::RaceRequest q = menu::kept_race_request(g, setup_.sequence);
@@ -2375,7 +2395,7 @@ public:
         if (flow_.steps_since_start() >= 0) {
             const std::span<const race::CarState> now = world_->cars();
             run_dist_.resize(now.size());
-            for (size_t i = 0; i < now.size(); ++i) run_dist_[i].push_back(float(flow_.car(i).counter) * world_->lap_length() + now[i].course_v);
+            for (size_t i = 0; i < now.size(); ++i) run_dist_[i].push_back(flow_.setup().point_to_point() ? flow_.car(i).run : float(flow_.car(i).counter) * world_->lap_length() + now[i].course_v);
         }
         if (const float run = std::fabs(world_->cars()[0].speed) * step_length(); !hold) distance_ += run, bspec_distance_ += watched_ ? run : 0;
         {
@@ -4009,6 +4029,7 @@ public:
                 }
             }
             if (!lap.counter && c.course_v > r.length * .5) e.distance -= r.length;
+            if (f.setup().point_to_point()) e.distance = lap.run;
             if (!e.finished && f.clock_running()) e.lap_time = double(f.lap_ms(i)) * .001;
             if (e.finished) e.finish_time = double(f.run_ms(i)) * .001;
             e.last_lap = double(lap.last_lap_ms) * .001;
@@ -4112,6 +4133,7 @@ public:
         h.field_size = int(cars.size());
         const double len = world_->lap_length();
         const auto along = [&](size_t i) {
+            if (flow.setup().point_to_point()) return double(flow.car(i).run);
             const int counter = flow.car(i).counter;
             // (short of the line on the grid; the first crossing brings no lap)
             return double(std::max(counter, 1)) * len + cars[i].course_v - (counter == 0 && cars[i].course_v > len * 0.5 ? len : 0.0);
@@ -6073,6 +6095,7 @@ public:
                     if (!program.known() && sim::prologue::fit_grip_tires(*app.db(), program, q.tire_type, eq)) setup_.player_equipment = eq;
                 }
                 setup_.bspec_book = q.bspec_book, setup_.bspec_course_marks = q.bspec_course_marks, setup_.bspec_course_known = q.bspec_course_known;
+                setup_.run_start = q.run_start, setup_.run_finish = q.run_finish;
                 setup_.playlist = playlist_from(menus_->game().bgm_playlist);
                 setup_.playlist_bytes = save::playlist_block(menus_->game().bgm_playlist);
                 // The Replay Theater's Play: the saved replay, then the menus again.
@@ -6372,6 +6395,7 @@ public:
         setup_.bspec_book = v.bspec_book;
         setup_.bspec_course_marks = v.bspec_course_marks;
         setup_.bspec_course_known = v.bspec_course_known != 0;
+        setup_.run_start = v.run_start, setup_.run_finish = v.run_finish;
         setup_.limit_seconds = v.limit_minutes > 0 ? v.limit_minutes * 60 : 0;
         setup_.player.automatic = v.manual == 0;
         setup_.player.asm_on = v.assist_asm != 0;
@@ -6424,6 +6448,7 @@ public:
             q.car_enemy = v.car_enemy, q.garage_slot = v.garage_slot;
             q.bspec_book = v.bspec_book, q.bspec_course_marks = v.bspec_course_marks;
             q.bspec_course_known = v.bspec_course_known != 0;
+            q.run_start = v.run_start, q.run_finish = v.run_finish;
             setup_.options = menus_->game().options;
             pictures_from_options(setup_.options);
             setup_.playlist = playlist_from(menus_->game().bgm_playlist);
@@ -7802,7 +7827,7 @@ private:
         const float len = race_->lap_length();
         const bool feet = hud_->mph();
         const std::span<const race::CarState> cars = race_->shown();
-        auto progress = [&](size_t car) { return float(f.car(car).counter) * len + (car < cars.size() ? cars[car].course_v : 0.0f); };
+        auto progress = [&](size_t car) { return f.setup().point_to_point() ? f.car(car).run : float(f.car(car).counter) * len + (car < cars.size() ? cars[car].course_v : 0.0f); };
         auto spacing = [](float d) { return std::clamp((d - 20.0f) * 0.0125f, 0.0f, 1.0f) * 38.0f + 62.0f; };
         for (char c = 'A'; c <= 'F'; ++c) m.set(std::string("CARPOS_") + c, "_visible", V::boolean(false));
         for (int g = 1; g <= 5; ++g) m.set("GAP" + std::to_string(g), "_visible", V::boolean(false));
@@ -10490,6 +10515,12 @@ private:
             // An endurance race of a time limit (RACE +0x18 minutes, its laps +0x43 0): no number of laps, the time ends it.
             if (!setup_.online && race::row_time_limit_ms(setup_.event_row) > 0 && setup_.event_row.size() > 0x43 && setup_.event_row[0x43] == 0) setup_.laps = 0;
             if (setup_.limit_seconds > 0) setup_.laps = 0;
+            // A point-to-point race: one run from a standing start, whatever the course's own start.
+            const std::array<float, 2> points = race_run(app, setup_, race_code);
+            if (points[0] >= 0) {
+                setup_.laps = 1, setup_.limit_seconds = 0;
+                if (setup_.start == race::StartType::Rolling || setup_.start == race::StartType::Moving) setup_.start = race::StartType::Ten;
+            }
             // A machine test (DynamicsConductorMachineTest): its row's laps are the test's kind (0x3F69F8), no laps run (vf37).
             const int preset_machine_test = setup_.start_given ? setup_.machine_test : 0;
             setup_.machine_test = preset_machine_test;
@@ -10498,6 +10529,7 @@ private:
                 Setup run = setup_;
                 run.tire_wear = run_tire_wear_;
                 run.fuel_usage = run_fuel_usage_;
+                run.run_start = points[0], run.run_finish = points[1];
                 run.laps = laps_to_run();
                 race_ = std::make_unique<Race>(app, run, cars_, race_code, std::move(kept));
             }

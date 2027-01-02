@@ -182,6 +182,7 @@ Bytes WorldRecord::encode_with_log(ByteSpan bytes) const {
                                                                     : kVersion;
     ByteWriter w;
     put_setup(w, setup, version);
+    if (setup.point_to_point()) w.f(setup.run_start), w.f(setup.run_finish);
     w.u32v(u32(overrides.size()));
     for (const std::optional<WorldEntry>& o : overrides) {
         w.u8v(o.has_value());
@@ -220,7 +221,7 @@ Bytes WorldRecord::encode_with_log(ByteSpan bytes) const {
     if (!paints.b.empty()) w.bytes(paints.b);
     ByteWriter out;
     for (const char* c = kMagic; *c; ++c) out.u8v(u8(*c));
-    out.u32v(version | (setup.pit_ghosting && setup.entries.size() > 6 ? kPitGhosting : 0));
+    out.u32v(version | (setup.pit_ghosting && setup.entries.size() > 6 ? kPitGhosting : 0) | (setup.point_to_point() ? kPointToPoint : 0));
     out.u32v(u32(w.b.size()));
     const Bytes packed = gt3r::deflate_zlib(w.b);
     out.u32v(u32(packed.size()));
@@ -230,7 +231,7 @@ Bytes WorldRecord::encode_with_log(ByteSpan bytes) const {
 
 WorldRecord WorldRecord::decode(ByteSpan b) {
     if (b.size() < 20 || std::memcmp(b.data(), kMagic, 8) != 0) throw FormatError("race record: not one");
-    const u32 header = rd32(b, 8), version = header & ~kPitGhosting;
+    const u32 header = rd32(b, 8), version = header & ~(kPitGhosting | kPointToPoint);
     if (version < kVersion || version > kEventVersion) throw race::ReplayTooOld(race::kReplayTooOld);
     const u32 size = rd32(b, 12), packed = rd32(b, 16);
     if (size > (1u << 30) || 20 + u64(packed) > b.size() || packed < 6) throw FormatError("race record: bad sizes");
@@ -240,6 +241,11 @@ WorldRecord WorldRecord::decode(ByteSpan b) {
     WorldRecord w;
     w.setup = get_setup(r, version);
     w.setup.pit_ghosting = (header & kPitGhosting) != 0;
+    if (header & kPointToPoint) {
+        w.setup.run_start = r.f(), w.setup.run_finish = r.f();
+        for (const float v : {w.setup.run_start, w.setup.run_finish})
+            if (!(v >= 0 && v <= 1)) throw FormatError("race record: bad point-to-point places");
+    }
     const u32 overrides = r.u32v();
     if (overrides > 32) throw FormatError("race record: too many overrides");
     for (u32 i = 0; i < overrides; ++i) w.overrides.push_back(r.u8v() ? std::optional<WorldEntry>(get_entry(r)) : std::nullopt);

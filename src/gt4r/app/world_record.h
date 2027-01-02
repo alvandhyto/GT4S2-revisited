@@ -31,6 +31,7 @@ struct WorldRecord {
     static constexpr u32 kVersionFuelUsage = 3;
     static constexpr u32 kEventVersion = 4; // wear, fuel and offline event rules
     static constexpr u32 kPitGhosting = 0x100; // new collision rule, independent of the record layout
+    static constexpr u32 kPointToPoint = 0x200; // a point-to-point race: its start and finish after the setup
     Bytes encode() const;
     // The same format with the log supplied by the live writer. Only borrowed for this call.
     Bytes encode_with_log(ByteSpan bytes) const;

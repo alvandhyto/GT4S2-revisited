@@ -29,6 +29,8 @@ struct StartRace {
     u8 way = 0;                               // COURSE +0x12 (K +0xCBDE): 1 a course without a lap
     std::vector<float> sectors;               // the split points (the sectors' ends but the last)
     float goal = -1;                          // the race's goal along the course (-1 none)
+    std::vector<course::Runway::Place> run_grid; // a point-to-point race's own places (StartCourse::set_run)
+    float run_start = -1, run_finish = -1;    // and its start and finish, metres along the course (-1: not one)
 };
 
 // The reading of a course's files for its starts: the sections, the split points, the goal, and (asked for) the driving lines.
@@ -42,6 +44,10 @@ public:
     bool may_need_lines(size_t cars) const;
     // The driving lines (once): from the course's driver file.
     void add_lines(const course::AiData& data, const sim::ai::Tables& tables);
+    // After set_race: a point-to-point race between two shares of the course (0 to 1), `cars` places behind its start for
+    // cars up to this size (sim::build_grid_behind), no goal or section of the course's own. On a course without a lap the start
+    // moves on until the grid fits behind it; a finish not past the start leaves the course's own race. Needs the driving lines.
+    void set_run(float start, float finish, int cars, float half_width, float length);
     bool has_lines() const { return lines_ != nullptr; }
     const StartRace& race() const { return race_; }
 

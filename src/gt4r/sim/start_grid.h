@@ -7,6 +7,7 @@
 #include "gt4r/sim/equipment.h"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -41,6 +42,13 @@ struct StartGridResult {
 };
 
 StartGridResult build_start_grid(const StartGridRequest& request);
+
+// A standing grid behind any point of a course (ours: a point-to-point race's start), `request.needed` places two by two
+// behind `start_v`. `line` gives the driving line's place (on the road, its heading) at a distance along the course: it picks
+// the road among several under a gate, and holds a car alone where two do not fit. Fewer places where the road ends
+// (a course without a lap has nothing before its 0) or none is found. `request.material` is not read: the road's own there.
+using GridLine = std::function<bool(float v, course::Runway::Place& place)>;
+std::vector<course::Runway::Place> build_grid_behind(const StartGridRequest& request, float start_v, const GridLine& line);
 
 // A race's grid, kept from one session on its road to the next (a restart): worked out again when any of what it is made
 // from differs. The ground is not compared: it is made from the road alone, and the road kept here cannot change.

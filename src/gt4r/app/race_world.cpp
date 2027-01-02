@@ -1054,7 +1054,7 @@ void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>
     const course::Runway& road = course_->road();
     const race::StartRace& r = start_course_->race();
     // The driving lines, when a car may start on one (the drivers' own need the session).
-    bool on_line = start_course_->may_need_lines(entries.size());
+    bool on_line = start_course_->may_need_lines(entries.size()) || setup_.point_to_point();
     for (size_t i = 0; i < entries.size(); ++i) {
         const WorldEntry& we = i < overrides_.size() && overrides_[i] ? *overrides_[i] : setup_.entries[i];
         const int grid_place = we.grid_place >= 0 ? we.grid_place : int(i);
@@ -1064,6 +1064,13 @@ void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>
     }
     if (on_line && !start_course_->has_lines() && app_.disc())
         if (const std::optional<course::AiData> data = sim::ai::Field::read([v = app_.vfs()](const std::string& p) { return v->read(p); }, setup_.course)) start_course_->add_lines(*data, sim::ai::Tables::load(program));
+    if (setup_.point_to_point()) {
+        std::vector<sim::Equipment> cars;
+        for (const sim::Entry& e : entries) cars.push_back(e.equipment);
+        const sim::GridCarSize size = sim::grid_car_size(*app_.db(), program, cars);
+        start_course_->set_run(setup_.run_start, setup_.run_finish, int(entries.size()), size.half_width, size.length);
+        if (start_course_->race().run_grid.size() < entries.size()) LOG_WARN("Drive: %zu of %zu places behind the start", start_course_->race().run_grid.size(), entries.size());
+    }
     starts_.clear();
     for (size_t i = 0; i < entries.size(); ++i) {
         const WorldEntry& we = i < overrides_.size() && overrides_[i] ? *overrides_[i] : setup_.entries[i];

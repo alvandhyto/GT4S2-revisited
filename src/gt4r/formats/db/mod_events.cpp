@@ -144,7 +144,7 @@ void overlay_race(Bytes& row, const Bytes& changed, const campaign::Event& entry
     if (!round) return;
     const auto section = "race" + std::to_string(*round + 1);
     if (entry.sets(section, "course")) copy(0x00, 8);
-    if (entry.sets(section, "laps") || entry.sets(section, "time_limit")) copy(0x18, 2), copy(0x43);
+    if (entry.sets(section, "laps") || entry.sets(section, "time_limit") || entry.sets(section, "section")) copy(0x18, 2), copy(0x43);
     if (entry.sets(section, "cars")) copy(0x3E);
     if (entry.sets(section, "tire_wear")) copy(0x4F);
     if (entry.sets(section, "skill")) copy(0x57, 12);
@@ -536,6 +536,7 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
             const int minutes = l.time_limit(size_t(&r - def->races.data()));
             put16(row, 0x18, u32(minutes));
             if (minutes) row[0x43] = 0;
+            if (r.section) put16(row, 0x18, 0), row[0x43] = 1; // (a point-to-point race: one run)
             // The drivers' pace (+0x57 .. +0x62: the arcs' speed, braking and throttle percents): the Arcade race's of the
             // difficulty (Professional: Hard's, the highest).
             if (r.skill >= 0 && !skill_rows[0].empty()) {
@@ -609,7 +610,8 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
             if (!pool.bytes.empty()) out.pools_[race_id] = pool.bytes;
             for (const auto& [slot, paint] : pool.paints) out.liveries_[{race_id, slot}] = paint;
             out.rules_[code] = ModRaceRules{std::clamp(r.start, -1, 1), r.grid ? 1 : 0, r.place,
-                                            def->race_tire_wear(race), def->race_fuel_usage(race), r.rules, def->smart_drivers};
+                                            def->race_tire_wear(race), def->race_fuel_usage(race), r.rules, def->smart_drivers,
+                                            r.section ? float(r.section_start) : -1.0f, r.section ? float(r.section_finish) : -1.0f};
         };
         char code[96];
         const size_t count = std::min<size_t>(built.size(), 99);

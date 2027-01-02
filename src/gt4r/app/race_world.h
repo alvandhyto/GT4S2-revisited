@@ -101,6 +101,10 @@ struct WorldSetup {
     // test's and a mission's cars start by the event's row (race/start_rule.h RowStart).
     race::Conductor conductor = race::Conductor::Other;
     int section = -1;
+    // A point-to-point race (ours): its start and finish as shares of the course from its line, 0 to 1 (-1: none). A standing
+    // start from a grid behind the start, no laps. In metres: StartRace::run_start, run_finish.
+    float run_start = -1, run_finish = -1;
+    bool point_to_point() const { return run_start >= 0 && run_finish >= 0; }
     bool pit_ghosting = true; // car contact on extended grids, off for old recordings
     sim::prologue::PitRule pit_rule; // Prologue's conductor's pit rule (sim::Session::set_pit_rule): a single race's by default
     bool own_hold = false; // the race counts its start's hold itself, from the set-up's state (no steps of the session's own)

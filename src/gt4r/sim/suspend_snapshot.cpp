@@ -7,6 +7,7 @@
 #include "gt4r/sim/suspend_chunks.h"
 #include "sim/exact/car_fields.h"
 
+#include <cmath>
 #include <algorithm>
 #include <cstring>
 
@@ -741,6 +742,10 @@ void write_flow(xs::Writer& w, const FlowSnapshot& f) {
             boolean(w, a.off), boolean(w, a.touching), boolean(w, a.finished);
         }
     }
+    if (std::any_of(f.cars.begin(), f.cars.end(), [](const auto& c) { return c.run != 0; })) {
+        w.u32v(0x31505450); // PTP1: a point-to-point race's distances. Absent on every other race.
+        for (const auto& c : f.cars) flw(w, c.run);
+    }
 }
 FlowSnapshot read_flow(xs::Reader& r) {
     FlowSnapshot f;
@@ -769,8 +774,8 @@ FlowSnapshot read_flow(xs::Reader& r) {
     f.finishers = r.s32v();
     f.step_rate_fifty = r.u8v();
     f.player_finish_steps = r.s32v(), f.started_steps = r.s32v();
-    if (r.remaining()) {
-        need(r.u32v() == 0x31545645, "unknown event state");
+    u32 extra = r.remaining() ? r.u32v() : 0;
+    if (extra == 0x31545645) {
         for (auto& c : f.cars) {
             auto& a = c.steward.emplace();
             a.stops = r.s32v(), a.penalties = r.s32v(), a.contact_until_ms = r.s32v();
@@ -779,6 +784,16 @@ FlowSnapshot read_flow(xs::Reader& r) {
             a.off = boolean(r), a.touching = boolean(r), a.finished = boolean(r);
             need(a.finished == c.finished, "inconsistent event finish");
         }
+        extra = r.remaining() ? r.u32v() : 0;
+    }
+    if (extra == 0x31505450) {
+        for (auto& c : f.cars) {
+            c.run = flr(r);
+            need(std::isfinite(c.run), "run distance out of range");
+        }
+        need(!r.remaining(), "unknown event state");
+    } else {
+        need(extra == 0, "unknown event state");
     }
     return f;
 }

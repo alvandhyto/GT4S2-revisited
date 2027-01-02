@@ -57,6 +57,14 @@ int start_crossings(float v, float lap_length, std::span<const float> sectors, f
     return v < lap_length * 0.5f ? 1 : 0;
 }
 
+float run_offset(float v, float start, float lap_length) {
+    float d = v - start;
+    if (!(lap_length > 0)) return d;
+    while (d > lap_length * 0.5f) d -= lap_length;
+    while (d <= -lap_length * 0.5f) d += lap_length;
+    return d;
+}
+
 void RaceFlow::begin(const FlowSetup& setup, std::span<const CarState> cars) {
     setup_ = setup;
     rate_ = sim::StepRate::current();
@@ -69,6 +77,17 @@ void RaceFlow::begin(const FlowSetup& setup, std::span<const CarState> cars) {
         if (i < setup.past_line.size() && setup.past_line[i]) r.counter = 1;
         if (i < setup.marks.size()) r.mark = setup.marks[i];
         if (i < setup.back.size()) r.back = setup.back[i];
+    }
+    if (setup.point_to_point()) {
+        // The laps the drivers count: 1 on the lap the run ends in, so a run over the line starts on lap 0. Cars of one grid on
+        // both sides of the line stay one apart.
+        bool behind_line = false;
+        for (size_t i = 0; i < cars.size(); ++i) {
+            cars_[i].run = run_offset(cars[i].course_v, setup.run_start, setup.lap_length);
+            behind_line |= setup.run_start + cars_[i].run < 0;
+        }
+        const bool over = setup.run_finish <= setup.run_start && !behind_line;
+        for (CarRecord& r : cars_) r.counter = setup.run_start + r.run < 0 || over ? 0 : 1, r.back = 0, r.mark = 0;
     }
     practice_.clear();
     if (setup.practice_grid.size() == cars.size()) { // (vf2 0x3F5270: the list by grid place)
@@ -108,6 +127,10 @@ void RaceFlow::sort_order(std::span<const CarState> cars) {
     for (size_t i = 0; i < order_.size(); ++i) order_[i] = i;
     std::stable_sort(order_.begin(), order_.end(), [&](size_t a, size_t b) {
         const CarRecord &ra = cars_[a], &rb = cars_[b];
+        if (setup_.point_to_point()) { // (the line on the way counts for nothing)
+            if (ra.finished != rb.finished) return ra.finished;
+            return ra.finished ? ra.finish_order < rb.finish_order : ra.run > rb.run;
+        }
         // 0x3659E8: more crossings of the line first; on equal crossings a car still running ahead of a finished one (behind it in
         // a test that ends at its goal and on a course without a lap), two finished ones by their finish, two running ones by
         // their distance.
@@ -186,7 +209,7 @@ void RaceFlow::order_finishers() {
     for (size_t i = 0; i < cars_.size(); ++i)
         if (cars_[i].finished) f.push_back(i);
     std::stable_sort(f.begin(), f.end(), [&](size_t a, size_t b) {
-        if (cars_[a].counter != cars_[b].counter) return cars_[a].counter > cars_[b].counter;
+        if (!setup_.point_to_point() && cars_[a].counter != cars_[b].counter) return cars_[a].counter > cars_[b].counter;
         return cars_[a].finish_units < cars_[b].finish_units;
     });
     for (size_t k = 0; k < f.size(); ++k) cars_[f[k]].finish_order = int(k);
@@ -291,6 +314,22 @@ void RaceFlow::cross(size_t i, float was, float now, Events& ev) {
     r.base_ms = t;
 }
 
+void RaceFlow::cross_run(size_t i, float was, float now, Events& ev) {
+    CarRecord& r = cars_[i];
+    const float lap = setup_.lap_length, raw = now - was;
+    const float moved = run_offset(now, was, lap); // (over the line it goes on)
+    if (raw > lap * 0.5f) r.back = r.back < 250 ? u8(r.back + 1) : u8(250);
+    else if (raw <= -lap * 0.5f) {
+        if (r.back != 0) --r.back;
+        else ++r.counter;
+    }
+    const float before = r.run, length = setup_.run_length();
+    r.run = before + moved;
+    if (r.finished || hold_ > 0 || !(before < length && r.run >= length)) return;
+    const float share = std::clamp((length - before) / moved, 0.0f, 1.0f);
+    end_car(i, clock_ + s64(share * float(rate_.clock_units())), ev);
+}
+
 RaceFlow::Events RaceFlow::step(std::span<const CarState> cars) {
     Events ev;
     if (cars.size() != cars_.size()) return ev;
@@ -300,7 +339,10 @@ RaceFlow::Events RaceFlow::step(std::span<const CarState> cars) {
         --hold_;
         if (hold_ > 0 && hold_ < 4 * rate_.hz && hold_ % rate_.hz == 0) ev.beep = true;
         if (hold_ > 0) {
-            for (size_t i = 0; i < cars.size(); ++i) cars_[i].prev_v = cars[i].course_v;
+            for (size_t i = 0; i < cars.size(); ++i) {
+                if (setup_.point_to_point()) cross_run(i, cars_[i].prev_v, cars[i].course_v, ev);
+                cars_[i].prev_v = cars[i].course_v;
+            }
             return ev;
         }
         ev.start = true, started_steps_ = -1;
@@ -308,7 +350,8 @@ RaceFlow::Events RaceFlow::step(std::span<const CarState> cars) {
     const bool was_started = started_steps_ >= 0;
     if (setup_.lap_length > 0)
         for (size_t i = 0; i < cars.size(); ++i) {
-            cross(i, cars_[i].prev_v, cars[i].course_v, ev);
+            if (setup_.point_to_point()) cross_run(i, cars_[i].prev_v, cars[i].course_v, ev);
+            else cross(i, cars_[i].prev_v, cars[i].course_v, ev);
             cars_[i].prev_v = cars[i].course_v;
         }
     // The clock's step (virtual 15, after the crossings: a rolling start's first in the step the line is taken).

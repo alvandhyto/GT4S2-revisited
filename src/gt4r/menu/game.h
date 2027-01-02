@@ -71,6 +71,8 @@ struct RaceRequest {
     std::array<u16, 3 * 64> bspec_book{};
     std::array<u8, 8> bspec_course_marks{};
     bool bspec_course_known = false;
+    // A point-to-point race (Quick race's custom races): its start and finish as shares of the course, 0 to 1 (-1: laps).
+    float run_start = -1, run_finish = -1;
 };
 
 // No time: the program's 359,999,999 ms (shown "--'--.---").

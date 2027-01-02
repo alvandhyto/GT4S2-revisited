@@ -338,6 +338,42 @@ StartGridResult build_start_grid(const StartGridRequest& request) {
     return result;
 }
 
+std::vector<course::Runway::Place> build_grid_behind(const StartGridRequest& request, float start_v, const GridLine& line) {
+    std::vector<course::Runway::Place> places;
+    if (!request.road || !request.ground || !line || request.needed <= 0 || request.way == 2) return places;
+    const RoadGround& ground = *request.ground;
+    const float length = request.road->length, half_width = request.car_half_width;
+    constexpr float kLineGap = 0.5f, kStagger = 1.0f, kLaneSide = 2.0f;
+    const float row = std::max(8.0f, request.car_length + 2.0f);
+    const size_t needed = size_t(request.needed);
+    for (float back = request.car_length * 0.5f + kLineGap; places.size() < needed; back += row) {
+        const float v = start_v - back;
+        if (request.way == 1 && v - kStagger < 0) break;
+        if (request.way == 0 && back > length * 0.5f) break;
+        course::Runway::Place on_line;
+        GroundHit hit;
+        if (!line(wrap_distance(v, length, request.way), on_line) || !ground.at_place(on_line.pos, hit)) {
+            if (back > 2000) break;
+            continue;
+        }
+        on_line.pos.y = hit.point.y;
+        // Two cars beside each other about the road's middle, as wide apart as the disc's grids, the second a little back.
+        const float side = std::max(kLaneSide, half_width + kGridLaneMargin * 0.5f);
+        const float along[2] = {0, -kStagger}, lat[2] = {-side, side}, width[2] = {1e9f, 1e9f}; // (no reference width: the offsets as they are)
+        const Vec3 anchor[2] = {on_line.pos, on_line.pos};
+        course::Runway::Place pair[2];
+        Reference ref[2];
+        const PairStatus st = needed - places.size() < 2 ? PairStatus::SwitchSingle
+            : make_two_lane(ground, length, request.way, hit.material, half_width, v, along, lat, width, anchor, pair, ref);
+        if (st == PairStatus::Ok) {
+            places.push_back(pair[0]), places.push_back(pair[1]);
+            continue;
+        }
+        places.push_back(on_line);
+    }
+    return places;
+}
+
 const std::vector<course::Runway::Place>& KeptStartGrid::places(const std::shared_ptr<const course::Runway>& road, const StartGridRequest& request) {
     const StartGridRequest& k = request_;
     if (builds_ && road_ == road && k.material == request.material && k.way == request.way && k.needed == request.needed &&

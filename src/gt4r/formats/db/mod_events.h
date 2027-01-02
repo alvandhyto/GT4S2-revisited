@@ -84,6 +84,7 @@ struct ModRaceRules {
     FuelUsageSetting fuel_usage = FuelUsageSetting::Default; // the file's fuel_usage_scale
     gt3r::rules::Options behavior;
     std::string smart_drivers; // the event's (EventDefinition::smart_drivers)
+    float run_start = -1, run_finish = -1; // a point-to-point race's (the file's section), shares of the course (-1: laps)
 };
 
 class ModEvents {
