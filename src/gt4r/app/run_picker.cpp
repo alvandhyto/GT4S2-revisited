@@ -2,7 +2,9 @@
 
 #include "app/landscape.h"
 #include "base/log.h"
+#include "gt4r/app/page.h"
 #include "gt4r/app/presence.h"
+#include "gt4r/app/rspec_face.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway.h"
@@ -138,11 +140,18 @@ public:
         line_ = RoadLine::read(app, run_.course);
         other_ = other_direction(app, run_.course);
         settle(false);
+        first_ = run_;
     }
 
-    bool landscape_ui() const override { return true; }
+    bool landscape_ui() const override { return !NativePage::on(); }
+    bool follows_aspect() const override { return NativePage::on(); }
+    bool holds_dynamic_resolution() const override { return NativePage::on(); }
 
     void update(App& app, double dt) override {
+        if (NativePage::ready(app)) {
+            native(app, dt);
+            if (NativePage::on()) return;
+        }
         const MenuInput& m = app.menu();
         const auto sound = [&](const char* s) {
             if (auto* audio = app.sound()) audio->menu().play(s);
@@ -163,33 +172,8 @@ public:
                 }
             } else if (a.kind == Kind::Drag && !a.canceled && map_.contains(a.sx, a.sy)) put(a.x, a.y);
         }
-        if (line_.valid()) {
-            // Held: a slow start, then faster.
-            const int held = (m.held(PadButton::Right) ? 1 : 0) - (m.held(PadButton::Left) ? 1 : 0);
-            if (held != way_) way_ = held, time_ = 0;
-            else if (held) time_ += float(dt);
-            float metres = 0;
-            if (const int step = m.horizontal(); step && time_ < 0.5f) metres = float(step) * 20;
-            if (held && time_ >= 0.5f) metres = float(held) * std::min(200 + (time_ - 0.5f) * 500, 1500.0f) * float(dt);
-            if (metres != 0) {
-                float& p = finish_ ? run_.finish : run_.start;
-                p += metres / line_.length_m;
-                settle(finish_, metres < 0 ? -1 : 1);
-            }
-        }
-        if (turn && !other_.empty()) {
-            // The same two places, driven the other way round.
-            const auto a = line_.place(run_.start), b = line_.place(run_.finish);
-            RoadLine next = RoadLine::read(app, other_);
-            if (next.valid()) {
-                line_ = std::move(next);
-                std::swap(run_.course, other_);
-                name_ = course_title(app, run_.course);
-                run_.start = line_.nearest_world(a.wx, a.wz), run_.finish = line_.nearest_world(b.wx, b.wz);
-                settle(true);
-                sound("cursor");
-            }
-        }
+        move(m, dt);
+        if (turn && turn_round(app)) sound("cursor");
         if (done && line_.valid()) {
             chosen_(run_);
             app.pop();
@@ -197,6 +181,7 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        if (NativePage::on()) return native_.render(app, ui);
         const auto safe = ui.safe();
         const auto& palette = ui.palette();
         const bool pad = ui.menu_device() == gt3r::MenuDevice::Controller;
@@ -241,11 +226,88 @@ public:
         };
         text("Race length  " + run_distance(line_.run_m(run_.start, run_.finish)), palette.bright);
         if (!line_.open && other_.empty()) text("This track can only be raced in this direction.", palette.muted);
-        draw_map(ui);
+        draw_map(ui, palette.panel, palette.muted);
         ui.footer("{Up/Down} Start or finish   {Left/Right} Move" + std::string(other_.empty() ? "" : "   {Square} Direction") + "   {Cross} Done   {Triangle} Back");
     }
 
 private:
+    // On the game's own page (app/rspec_face.h): the two points and the direction, the map under them in the page's place for a
+    // drawing. Going back keeps what is chosen, as on the creators' other pages.
+    void native(App& app, double dt) {
+        NativePage::Look l;
+        l.place = "run", l.title = "Start and Finish", l.side = name_;
+        rows_.rows.clear();
+        if (!line_.valid()) {
+            l.empty = "This track has no map to choose points on.";
+            if (native_.update(app, dt, l, rows_).back) app.pop();
+            return;
+        }
+        for (const auto& a : app.pointer()) {
+            using Kind = gt3r::MenuAction::Kind;
+            // A tap sets the chosen point and goes on to the other.
+            if (a.kind == Kind::Click && map_.contains(a.x, a.y)) put(a.x, a.y), finish_ = !finish_, rows_.selected = finish_;
+            else if (a.kind == Kind::Drag && !a.canceled && map_.contains(a.sx, a.sy)) put(a.x, a.y), rows_.selected = finish_;
+        }
+        if (rows_.selected == 0 || rows_.selected == 1) finish_ = rows_.selected == 1, move(app.menu(), dt);
+        const auto point = [&](const char* label, bool finish) {
+            PageRow& r = rows_.rows.emplace_back();
+            const float at = finish ? run_.finish : run_.start;
+            r.kind = PageRow::Kind::Slider, r.label = label, r.value = run_distance(at * line_.length_m), r.fraction = at;
+            r.change = [](int) {}; // (move(): faster while held)
+            r.slide = [this, finish](float to) { (finish ? run_.finish : run_.start) = to, settle(finish); };
+            r.help = std::string("Where the race ") + (finish ? "finishes" : "starts") + ": left and right move it, or choose a place on the map.";
+        };
+        point("Start", false), point("Finish", true);
+        // (always a third row: the drawing's place is under three)
+        if (!line_.open && !other_.empty()) {
+            rows_.choice("Direction", {"Clockwise", "Counterclockwise"}, line_.clockwise ? 0 : 1, [this, &app](size_t to) {
+                if ((to == 0) != line_.clockwise) turn_round(app);
+            }).help = "Which way round the track the race is driven.";
+        } else {
+            rows_.info("Direction", line_.open ? "Start to finish" : line_.clockwise ? "Clockwise" : "Counterclockwise").help =
+                line_.open ? "This road is driven one way only." : "This track can only be raced in this direction.";
+        }
+        l.window = "Race length  " + run_distance(line_.run_m(run_.start, run_.finish));
+        l.graph = true;
+        l.paint = [this](App&, Ui& ui, const std::string& place, const gt3r::UiRect& r) {
+            if (place != "graph") return;
+            map_ = {r.x + 6, r.y + 6, r.w - 12, r.h - 12};
+            draw_map(ui, {34, 34, 38, 255}, {150, 150, 156, 255});
+        };
+        if (!native_.update(app, dt, l, rows_).back) return;
+        if (run_.course != first_.course || run_.start != first_.start || run_.finish != first_.finish) chosen_(run_);
+        app.pop();
+    }
+
+    // The chosen point along the road with left and right.
+    void move(const MenuInput& m, double dt) {
+        if (!line_.valid()) return;
+        // Held: a slow start, then faster.
+        const int held = (m.held(PadButton::Right) ? 1 : 0) - (m.held(PadButton::Left) ? 1 : 0);
+        if (held != way_) way_ = held, time_ = 0;
+        else if (held) time_ += float(dt);
+        float metres = 0;
+        if (const int step = m.horizontal(); step && time_ < 0.5f) metres = float(step) * 20;
+        if (held && time_ >= 0.5f) metres = float(held) * std::min(200 + (time_ - 0.5f) * 500, 1500.0f) * float(dt);
+        if (metres == 0) return;
+        (finish_ ? run_.finish : run_.start) += metres / line_.length_m;
+        settle(finish_, metres < 0 ? -1 : 1);
+    }
+
+    // The same two places, driven the other way round.
+    bool turn_round(App& app) {
+        if (other_.empty()) return false;
+        const auto a = line_.place(run_.start), b = line_.place(run_.finish);
+        RoadLine next = RoadLine::read(app, other_);
+        if (!next.valid()) return false;
+        line_ = std::move(next);
+        std::swap(run_.course, other_);
+        name_ = course_title(app, run_.course);
+        run_.start = line_.nearest_world(a.wx, a.wz), run_.finish = line_.nearest_world(b.wx, b.wz);
+        settle(true);
+        return true;
+    }
+
     // Keep the point just moved (`finish`: the finish) and the other a race apart; `step`: the way it was going.
     void settle(bool finish, int step = 0) {
         if (!line_.valid()) return;
@@ -314,9 +376,8 @@ private:
         if (!v.empty()) SDL_RenderGeometry(ui.renderer(), nullptr, v.data(), int(v.size()), nullptr, 0);
         for (const auto& p : line) ui.fill_circle(p.x, p.y, width / 2, c);
     }
-    void draw_map(Ui& ui) {
-        const auto& palette = ui.palette();
-        ui.fill(map_.x, map_.y, map_.w, map_.h, palette.panel);
+    void draw_map(Ui& ui, gt3r::Color ground, gt3r::Color way) {
+        ui.fill(map_.x, map_.y, map_.w, map_.h, ground);
         const View v = view();
         std::vector<SDL_FPoint> road, run;
         for (const auto& p : line_.points) road.push_back(v.at(p));
@@ -334,7 +395,7 @@ private:
             run.push_back(v.at(p));
         }
         run.push_back(v.at(line_.place(run_.finish)));
-        stroke(ui, road, 5, palette.muted);
+        stroke(ui, road, 5, way);
         stroke(ui, run, 5, gt3r::colors::kAccent);
         // Arrows along the run: the way it is driven.
         float walked = 0, next = 45;
@@ -365,11 +426,13 @@ private:
     }
 
     std::string origin_, name_;
-    RaceRun run_;
+    RaceRun run_, first_; // (first_: as it was given)
     std::function<void(const RaceRun&)> chosen_;
     RoadLine line_;
     std::string other_;
     bool finish_ = false;
+    NativePage native_;
+    PageRows rows_;
     int way_ = 0;
     float time_ = 0;
     gt3r::UiRect map_{}, done_button_{}, turn_button_{}, point_button_[2]{};

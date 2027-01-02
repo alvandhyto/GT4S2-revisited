@@ -81,7 +81,8 @@ language, and the options' Language changes it.
    cars race), and no race of the game has a catch-up: the opponents drive as Arcade's do. *Save as...* keeps a race under a
    name (the same name replaces it); saved races follow *Custom race* in the list ({Square} deletes one).
    *Race* set to *Point to point* makes it one run between two places of the track instead of laps. *Start and finish* opens
-   a map of the track: move the start and the finish along the road, and where the track has a reverse version choose the
+   a map of the track: move the start and the finish along the road with left and right, or click the map; going back keeps
+   them. Where the track has a reverse version, choose the
    direction there too. A finish behind the start is reached over the start line. The cars line up two by two behind the
    start, the mini-map shows the start (green) and the finish (chequered), and the results show each car's time. These races
    set no lap or course records. A track mod can also be an open road, such as a hillclimb: its race is the whole road, once.
